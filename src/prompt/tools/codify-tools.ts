@@ -8,7 +8,7 @@ import { ApplyOrchestrator } from '../../orchestrators/apply.js';
 import { PlanOrchestrator } from '../../orchestrators/plan.js';
 import { applyEntryLabel } from '../../ui/apply-result-formatter.js';
 import { prettyFormatResourcePlan } from '../../ui/plan-pretty-printer.js';
-import { requiredByOf } from '../../ui/required-by.js';
+import { formatRequiredBy, requiredByOf } from '../../ui/required-by.js';
 import { Reporter } from '../../ui/reporters/reporter.js';
 import { StubReporter } from '../../ui/reporters/stub-reporter.js';
 import { SessionStore } from '../session-store.js';
@@ -45,7 +45,7 @@ export interface CodifyApplyResult {
  */
 class NonInteractiveReporter extends StubReporter {
   async promptMissingParameters(requests: ResourceMissingParameters[]): Promise<unknown[][]> {
-    const missing = requests.map((r) => `${r.resource.id}: ${r.parameters.map((p) => p.label).join(', ')}`);
+    const missing = requests.map((r) => `${r.resource.id}${r.resource.requiredBy.length > 0 ? ` (added automatically, ${formatRequiredBy(r.resource.requiredBy)})` : ''}: ${r.parameters.map((p) => p.label).join(', ')}`);
     throw new Error(`The config is missing required values (${missing.join('; ')}). Fill them in or ask the user.`);
   }
 }

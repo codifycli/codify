@@ -11,6 +11,9 @@ import { OsUtils } from '../../../src/utils/os-utils.js';
 import { getMockResources } from './get-mock-resources.js';
 
 export class MockPlugin implements IPlugin {
+  /** Test-only: replaces the requires sent for these types (ex: { action: ['mock'] }). Reset after each test. */
+  static requiresOverride: Record<string, string[]> = {};
+
   name = 'default';
   version = '0.0.0'
   path = '/'
@@ -30,7 +33,7 @@ export class MockPlugin implements IPlugin {
       ...response,
       resourceDefinitions: response.resourceDefinitions.map((d) => ({
         ...d,
-        requires: d.type === 'mock' && OsUtils.isMacOS() ? ['xcode-tools'] : [],
+        requires: MockPlugin.requiresOverride[d.type] ?? (d.type === 'mock' && OsUtils.isMacOS() ? ['xcode-tools'] : []),
       })),
     };
   }

@@ -57,11 +57,13 @@ export class PlanOrchestrator {
 
     await createStartupShellScriptsIfNotExists();
 
+    // Ex: homebrew for resources installed with brew, xcode-tools for resources that need git or a compiler on macOS.
+    // Added first so they are prompted for and validated like the resources of the config.
+    project.addRequiredResources(resourceDefinitions);
+
     // Prompt for missing required values and dashboard placeholders. Must happen before validation.
     await MissingParametersResolver.run(initializationResult, reporter, args.presetParameterValues);
     await ValidateOrchestrator.run({ existing: initializationResult, noProgress: args.noProgress }, reporter);
-    // Ex: homebrew for resources installed with brew, xcode-tools for resources that need git or a compiler on macOS
-    project.addRequiredResources(resourceDefinitions);
     project.resolveDependenciesAndCalculateEvalOrder(resourceDefinitions);
 
     // Also validates the dependsOn of every notice before planning
