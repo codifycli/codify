@@ -1,5 +1,6 @@
 import { ApplyNoteRequestData, CommandRequestData, CommandRequestResponseData } from '@codifycli/schemas';
 import { EventEmitter } from 'node:events';
+import { formatRunningCommand, type RunningCommand } from '../plugins/running-command.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
 
 export enum Event {
@@ -20,8 +21,11 @@ export enum Event {
   CODIFY_LOGIN_CREDENTIALS_REQUEST = 'codify_login_credentials_request',
   CODIFY_LOGIN_CREDENTIALS_COMPLETED = 'codify_login_credentials_completed',
   APPLY_NOTE_REQUEST = 'apply_note_request',
-  /** Output of the commands a plugin runs. Not shown by default: CommandOutputMonitor decides (see Event.OUTPUT) */
-  PLUGIN_COMMAND_OUTPUT = 'plugin_command_output',
+  /** A command run for a plugin started (RunningCommand) / finished (key, exitCode). See CommandOutputMonitor */
+  COMMAND_STARTED = 'command_started',
+  COMMAND_FINISHED = 'command_finished',
+  /** State of a resource apply that is taking a while (SlowResourceState), null when it finished */
+  SLOW_RESOURCE = 'slow_resource',
   /** Short status warnings shown to the user (ex: a resource apply that is taking a while) */
   WARNING = 'warning',
 }
@@ -97,9 +101,14 @@ export const ctx = new class {
     this.emitPluginOutput(Event.PLUGIN_STDERR, name, args);
   }
 
-  /** Output of a command run for a plugin. Shown only in verbose mode or for a slow resource (CommandOutputMonitor) */
-  pluginCommandOutput(name: string, ...args: unknown[]) {
-    this.emitPluginOutput(Event.PLUGIN_COMMAND_OUTPUT, name, args);
+  /** A command run for a plugin started. Prints `Running command: ...` */
+  commandStarted(command: RunningCommand) {
+    this.log(formatRunningCommand(command));
+    this.emitter.emit(Event.COMMAND_STARTED, command);
+  }
+
+  commandFinished(key: string, exitCode: number) {
+    this.emitter.emit(Event.COMMAND_FINISHED, key, exitCode);
   }
 
   warn(message: string) {
@@ -107,7 +116,7 @@ export const ctx = new class {
   }
 
   /** Plugin output with the values of secrets masked */
-  private emitPluginOutput(event: Event.PLUGIN_COMMAND_OUTPUT | Event.PLUGIN_STDERR | Event.PLUGIN_STDOUT, name: string, args: unknown[]) {
+  private emitPluginOutput(event: Event.PLUGIN_STDERR | Event.PLUGIN_STDOUT, name: string, args: unknown[]) {
     if (!SecretRedactor.isActive) {
       this.emitter.emit(event, name, ...args);
       return;
@@ -195,7 +204,7 @@ export const ctx = new class {
   attachOutputEmitters() {
     this.emitter.prependListener(Event.STDOUT, (...args) => this.onOutputEvent(...args));
     this.emitter.prependListener(Event.STDERR, (...args) => this.onOutputEvent(...args));
-    this.emitter.prependListener(Event.PLUGIN_STDOUT, (name, ...args) => this.onOutputEvent(...args));
+    // Plugin stdout is command output: CommandOutputMonitor decides when it is shown. Plugin stderr is always shown
     this.emitter.prependListener(Event.PLUGIN_STDERR, (name, ...args) => this.onOutputEvent(...args));
     this.emitter.prependListener(Event.DEBUG, (...args) => this.onOutputEvent(...args));
   }

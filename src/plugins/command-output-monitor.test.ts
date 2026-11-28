@@ -4,18 +4,21 @@ import { ctx, Event } from '../events/context.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import {
   CommandOutputMonitor,
-  PROMPT_IDLE_MS,
-  REPLAY_LINES,
-  SLOW_RESOURCE_AFTER_MS,
   isPromptLike,
+  PROMPT_IDLE_MS,
+  RECENT_LINES,
+  SLOW_RESOURCE_AFTER_MS,
 } from './command-output-monitor.js';
+import type { RunningCommand, SlowResourceState } from './command-output-monitor.js';
 
 describe('CommandOutputMonitor', () => {
   let monitor: CommandOutputMonitor;
   let shown: string[];
   let warnings: string[];
+  let states: Array<null | SlowResourceState>;
   const onOutput = (text: string) => shown.push(text);
   const onWarning = (text: string) => warnings.push(text);
+  const onSlowResource = (state: null | SlowResourceState) => states.push(state);
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -24,21 +27,29 @@ describe('CommandOutputMonitor', () => {
     monitor.attach();
     shown = [];
     warnings = [];
+    states = [];
     ctx.on(Event.OUTPUT, onOutput);
     ctx.on(Event.WARNING, onWarning);
+    ctx.on(Event.SLOW_RESOURCE, onSlowResource);
   });
 
   afterEach(() => {
     monitor.detach();
     ctx.off(Event.OUTPUT, onOutput);
     ctx.off(Event.WARNING, onWarning);
+    ctx.off(Event.SLOW_RESOURCE, onSlowResource);
     VerbosityLevel.set(0);
     vi.useRealTimers();
   });
 
-  const output = (text: string) => ctx.emitter.emit(Event.PLUGIN_COMMAND_OUTPUT, 'default', text);
+  const output = (text: string) => ctx.emitter.emit(Event.PLUGIN_STDOUT, 'default', text);
+  const start = (command: string, extra: Partial<RunningCommand> = {}): RunningCommand => {
+    const running = { command, key: `default:${command}`, pluginName: 'default', startedAt: Date.now(), ...extra };
+    ctx.commandStarted(running);
+    return running;
+  };
 
-  it('Hides command output in non-verbose mode and shows it in verbose mode', async () => {
+  it('Hides command output in non-verbose mode and shows it in verbose mode', () => {
     output('hidden\n');
     expect(shown).toEqual([]);
 
@@ -47,104 +58,145 @@ describe('CommandOutputMonitor', () => {
     expect(shown).toEqual(['visible\n']);
   });
 
-  it('Shows a warning, the last lines and the following output of a resource that takes more than a minute', async () => {
-    const onReveal = vi.fn();
-    const onHide = vi.fn();
-    const handle = monitor.watch('homebrew', { onHide, onReveal });
+  it('Always prints the commands that run', () => {
+    start('brew install git', { cwd: '/tmp' });
+    start('apt-get install -y curl', { key: 'cli:1', requiresRoot: true });
+
+    expect(shown).toEqual(['Running command: brew install git (/tmp)\n', 'Running command: sudo apt-get install -y curl\n']);
+  });
+
+  it('Shows a live window of a resource that takes more than a minute', async () => {
+    const handle = monitor.watch('homebrew');
+    start('brew install --cask docker', { stop() {}, write() {} });
+    shown = [];
 
     for (let i = 1; i <= 30; i++) {
       output(`line ${i}\n`);
     }
 
     output('Downloading 10%\rDownloading 50%');
-    expect(shown).toEqual([]);
+    expect(states).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
 
-    expect(warnings).toEqual(['homebrew is taking more than a minute. Its last output:']);
-    const expectedLines = [...Array.from({ length: REPLAY_LINES - 1 }, (_, i) => `line ${i + 12}`), 'Downloading 50%'];
-    expect(shown).toEqual([expectedLines.join('\n') + '\n']);
-    expect(onReveal).toHaveBeenCalledOnce();
+    expect(warnings).toEqual(['homebrew is taking more than a minute (running "brew install --cask docker")']);
+    expect(states.at(-1)).toMatchObject({
+      command: { acceptsInput: true, canStop: true, command: 'brew install --cask docker' },
+      lines: [...Array.from({ length: RECENT_LINES - 1 }, (_, i) => `line ${i + 12}`), 'Downloading 50%'],
+      resourceId: 'homebrew',
+      waitingForInput: false,
+    });
 
-    output('Downloading 100%\n');
-    expect(shown.at(-1)).toEqual('Downloading 100%\n');
+    // The window follows the output, but the output itself is not printed (it would fill the scrollback)
+    output('\rDownloading 100%\n');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(states.at(-1)!.lines.at(-1)).toEqual('Downloading 100%');
+    expect(shown).toEqual([]);
 
-    await handle.finish();
-    expect(onHide).toHaveBeenCalledOnce();
+    handle.finish();
+    expect(states.at(-1)).toBeNull();
 
-    // The next resource is hidden again
+    // The next resource starts hidden again
     monitor.watch('git');
     output('next\n');
-    expect(shown.at(-1)).toEqual('Downloading 100%\n');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(states.at(-1)).toBeNull();
   });
 
   it('Does not warn for resources that finish within a minute', async () => {
-    const onReveal = vi.fn();
-    const handle = monitor.watch('nvm', { onReveal });
+    const handle = monitor.watch('nvm');
     output('Installing...\n');
 
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS - 1);
-    await handle.finish();
+    handle.finish();
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
 
     expect(warnings).toEqual([]);
-    expect(shown).toEqual([]);
-    expect(onReveal).not.toHaveBeenCalled();
+    expect(states).toEqual([]);
   });
 
   it('Warns early when the output stops on a prompt', async () => {
     monitor.watch('pyenv');
+    start('pyenv install 3.12', { write() {} });
     output('Installing Python 3.12\n');
     output('Do you want to continue? [y/N] ');
 
     await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS);
 
-    expect(warnings).toEqual([
-      'pyenv may be waiting for input, which Codify can\'t answer for it. Press Ctrl+C to stop. Its last output:',
-    ]);
-    expect(shown).toEqual(['Installing Python 3.12\nDo you want to continue? [y/N] \n']);
+    expect(warnings).toEqual(['pyenv may be waiting for input ("pyenv install 3.12")']);
+    expect(states.at(-1)).toMatchObject({
+      lines: ['Installing Python 3.12', 'Do you want to continue? [y/N] '],
+      waitingForInput: true,
+    });
 
-    // Only once, and no second warning when it reaches a minute
-    output('Password:');
+    // Answered: not waiting anymore, and no second warning at a minute
+    output('y\nInstalling...\n');
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
+    expect(states.at(-1)).toMatchObject({ waitingForInput: false });
     expect(warnings).toHaveLength(1);
-    expect(shown.at(-1)).toEqual('Password:');
   });
 
-  it('Does not warn about prompts while output keeps coming or when the last line is not a prompt', async () => {
+  it('Does not warn about prompts while output keeps coming, without a prompt or without a running command', async () => {
     monitor.watch('homebrew');
+    const command = start('brew update');
     output('Continue? ');
     await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS - 1);
     output('yes\n==> Pouring git--2.47.bottle.tar.gz\n');
     await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS * 2);
 
+    ctx.commandFinished(command.key, 0);
+    output('Password:');
+    await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS);
+
     expect(warnings).toEqual([]);
   });
 
-  it('Only warns about the prompt (no replay) when the output is already shown', async () => {
-    VerbosityLevel.set(3);
-    monitor.watch('ssh-key');
-    output('Enter passphrase (empty for no passphrase): ');
-    await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
+  it('Does not warn while the user is interacting with a command that has the terminal', async () => {
+    monitor.watch('github-cli');
+    const command = start('gh auth login', { hasTerminal: true });
+    await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS * 2);
+    expect(warnings).toEqual([]);
 
-    expect(warnings).toEqual(['ssh-key may be waiting for input, which Codify can\'t answer for it. Press Ctrl+C to stop.']);
-    expect(shown).toEqual(['Enter passphrase (empty for no passphrase): ']);
+    ctx.commandFinished(command.key, 0);
+    await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
+    expect(warnings).toEqual(['github-cli is taking more than a minute']);
   });
 
-  it('Says when a slow resource has no output yet, and does not hide output in verbose mode', async () => {
-    const onHide = vi.fn();
-    const handle = monitor.watch('xcode-tools', { onHide });
-    await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
+  it('Shows the output of the command the user is attached to, until it finishes', () => {
+    monitor.watch('ssh-key');
+    const command = start('ssh-keygen', { write() {} });
+    shown = [];
 
-    expect(warnings).toEqual(['xcode-tools is taking more than a minute. Showing its output (none so far).']);
-    expect(shown).toEqual([]);
+    monitor.attachTo(command);
+    output('Enter passphrase: ');
+    expect(shown).toEqual(['Enter passphrase: ']);
+    expect(monitor.isAttachedTo(command.key)).toBe(true);
 
-    output('Installing\n');
-    expect(shown).toEqual(['Installing\n']);
+    ctx.commandFinished(command.key, 0);
+    output('after\n');
+    expect(monitor.isAttachedTo(command.key)).toBe(false);
+    expect(shown).toEqual(['Enter passphrase: ']);
+  });
 
-    VerbosityLevel.set(3);
-    await handle.finish();
-    expect(onHide).not.toHaveBeenCalled();
+  it('Tracks the command running now', () => {
+    const first = start('first');
+    const second = start('second');
+    expect(monitor.currentCommand()?.command).toEqual('second');
+
+    ctx.commandFinished(second.key, 0);
+    expect(monitor.currentCommand()?.command).toEqual('first');
+
+    ctx.commandFinished(first.key, 0);
+    expect(monitor.currentCommand()).toBeUndefined();
+  });
+
+  it('Keeps a bounded line in progress', () => {
+    monitor.watch('xcode-tools');
+    for (let i = 0; i < 1000; i++) {
+      output('#'.repeat(100));
+    }
+
+    expect(monitor.recentLines()[0].length).toBeLessThanOrEqual(4096);
   });
 
   it('Detects prompts', () => {

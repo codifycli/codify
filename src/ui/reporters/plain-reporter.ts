@@ -21,23 +21,61 @@ import type { TemplateCommandApprovalRequest } from '../../templates/template-co
 import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
 import { VariableValueType } from '@codifycli/schemas';
+import { formatElapsed, type SlowResourceState } from '../../plugins/command-output-monitor.js';
+import { VerbosityLevel } from '../../utils/verbosity-level.js';
 import type { VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableDefault, formatVariableHint, formatVariableLabel, formatVariableQuestion } from '../variable-prompt-formatter.js';
 import { AUTO_ADDED_COLOR, formatRequiredBy } from '../required-by.js';
 
+const SLOW_RESOURCE_HEARTBEAT_MS = 2 * 60_000;
+
 export class PlainReporter implements Reporter {
   private readonly rl = readline.createInterface(process.stdin, process.stdout);
   silent = false;
-  
+  private slowResource: undefined | { last: SlowResourceState; timer: NodeJS.Timeout };
+
   constructor(attachListeners = true) {
     if (attachListeners) {
       ctx.on(Event.OUTPUT, (args) => !this.silent && process.stdout.write(args))
       ctx.on(Event.WARNING, (message) => !this.silent && process.stdout.write(chalk.yellow(`⚠ ${message}`) + '\n'))
+      ctx.on(Event.SLOW_RESOURCE, (state) => this.onSlowResource(state))
       ctx.on(Event.PROCESS_START, (name) => !this.silent && console.log(name))
       ctx.on(Event.PROCESS_FINISH, (name) => !this.silent && console.log(name))
       ctx.on(Event.SUB_PROCESS_START, (name) => !this.silent && console.log(name))
       ctx.on(Event.SUB_PROCESS_FINISH, (name) => !this.silent && console.log(name))
     }
+  }
+
+  /**
+   * No live window without a terminal UI: the last lines of a slow resource are printed once, then a short heartbeat
+   * every SLOW_RESOURCE_HEARTBEAT_MS. Verbose mode already prints all output.
+   */
+  private onSlowResource(state: null | SlowResourceState): void {
+    if (!state) {
+      clearInterval(this.slowResource?.timer);
+      this.slowResource = undefined;
+      return;
+    }
+
+    if (this.slowResource?.last.resourceId === state.resourceId) {
+      this.slowResource.last = state;
+      return;
+    }
+
+    clearInterval(this.slowResource?.timer);
+    const quiet = () => this.silent || VerbosityLevel.get() > 0;
+    if (!quiet() && state.lines.length > 0) {
+      process.stdout.write(state.lines.map((line) => chalk.dim(`  │ ${line}`)).join('\n') + '\n');
+    }
+
+    const timer = setInterval(() => {
+      const last = this.slowResource?.last;
+      if (last && !quiet()) {
+        process.stdout.write(chalk.dim(`${last.resourceId} still running (${formatElapsed(Date.now() - last.startedAt)})${last.lines.length > 0 ? `: ${last.lines.at(-1)}` : ''}`) + '\n');
+      }
+    }, SLOW_RESOURCE_HEARTBEAT_MS);
+    timer.unref();
+    this.slowResource = { last: state, timer };
   }
 
   promptPressKeyToContinue(message?: string | undefined): Promise<void> {

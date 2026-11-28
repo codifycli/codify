@@ -2,12 +2,19 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { ctx, Event } from '../events/context.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
+import type { RunningCommand } from './running-command.js';
 
-/** Env var that asks plugins (plugin-core >= 2.2.0) to send all command output over IPC (see PluginProcess) */
-export const FORWARD_COMMAND_OUTPUT_ENV = 'CODIFY_FORWARD_COMMAND_OUTPUT';
+export { formatRunningCommand } from './running-command.js';
+export type { RunningCommand } from './running-command.js';
 
-/** IPC message plugins send command output with: `{ data: string }`, no reply */
-export const COMMAND_OUTPUT_MESSAGE_CMD = 'command_output';
+/** Plugin → CLI, no reply: `{ id, command, cwd?, acceptsInput, canStop }` (plugin-core >= 2.2.0, RunningCommands) */
+export const COMMAND_STARTED_MESSAGE_CMD = 'command_started';
+/** Plugin → CLI, no reply: `{ id, exitCode }` */
+export const COMMAND_FINISHED_MESSAGE_CMD = 'command_finished';
+/** CLI → plugin: `{ id, data }` */
+export const COMMAND_INPUT_MESSAGE_CMD = 'commandInput';
+/** CLI → plugin: `{ id }` */
+export const COMMAND_STOP_MESSAGE_CMD = 'commandStop';
 
 /** A resource apply taking longer than this shows its output */
 export const SLOW_RESOURCE_AFTER_MS = 60_000;
@@ -15,46 +22,67 @@ export const SLOW_RESOURCE_AFTER_MS = 60_000;
 /** Silence after a line that looks like a prompt before warning that the command may be waiting for input */
 export const PROMPT_IDLE_MS = 15_000;
 
-/** Number of earlier lines shown when the output of a resource is revealed */
-export const REPLAY_LINES = 20;
+/** Lines kept for the live window of a slow resource */
+export const RECENT_LINES = 20;
+
+/** Longest line in progress kept (a progress bar that never prints a newline) */
+const MAX_PARTIAL_LENGTH = 4096;
+
+/** The live window is updated at most this often */
+const PUBLISH_INTERVAL_MS = 100;
 
 // Endings of lines that ask for input: `Continue? [y/N]`, `Password:`, `(yes/no/[fingerprint])?`, `Press RETURN to continue`
 const PROMPT_PATTERN = /(?:[?:]|\[y\/n]|\(y\/n\)|\[yes\/no]|\(yes\/no\)|password|passphrase|press\s+(?:return|enter|any key)\b.*)$/i;
+
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return minutes > 0 ? `${minutes}m ${(seconds % 60).toString().padStart(2, '0')}s` : `${seconds}s`;
+}
 
 export function isPromptLike(line: string): boolean {
   return PROMPT_PATTERN.test(line.trim());
 }
 
-export type WatchHooks = {
-  /**
-   * Called when the output of the resource is revealed. Plugins built before plugin-core 2.2.0 do not forward their
-   * output, so the caller raises their verbosity instead.
-   */
-  onReveal?(): Promise<void> | void;
-  /** Called when a revealed resource finishes, unless verbose mode is on */
-  onHide?(): Promise<void> | void;
-};
+/** What the reporters show for a resource apply that is taking a while (Event.SLOW_RESOURCE) */
+export interface SlowResourceState {
+  resourceId: string;
+  /** When the resource apply started */
+  startedAt: number;
+  /** The command running now, if any */
+  command?: { acceptsInput: boolean; canStop: boolean; command: string; startedAt: number };
+  /** Last lines of output, including the line in progress */
+  lines: string[];
+  /** The output stopped on something that looks like a prompt */
+  waitingForInput: boolean;
+}
 
 /**
- * Decides what to show of the output of the commands plugins run (Event.PLUGIN_COMMAND_OUTPUT).
+ * Decides what to show of plugin stdout (command output) and keeps track of the commands plugins run.
  *
- * It is shown in verbose mode. Otherwise it is hidden, but the last lines of the resource being applied are kept: if
- * the apply takes longer than SLOW_RESOURCE_AFTER_MS, or the output stops on something that looks like a prompt for
- * PROMPT_IDLE_MS, a warning and the last REPLAY_LINES lines are shown, then the output of that resource as it comes.
- * The output is hidden again for the next resource.
+ * - Verbose mode: all output is shown (Event.OUTPUT).
+ * - Otherwise output is hidden, and the last RECENT_LINES lines of the resource being applied are kept. After
+ *   SLOW_RESOURCE_AFTER_MS, or when the output stops on a prompt for PROMPT_IDLE_MS, a warning is shown and the resource
+ *   becomes "slow": its state (Event.SLOW_RESOURCE) is a live window in the Default reporter. The user can then type
+ *   into the command (attach) or stop it. The state is cleared when the resource finishes.
+ * - While attached, the output of the command is shown as it comes (the reporter hands the terminal to it).
  */
 export class CommandOutputMonitor {
   private attached = false;
   private resource: undefined | WatchedResource;
+  private readonly commands = new Map<string, RunningCommand>();
+  private attachedTo: RunningCommand | undefined;
 
-  /** Starts listening to command output (idempotent) */
+  /** Starts listening (idempotent) */
   attach(): void {
     if (this.attached) {
       return;
     }
 
     this.attached = true;
-    ctx.on(Event.PLUGIN_COMMAND_OUTPUT, this.onOutput);
+    ctx.on(Event.PLUGIN_STDOUT, this.onOutput);
+    ctx.on(Event.COMMAND_STARTED, this.onCommandStarted);
+    ctx.on(Event.COMMAND_FINISHED, this.onCommandFinished);
   }
 
   detach(): void {
@@ -63,42 +91,81 @@ export class CommandOutputMonitor {
     }
 
     this.attached = false;
-    ctx.off(Event.PLUGIN_COMMAND_OUTPUT, this.onOutput);
+    ctx.off(Event.PLUGIN_STDOUT, this.onOutput);
+    ctx.off(Event.COMMAND_STARTED, this.onCommandStarted);
+    ctx.off(Event.COMMAND_FINISHED, this.onCommandFinished);
+    this.resource?.stop();
+    this.resource = undefined;
+    this.commands.clear();
+    this.attachedTo = undefined;
   }
 
   /** Starts watching the apply of a resource. Call finish() on the result when the apply ends (success or not). */
-  watch(id: string, hooks: WatchHooks = {}): { finish(): Promise<void> } {
+  watch(id: string): { finish(): void } {
     this.resource?.stop();
 
-    const resource = new WatchedResource(id, hooks);
+    const resource = new WatchedResource(id, this);
     this.resource = resource;
 
     return {
-      finish: async () => {
+      finish: () => {
         resource.stop();
         if (this.resource === resource) {
           this.resource = undefined;
-        }
-
-        if (resource.revealed && !isVerbose()) {
-          try {
-            await hooks.onHide?.();
-          } catch {
-            // Best effort: only affects plugins built before plugin-core 2.2.0
-          }
         }
       },
     };
   }
 
+  /** The command running now: the last one started that hasn't finished */
+  currentCommand(): RunningCommand | undefined {
+    return [...this.commands.values()].at(-1);
+  }
+
+  /** Last lines of the resource being applied */
+  recentLines(): string[] {
+    return this.resource?.recentLines() ?? [];
+  }
+
+  /** While attached, the output of the command is shown as it comes and onDetach is called when it finishes */
+  attachTo(command: RunningCommand): void {
+    this.attachedTo = command;
+  }
+
+  detachFrom(): void {
+    this.attachedTo = undefined;
+  }
+
+  isAttachedTo(key: string): boolean {
+    return this.attachedTo?.key === key;
+  }
+
+  /** @internal Used by WatchedResource */
+  publish(state: SlowResourceState | null): void {
+    ctx.emitter.emit(Event.SLOW_RESOURCE, state);
+  }
+
   private readonly onOutput = (_pluginName: string, data: unknown) => {
     const text = String(data);
-    const { resource } = this;
-    resource?.record(text);
+    this.resource?.record(text);
 
-    if (isVerbose() || resource?.revealed) {
+    if (isVerbose() || this.attachedTo) {
       ctx.emitter.emit(Event.OUTPUT, text);
     }
+  };
+
+  private readonly onCommandStarted = (command: RunningCommand) => {
+    this.commands.set(command.key, command);
+    this.resource?.commandChanged();
+  };
+
+  private readonly onCommandFinished = (key: string) => {
+    this.commands.delete(key);
+    if (this.attachedTo?.key === key) {
+      this.attachedTo = undefined;
+    }
+
+    this.resource?.commandChanged();
   };
 }
 
@@ -109,25 +176,25 @@ function isVerbose(): boolean {
 }
 
 class WatchedResource {
-  revealed = false;
-
+  private readonly startedAt = Date.now();
   private readonly lines: string[] = [];
   private partial = '';
-  private promptWarned = false;
+  private slow = false;
+  private waitingForInput = false;
   private stopped = false;
   private slowTimer: NodeJS.Timeout | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
+  private publishTimer: NodeJS.Timeout | undefined;
 
-  constructor(readonly id: string, private readonly hooks: WatchHooks) {
-    this.slowTimer = setTimeout(() => {
-      this.onSlow();
-    }, SLOW_RESOURCE_AFTER_MS);
-    this.slowTimer.unref?.();
+  constructor(readonly id: string, private readonly monitor: CommandOutputMonitor) {
+    this.scheduleSlowCheck(SLOW_RESOURCE_AFTER_MS);
   }
 
   record(chunk: string): void {
-    const parts = (this.partial + stripVTControlCharacters(chunk)).split(/\r?\n/);
-    this.partial = parts.pop() ?? '';
+    let text = this.partial + stripVTControlCharacters(chunk);
+    const parts = text.split(/\r?\n/);
+    text = parts.pop() ?? '';
+    this.partial = text.length > MAX_PARTIAL_LENGTH ? text.slice(-MAX_PARTIAL_LENGTH) : text;
 
     for (const part of parts) {
       const line = lastSegment(part);
@@ -136,31 +203,50 @@ class WatchedResource {
       }
     }
 
-    if (this.lines.length > REPLAY_LINES) {
-      this.lines.splice(0, this.lines.length - REPLAY_LINES);
+    if (this.lines.length > RECENT_LINES) {
+      this.lines.splice(0, this.lines.length - RECENT_LINES);
     }
 
+    // New output: not (or no longer) stuck on a prompt
+    this.waitingForInput = false;
     this.resetIdleTimer();
+    this.schedulePublish();
+  }
+
+  commandChanged(): void {
+    this.schedulePublish();
   }
 
   stop(): void {
+    if (this.stopped) {
+      return;
+    }
+
     this.stopped = true;
-    if (this.slowTimer) clearTimeout(this.slowTimer);
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.slowTimer = undefined;
-    this.idleTimer = undefined;
+    clearTimeout(this.slowTimer);
+    clearTimeout(this.idleTimer);
+    clearTimeout(this.publishTimer);
+    if (this.slow) {
+      this.monitor.publish(null);
+    }
   }
 
   /** Last lines, including the line in progress (prompts usually don't end with a newline) */
-  private recentLines(): string[] {
+  recentLines(): string[] {
     const current = lastSegment(this.partial);
-    return (current.trim() ? [...this.lines, current] : this.lines).slice(-REPLAY_LINES);
+    return (current.trim() ? [...this.lines, current] : this.lines).slice(-RECENT_LINES);
+  }
+
+  private scheduleSlowCheck(delay: number): void {
+    this.slowTimer = setTimeout(() => {
+      this.onSlow();
+    }, delay);
+    this.slowTimer.unref?.();
   }
 
   private resetIdleTimer(): void {
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = undefined;
-    if (this.stopped || this.promptWarned) {
+    clearTimeout(this.idleTimer);
+    if (this.stopped) {
       return;
     }
 
@@ -171,51 +257,70 @@ class WatchedResource {
   }
 
   private onSlow(): void {
-    this.slowTimer = undefined;
-    if (this.stopped || this.revealed || isVerbose()) {
+    if (this.stopped || this.slow) {
       return;
     }
 
-    const lines = this.recentLines();
-    ctx.warn(lines.length > 0
-      ? `${this.id} is taking more than a minute. Its last output:`
-      : `${this.id} is taking more than a minute. Showing its output (none so far).`);
-    this.reveal(lines);
+    // The user is already interacting with the command: check again later
+    if (this.monitor.currentCommand()?.hasTerminal) {
+      this.scheduleSlowCheck(SLOW_RESOURCE_AFTER_MS);
+      return;
+    }
+
+    const command = this.monitor.currentCommand();
+    ctx.warn(`${this.id} is taking more than a minute${command ? ` (running "${command.command}")` : ''}`);
+    this.slow = true;
+    this.publishNow();
   }
 
   private onIdle(): void {
-    this.idleTimer = undefined;
-    if (this.stopped) return;
+    if (this.stopped || this.waitingForInput) {
+      return;
+    }
 
+    const command = this.monitor.currentCommand();
     const lines = this.recentLines();
-    if (this.promptWarned || lines.length === 0 || !isPromptLike(lines.at(-1)!)) {
+    if (!command || command.hasTerminal || lines.length === 0 || !isPromptLike(lines.at(-1)!)) {
       return;
     }
 
-    this.promptWarned = true;
-    const message = `${this.id} may be waiting for input, which Codify can't answer for it. Press Ctrl+C to stop.`;
-
-    if (this.revealed || isVerbose()) {
-      ctx.warn(message);
-      return;
-    }
-
-    ctx.warn(`${message} Its last output:`);
-    this.reveal(lines);
+    ctx.warn(`${this.id} may be waiting for input ("${command.command}")`);
+    this.waitingForInput = true;
+    this.slow = true;
+    this.publishNow();
   }
 
-  private reveal(lines: string[]): void {
-    if (lines.length > 0) {
-      ctx.emitter.emit(Event.OUTPUT, lines.join('\n') + '\n');
+  private schedulePublish(): void {
+    if (!this.slow || this.stopped || this.publishTimer) {
+      return;
     }
 
-    this.revealed = true;
-    // eslint-disable-next-line unicorn/prefer-promise-try -- Promise.try needs Node 24
-    Promise.resolve()
-      .then(async () => this.hooks.onReveal?.())
-      .catch(() => {
-        // Best effort: only affects plugins built before plugin-core 2.2.0
-      });
+    this.publishTimer = setTimeout(() => {
+      this.publishNow();
+    }, PUBLISH_INTERVAL_MS);
+    this.publishTimer.unref?.();
+  }
+
+  private publishNow(): void {
+    clearTimeout(this.publishTimer);
+    this.publishTimer = undefined;
+    if (this.stopped) {
+      return;
+    }
+
+    const command = this.monitor.currentCommand();
+    this.monitor.publish({
+      command: command && {
+        acceptsInput: Boolean(command.write),
+        canStop: Boolean(command.stop),
+        command: command.command,
+        startedAt: command.startedAt,
+      },
+      lines: this.recentLines(),
+      resourceId: this.id,
+      startedAt: this.startedAt,
+      waitingForInput: this.waitingForInput,
+    });
   }
 }
 
