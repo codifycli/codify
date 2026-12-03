@@ -1,0 +1,4 @@
+[
+  { "type": "project", "plugins": { "default": "./test/orchestrator/mocks/plugin.ts" } },
+  { "type": "action", "action": "echo hello" }
+]

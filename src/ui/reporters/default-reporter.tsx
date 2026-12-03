@@ -299,6 +299,7 @@ export class DefaultReporter implements Reporter {
         id: resource.id,
         config: { ...resource.core(), ...resource.parameters },
         sensitiveKeys: sensitiveParameters,
+        requiredBy: resource.requiredBy,
         fields: parameters.map((parameter) => ({
           path: parameter.path,
           type: parameter.type,

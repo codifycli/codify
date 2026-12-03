@@ -177,4 +177,23 @@ describe('ParameterList', () => {
     await type(stdin, KEYS.enter, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, 'code', KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['git@github.com:org/repo.git', '~/code']);
   });
+  it('shows why a resource that was added automatically is in the list', async () => {
+    const { lastFrame } = await setup({
+      resources: [{
+        id: 'homebrew',
+        config: { type: 'homebrew' },
+        requiredBy: ['cursor', 'ollama'],
+        fields: [{ path: ['directory'], type: 'string' }],
+      }],
+    });
+
+    const lines = lastFrame()!.split('\n');
+    const header = lines.findIndex((l) => l.includes('homebrew · 1 value needed'));
+    expect(lines[header + 1]).toContain('✦ Added automatically · required by cursor, ollama');
+  });
+
+  it('shows no reason for resources declared in the config', async () => {
+    const { lastFrame } = await setup();
+    expect(lastFrame()).not.toContain('Added automatically');
+  });
 });
