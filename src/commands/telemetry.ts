@@ -8,8 +8,10 @@ export default class Telemetry extends Command {
 `Show or change whether Codify sends anonymous usage stats.
 
 Codify sends which commands you run and how they end, which resource types are
-applied and whether they fail, and your CLI version, OS and architecture. It never
-sends your configs, file paths, parameter values or error messages.
+applied and whether they fail, and your CLI version, OS and architecture. Stats are
+tied to a random install id (also sent when Codify looks up plugin versions), never
+to your name or machine. It never sends your configs, file paths, parameter values
+or error messages.
 
 DO_NOT_TRACK=1 or CODIFY_TELEMETRY_DISABLED=1 also turn it off.
 CODIFY_TELEMETRY_DEBUG=1 prints every event instead of sending it.

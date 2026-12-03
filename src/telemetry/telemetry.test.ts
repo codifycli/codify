@@ -83,6 +83,15 @@ describe('Telemetry', () => {
     expect(t.pending()).toEqual([]);
   });
 
+  it('adds the install id header only when telemetry is on', () => {
+    const on = new Telemetry(statePath, undefined, env());
+    expect(on.installIdHeader()).toEqual({ 'X-Codify-Install-Id': on.installId });
+
+    expect(new Telemetry(statePath, undefined, env({ disabledByEnv: true })).installIdHeader()).toEqual({});
+    on.setDisabled(true);
+    expect(on.installIdHeader()).toEqual({});
+  });
+
   it('prints events instead of sending them in debug mode', async () => {
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const fetchImpl = vi.fn();

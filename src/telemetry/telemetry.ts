@@ -11,6 +11,8 @@ export const TELEMETRY_NOTICE = `Codify collects anonymous usage stats to help i
 We never collect your configs, file paths or parameter values.
 To opt out, run \`codify telemetry disable\` or set DO_NOT_TRACK=1.`;
 
+export const INSTALL_ID_HEADER = 'X-Codify-Install-Id';
+
 const SEND_TIMEOUT_MS = 3000;
 // The API accepts at most this many events per request
 const MAX_EVENTS_PER_REQUEST = 50;
@@ -42,7 +44,8 @@ function isSet(name: string): boolean {
  * fail, and how `codify prompt` sessions go. Never config contents, parameter values, file paths, error messages or
  * prompt text.
  *
- * The install id is a random UUID in ~/.codify/telemetry.json (deleting the file resets it). The user id is never sent
+ * The install id is a random UUID in ~/.codify/telemetry.json (deleting the file resets it). It is also sent with the
+ * plugin version search (`installIdHeader`), which the API tracks. The user id is never sent
  * by the CLI: when logged in, the API reads it from the verified access token. Events are sent to the Codify API, which
  * forwards them to Mixpanel without the IP address.
  *
@@ -86,6 +89,14 @@ export class Telemetry {
     }
 
     return state.installId;
+  }
+
+  /**
+   * `X-Codify-Install-Id` for API requests the API tracks itself (plugin version search), so those events count per
+   * install too. Empty when telemetry is off.
+   */
+  installIdHeader(): Record<string, string> {
+    return this.enabled ? { [INSTALL_ID_HEADER]: this.installId } : {};
   }
 
   setDisabled(disabled: boolean): void {

@@ -303,7 +303,7 @@ Parse → TemplateExpander.expand() → PluginManager.initialize() → os/distro
 
 - **Events**: `command_completed` (`BaseCommand.trackCompleted`, called by each command before `process.exit` and by `catch`), `resource_outcome` (one per applied resource, `RunStats.recordApplyResult`) and `prompt_session_completed` (`ToolHost.stats`). `RunStats.recordPlan` collects resource type counts during plan/apply/destroy.
 - **Never sent**: config contents, parameter values, resource names, file paths, error messages, prompt text. Resource types of non-official plugins are sent as `custom`; errors only as `error.name` (must be set explicitly, class names don't survive minification) and `PluginErrorData.errorType`; flags only as names.
-- **Identity**: a random install id in `~/.codify/telemetry.json`. The CLI never sends a user id: the API reads it from the verified access token and stores it as a plain property (no Mixpanel identity merge).
+- **Identity**: a random install id in `~/.codify/telemetry.json`. Also sent as `X-Codify-Install-Id` with the plugin version search (`telemetry.installIdHeader()`, `ApiClient.searchPlugins`), so the API's own plugin events count per install; omitted when telemetry is off. The CLI never sends a user id: the API reads it from the verified access token and stores it as a plain property (no Mixpanel identity merge).
 - **Opt out**: `codify telemetry disable`, `DO_NOT_TRACK=1`, `CODIFY_TELEMETRY_DISABLED=1` (also set in `codify test` VMs). Off under Vitest. `CODIFY_TELEMETRY_DEBUG=1` prints events to stderr instead of sending them. The notice is printed once, to stderr.
 - A new field must be added to the API's schema (`workers/api/src/telemetry/schemas.ts`) too, or it is dropped.
 
