@@ -44,6 +44,8 @@ export default class Update extends Command {
       description: 'See available versions.',
       exclusive: ['version', 'interactive'],
     }),
+    // Started in the background by the init hook: stores the latest version for the "update available" notice
+    check: Flags.boolean({ hidden: true }),
     force: Flags.boolean({
       description: 'Force a re-download of the requested version.',
       exclusive: ['interactive', 'available'],
@@ -68,6 +70,11 @@ export default class Update extends Command {
   async run(): Promise<void> {
     const { args, flags } = await this.parse(Update);
     const updater = new Updater(this.config);
+
+    if (flags.check) {
+      await updater.checkLatestVersion();
+      return;
+    }
 
     if (flags.available) {
       const { distTags, index, localVersions } = await lookupVersions(updater, this.config);
