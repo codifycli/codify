@@ -98,7 +98,6 @@ export class DefaultReporter implements Reporter {
     }
 
     this.onCtx(Event.OUTPUT, (args) => this.log(args));
-    this.onCtx(Event.WARNING, (message) => this.warn(message));
     this.onCtx(Event.SLOW_RESOURCE, (state) => store.set(store.slowResource, state));
     this.onCtx(Event.PROCESS_START, (name) => this.onProcessStartEvent(name))
     this.onCtx(Event.PROCESS_FINISH, (name) => this.onProcessFinishEvent(name))
@@ -483,7 +482,7 @@ export class DefaultReporter implements Reporter {
       await this.setRawMode();
 
       const recentLines = commandOutputMonitor.recentLines();
-      process.stdout.write('\n' + chalk.yellow.bold(`Typing into "${command.command}" (plugin: ${command.pluginName}).`)
+      process.stdout.write('\n' + chalk.yellow.bold(`Interacting with "${command.command}" (plugin: ${command.pluginName}).`)
         + chalk.yellow(' Codify never asks for your sudo password here. Ctrl+] to go back.') + '\n'
         + (recentLines.length > 0 ? recentLines.join('\n') : ''));
 
@@ -533,18 +532,18 @@ export class DefaultReporter implements Reporter {
       return;
     }
 
-    ctx.warn(`Stopping "${command.command}"`);
+    this.note(`Stopping "${command.command}"`);
     command.stop();
   }
 
-  private warn(message: string): void {
+  private note(message: string): void {
     if (this.silent) return;
 
-    const line = `⚠ ${stripAnsi(message)}\n`;
+    const line = chalk.dim(`${stripAnsi(message)}\n`);
     if (this.rawOutput) {
       process.stdout.write(line);
     } else {
-      this.inkWrite?.(chalk.yellow(line));
+      this.inkWrite?.(line);
     }
   }
 
@@ -577,6 +576,8 @@ export class DefaultReporter implements Reporter {
     this.progressState?.subProgresses?.push({
       label,
       name: name + (additionalName ?? ''),
+      // Resource applies show how long they take
+      startedAt: name === SubProcessName.APPLYING_RESOURCE ? Date.now() : undefined,
       status: ProgressStatus.IN_PROGRESS,
     });
     store.set(store.progressState, structuredClone(this.progressState));
@@ -591,6 +592,10 @@ export class DefaultReporter implements Reporter {
 
     if (!subProgress) {
       return;
+    }
+
+    if (subProgress.startedAt !== undefined && status !== SubprocessFinishStatus.SKIPPED) {
+      subProgress.durationMs = Date.now() - subProgress.startedAt;
     }
 
     if (status === SubprocessFinishStatus.FAILED) {

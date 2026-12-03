@@ -21,7 +21,8 @@ import type { TemplateCommandApprovalRequest } from '../../templates/template-co
 import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
 import { VariableValueType } from '@codifycli/schemas';
-import { formatElapsed, type SlowResourceState } from '../../plugins/command-output-monitor.js';
+import { PREVIEW_LINES, type SlowResourceState } from '../../plugins/command-output-monitor.js';
+import { formatDuration } from '../../utils/duration.js';
 import { VerbosityLevel } from '../../utils/verbosity-level.js';
 import type { VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableDefault, formatVariableHint, formatVariableLabel, formatVariableQuestion } from '../variable-prompt-formatter.js';
@@ -37,7 +38,6 @@ export class PlainReporter implements Reporter {
   constructor(attachListeners = true) {
     if (attachListeners) {
       ctx.on(Event.OUTPUT, (args) => !this.silent && process.stdout.write(args))
-      ctx.on(Event.WARNING, (message) => !this.silent && process.stdout.write(chalk.yellow(`⚠ ${message}`) + '\n'))
       ctx.on(Event.SLOW_RESOURCE, (state) => this.onSlowResource(state))
       ctx.on(Event.PROCESS_START, (name) => !this.silent && console.log(name))
       ctx.on(Event.PROCESS_FINISH, (name) => !this.silent && console.log(name))
@@ -47,7 +47,7 @@ export class PlainReporter implements Reporter {
   }
 
   /**
-   * No live window without a terminal UI: the last lines of a slow resource are printed once, then a short heartbeat
+   * No live preview without a terminal UI: the last lines of a slow resource are printed once, then a short heartbeat
    * every SLOW_RESOURCE_HEARTBEAT_MS. Verbose mode already prints all output.
    */
   private onSlowResource(state: null | SlowResourceState): void {
@@ -64,14 +64,19 @@ export class PlainReporter implements Reporter {
 
     clearInterval(this.slowResource?.timer);
     const quiet = () => this.silent || VerbosityLevel.get() > 0;
-    if (!quiet() && state.lines.length > 0) {
-      process.stdout.write(state.lines.map((line) => chalk.dim(`  │ ${line}`)).join('\n') + '\n');
+    if (!quiet()) {
+      const command = state.command ? ` (${state.command.command})` : '';
+      const intro = state.waitingForInput
+        ? `${state.resourceId} looks like it's waiting for input${command}`
+        : `${state.resourceId} is taking a while${command}`;
+      const lines = state.lines.slice(-PREVIEW_LINES);
+      process.stdout.write(chalk.dim([`${intro}${lines.length > 0 ? ', latest output:' : ''}`, ...lines.map((line) => `  ${line}`)].join('\n')) + '\n');
     }
 
     const timer = setInterval(() => {
       const last = this.slowResource?.last;
       if (last && !quiet()) {
-        process.stdout.write(chalk.dim(`${last.resourceId} still running (${formatElapsed(Date.now() - last.startedAt)})${last.lines.length > 0 ? `: ${last.lines.at(-1)}` : ''}`) + '\n');
+        process.stdout.write(chalk.dim(`${last.resourceId} still running (${formatDuration(Date.now() - last.startedAt)})${last.lines.length > 0 ? `: ${last.lines.at(-1)}` : ''}`) + '\n');
       }
     }, SLOW_RESOURCE_HEARTBEAT_MS);
     timer.unref();
@@ -320,16 +325,18 @@ Use this init flow to get started quickly with Codify.
   }
 
   async displayApplyComplete(result: ApplyResult): Promise<void> {
+    const total = result.durationMs === undefined ? '' : chalk.dim(` in ${formatDuration(result.durationMs)}`);
     if (result.isPartialFailure()) {
-      ctx.log(chalk.red('⚠ Apply completed with errors'));
+      ctx.log(chalk.red('⚠ Apply completed with errors') + total);
     } else {
-      ctx.log('🎉 Finished applying 🎉');
+      ctx.log('🎉 Finished applying 🎉' + total);
     }
 
     if (result.entries.length > 0) {
       ctx.log('');
       for (const entry of result.entries) {
-        ctx.log(`  ${entry.id.padEnd(30)}${applyEntryChalkColor(entry)(applyEntryLabel(entry))}`);
+        const duration = entry.durationMs === undefined ? '' : chalk.dim(formatDuration(entry.durationMs));
+        ctx.log(`  ${entry.id.padEnd(30)}${applyEntryChalkColor(entry)(applyEntryLabel(entry).padEnd(12))}${duration}`.trimEnd());
       }
     }
 

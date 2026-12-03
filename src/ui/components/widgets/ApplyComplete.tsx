@@ -4,6 +4,7 @@ import React from 'react';
 
 import { ApplyResult } from '../../../entities/apply-result.js';
 import { ResourcePlan } from '../../../entities/plan.js';
+import { formatDuration } from '../../../utils/duration.js';
 import { applyEntryInkColor, applyEntryLabel } from '../../apply-result-formatter.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { NoticeList } from './NoticeList.js';
@@ -77,6 +78,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
         <Text bold color={isPartial ? 'red' : 'green'}>
           {isPartial ? '⚠ Apply completed with errors' : '🎉 Finished applying 🎉'}
         </Text>
+        {result.durationMs !== undefined && <Text dimColor> in {formatDuration(result.durationMs)}</Text>}
       </Box>
 
       {result.entries.length > 0 && (
@@ -86,7 +88,8 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
             .map((entry) => (
               <Box key={entry.id}>
                 <Text dimColor={entry.status === 'skipped'}>{entry.id.padEnd(30)}</Text>
-                <Text color={applyEntryInkColor(entry)}>{applyEntryLabel(entry)}</Text>
+                <Text color={applyEntryInkColor(entry)}>{applyEntryLabel(entry).padEnd(12)}</Text>
+                {entry.durationMs !== undefined && <Text dimColor>{formatDuration(entry.durationMs)}</Text>}
               </Box>
             ))}
         </Box>

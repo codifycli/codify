@@ -126,6 +126,7 @@ export class JsonReporter implements Reporter {
         id: e.id,
         operation: e.operation,
         status: e.status,
+        durationMs: e.durationMs,
       })),
       errors: result.errors.map((error) => ({
         errorType: error.errorData.errorType,
@@ -136,6 +137,7 @@ export class JsonReporter implements Reporter {
       })),
       notes: result.notes,
       notices: result.notices,
+      durationMs: result.durationMs,
     }, null, 2));
   }
 

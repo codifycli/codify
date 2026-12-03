@@ -27,7 +27,6 @@ export enum Event {
   /** State of a resource apply that is taking a while (SlowResourceState), null when it finished */
   SLOW_RESOURCE = 'slow_resource',
   /** Short status warnings shown to the user (ex: a resource apply that is taking a while) */
-  WARNING = 'warning',
 }
 
 export enum ProcessName {
@@ -109,10 +108,6 @@ export const ctx = new class {
 
   commandFinished(key: string, exitCode: number) {
     this.emitter.emit(Event.COMMAND_FINISHED, key, exitCode);
-  }
-
-  warn(message: string) {
-    this.emitter.emit(Event.WARNING, SecretRedactor.redact(message));
   }
 
   /** Plugin output with the values of secrets masked */

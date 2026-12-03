@@ -180,6 +180,8 @@ export class PluginManager {
     const skippedIds = new Set<string>();
     const succeededPlans: ResourcePlan[] = [];
     const collectedNotes: ApplyNote[] = [];
+    const durations = new Map<string, number>();
+    const applyStartedAt = Date.now();
 
     const noteListener = (_pluginName: string, data: ApplyNoteRequestData) => {
       collectedNotes.push({ message: data.message, resourceType: data.resourceType });
@@ -208,13 +210,16 @@ export class PluginManager {
 
       // Hidden command output is shown if the apply takes a while or seems to wait for input
       const output = commandOutputMonitor.watch(id);
+      const startedAt = Date.now();
 
       try {
         await this.plugins.get(pluginName)!.apply(resourcePlan);
+        durations.set(resourcePlan.id, Date.now() - startedAt);
         output.finish();
         succeededPlans.push(resourcePlan);
         ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, resourcePlan.id, SubprocessFinishStatus.SUCCESS);
       } catch (err) {
+        durations.set(resourcePlan.id, Date.now() - startedAt);
         output.finish();
         if (err instanceof PluginError) {
           collectedErrors.push(err);
@@ -228,7 +233,10 @@ export class PluginManager {
     }
 
     ctx.emitter.removeListener(Event.APPLY_NOTE_REQUEST, noteListener);
-    return createApplyResult(succeededPlans, collectedErrors, skippedIds, collectedNotes);
+    return createApplyResult(succeededPlans, collectedErrors, skippedIds, collectedNotes, {
+      durations,
+      totalMs: Date.now() - applyStartedAt,
+    });
   }
 
   async setVerbosityLevel(verbosityLevel: number): Promise<void> {

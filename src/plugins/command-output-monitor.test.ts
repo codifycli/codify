@@ -14,10 +14,8 @@ import type { RunningCommand, SlowResourceState } from './command-output-monitor
 describe('CommandOutputMonitor', () => {
   let monitor: CommandOutputMonitor;
   let shown: string[];
-  let warnings: string[];
   let states: Array<null | SlowResourceState>;
   const onOutput = (text: string) => shown.push(text);
-  const onWarning = (text: string) => warnings.push(text);
   const onSlowResource = (state: null | SlowResourceState) => states.push(state);
 
   beforeEach(() => {
@@ -26,17 +24,14 @@ describe('CommandOutputMonitor', () => {
     monitor = new CommandOutputMonitor();
     monitor.attach();
     shown = [];
-    warnings = [];
     states = [];
     ctx.on(Event.OUTPUT, onOutput);
-    ctx.on(Event.WARNING, onWarning);
     ctx.on(Event.SLOW_RESOURCE, onSlowResource);
   });
 
   afterEach(() => {
     monitor.detach();
     ctx.off(Event.OUTPUT, onOutput);
-    ctx.off(Event.WARNING, onWarning);
     ctx.off(Event.SLOW_RESOURCE, onSlowResource);
     VerbosityLevel.set(0);
     vi.useRealTimers();
@@ -65,7 +60,7 @@ describe('CommandOutputMonitor', () => {
     expect(shown).toEqual(['Running command: brew install git (/tmp)\n', 'Running command: sudo apt-get install -y curl\n']);
   });
 
-  it('Shows a live window of a resource that takes more than a minute', async () => {
+  it('Shows a preview of a resource that takes more than a minute, without printing anything', async () => {
     const handle = monitor.watch('homebrew');
     start('brew install --cask docker', { stop() {}, write() {} });
     shown = [];
@@ -79,7 +74,6 @@ describe('CommandOutputMonitor', () => {
 
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
 
-    expect(warnings).toEqual(['homebrew is taking more than a minute (running "brew install --cask docker")']);
     expect(states.at(-1)).toMatchObject({
       command: { acceptsInput: true, canStop: true, command: 'brew install --cask docker' },
       lines: [...Array.from({ length: RECENT_LINES - 1 }, (_, i) => `line ${i + 12}`), 'Downloading 50%'],
@@ -87,7 +81,7 @@ describe('CommandOutputMonitor', () => {
       waitingForInput: false,
     });
 
-    // The window follows the output, but the output itself is not printed (it would fill the scrollback)
+    // The preview follows the output, but the output itself is not printed (it would fill the scrollback)
     output('\rDownloading 100%\n');
     await vi.advanceTimersByTimeAsync(200);
     expect(states.at(-1)!.lines.at(-1)).toEqual('Downloading 100%');
@@ -103,7 +97,7 @@ describe('CommandOutputMonitor', () => {
     expect(states.at(-1)).toBeNull();
   });
 
-  it('Does not warn for resources that finish within a minute', async () => {
+  it('Does not show a preview for resources that finish within a minute', async () => {
     const handle = monitor.watch('nvm');
     output('Installing...\n');
 
@@ -111,11 +105,10 @@ describe('CommandOutputMonitor', () => {
     handle.finish();
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
 
-    expect(warnings).toEqual([]);
     expect(states).toEqual([]);
   });
 
-  it('Warns early when the output stops on a prompt', async () => {
+  it('Shows the preview early when the output stops on a prompt', async () => {
     monitor.watch('pyenv');
     start('pyenv install 3.12', { write() {} });
     output('Installing Python 3.12\n');
@@ -123,20 +116,18 @@ describe('CommandOutputMonitor', () => {
 
     await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS);
 
-    expect(warnings).toEqual(['pyenv may be waiting for input ("pyenv install 3.12")']);
     expect(states.at(-1)).toMatchObject({
       lines: ['Installing Python 3.12', 'Do you want to continue? [y/N] '],
       waitingForInput: true,
     });
 
-    // Answered: not waiting anymore, and no second warning at a minute
+    // Answered: not waiting anymore
     output('y\nInstalling...\n');
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
     expect(states.at(-1)).toMatchObject({ waitingForInput: false });
-    expect(warnings).toHaveLength(1);
   });
 
-  it('Does not warn about prompts while output keeps coming, without a prompt or without a running command', async () => {
+  it('Does not detect prompts while output keeps coming, without a prompt or without a running command', async () => {
     monitor.watch('homebrew');
     const command = start('brew update');
     output('Continue? ');
@@ -148,18 +139,18 @@ describe('CommandOutputMonitor', () => {
     output('Password:');
     await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS);
 
-    expect(warnings).toEqual([]);
+    expect(states).toEqual([]);
   });
 
-  it('Does not warn while the user is interacting with a command that has the terminal', async () => {
+  it('Does not show a preview while the user is interacting with a command that has the terminal', async () => {
     monitor.watch('github-cli');
     const command = start('gh auth login', { hasTerminal: true });
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS * 2);
-    expect(warnings).toEqual([]);
+    expect(states).toEqual([]);
 
     ctx.commandFinished(command.key, 0);
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
-    expect(warnings).toEqual(['github-cli is taking more than a minute']);
+    expect(states.at(-1)).toMatchObject({ resourceId: 'github-cli', waitingForInput: false });
   });
 
   it('Shows the output of the command the user is attached to, until it finishes', () => {

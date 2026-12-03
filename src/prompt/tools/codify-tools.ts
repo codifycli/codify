@@ -11,6 +11,7 @@ import { prettyFormatResourcePlan } from '../../ui/plan-pretty-printer.js';
 import { formatRequiredBy, requiredByOf } from '../../ui/required-by.js';
 import { Reporter } from '../../ui/reporters/reporter.js';
 import { StubReporter } from '../../ui/reporters/stub-reporter.js';
+import { formatDuration } from '../../utils/duration.js';
 import { SessionStore } from '../session-store.js';
 
 export interface PlannedResource {
@@ -99,6 +100,7 @@ export async function codifyApplyTool(
       resources: outcome.result.entries.map((entry) => ({
         id: entry.id,
         result: applyEntryLabel(entry),
+        ...(entry.durationMs === undefined ? {} : { duration: formatDuration(entry.durationMs) }),
         ...(entry.error ? { error: errorMessage(entry.error) } : {}),
       })),
       ...(outcome.result.notices.length > 0 ? { notices: outcome.result.notices } : {}),

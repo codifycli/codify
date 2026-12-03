@@ -33,7 +33,7 @@ export enum RenderEvent {
   SUDO_PASSWORD_TOGGLE = 'sudoPasswordToggle',
   SUDO_PASSWORD_CANCEL = 'sudoPasswordCancel',
   RENDER_STATE_COMMITTED = 'renderStateCommitted',
-  /** Type into the command of a slow resource */
+  /** Interact with (type into) the command of a slow resource */
   ATTACH_COMMAND = 'attachCommand',
   /** Stop the command of a slow resource */
   STOP_COMMAND = 'stopCommand',

@@ -22,8 +22,11 @@ export const SLOW_RESOURCE_AFTER_MS = 60_000;
 /** Silence after a line that looks like a prompt before warning that the command may be waiting for input */
 export const PROMPT_IDLE_MS = 15_000;
 
-/** Lines kept for the live window of a slow resource */
+/** Lines kept of the resource being applied (shown when the user starts interacting with the command) */
 export const RECENT_LINES = 20;
+
+/** Lines shown in the preview of a slow resource */
+export const PREVIEW_LINES = 5;
 
 /** Longest line in progress kept (a progress bar that never prints a newline) */
 const MAX_PARTIAL_LENGTH = 4096;
@@ -34,17 +37,11 @@ const PUBLISH_INTERVAL_MS = 100;
 // Endings of lines that ask for input: `Continue? [y/N]`, `Password:`, `(yes/no/[fingerprint])?`, `Press RETURN to continue`
 const PROMPT_PATTERN = /(?:[?:]|\[y\/n]|\(y\/n\)|\[yes\/no]|\(yes\/no\)|password|passphrase|press\s+(?:return|enter|any key)\b.*)$/i;
 
-export function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  const minutes = Math.floor(seconds / 60);
-  return minutes > 0 ? `${minutes}m ${(seconds % 60).toString().padStart(2, '0')}s` : `${seconds}s`;
-}
-
 export function isPromptLike(line: string): boolean {
   return PROMPT_PATTERN.test(line.trim());
 }
 
-/** What the reporters show for a resource apply that is taking a while (Event.SLOW_RESOURCE) */
+/** The preview the reporters show for a resource apply that is taking a while (Event.SLOW_RESOURCE) */
 export interface SlowResourceState {
   resourceId: string;
   /** When the resource apply started */
@@ -62,9 +59,10 @@ export interface SlowResourceState {
  *
  * - Verbose mode: all output is shown (Event.OUTPUT).
  * - Otherwise output is hidden, and the last RECENT_LINES lines of the resource being applied are kept. After
- *   SLOW_RESOURCE_AFTER_MS, or when the output stops on a prompt for PROMPT_IDLE_MS, a warning is shown and the resource
- *   becomes "slow": its state (Event.SLOW_RESOURCE) is a live window in the Default reporter. The user can then type
- *   into the command (attach) or stop it. The state is cleared when the resource finishes.
+ *   SLOW_RESOURCE_AFTER_MS, or when the output stops on a prompt for PROMPT_IDLE_MS, the resource becomes "slow": its
+ *   state (Event.SLOW_RESOURCE) is a preview of its last lines under the resource in the progress view. It is not a
+ *   warning: some resources just take a while. The user can then interact with the command (attach) or stop it. The
+ *   state is cleared when the resource finishes.
  * - While attached, the output of the command is shown as it comes (the reporter hands the terminal to it).
  */
 export class CommandOutputMonitor {
@@ -267,8 +265,7 @@ class WatchedResource {
       return;
     }
 
-    const command = this.monitor.currentCommand();
-    ctx.warn(`${this.id} is taking more than a minute${command ? ` (running "${command.command}")` : ''}`);
+    ctx.debug(`${this.id} is taking more than a minute, showing a preview of its output`);
     this.slow = true;
     this.publishNow();
   }
@@ -284,7 +281,7 @@ class WatchedResource {
       return;
     }
 
-    ctx.warn(`${this.id} may be waiting for input ("${command.command}")`);
+    ctx.debug(`${this.id} may be waiting for input ("${command.command}")`);
     this.waitingForInput = true;
     this.slow = true;
     this.publishNow();
