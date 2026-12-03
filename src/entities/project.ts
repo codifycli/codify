@@ -594,8 +594,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
  * xcode-tools.
  */
 function requiredTypes(type: string, resourceDefinitions: ResourceDefinitionMap): string[] {
-  // ResourceDefinition.requires is in @codifycli/schemas 1.8.0. Cast until the CLI is on that version.
-  const definition = resourceDefinitions.get(type) as (undefined | { requires?: string[] });
+  const definition = resourceDefinitions.get(type);
   if (!definition) {
     return [];
   }
