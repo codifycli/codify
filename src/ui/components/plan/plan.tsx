@@ -3,7 +3,7 @@ import React from 'react';
 
 import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
-import { AUTO_ADDED_BADGE, AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
+import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
 import { templateOriginLabel } from '../../template-origin.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
@@ -39,7 +39,7 @@ export function PlanComponent(props: {
         )
     }</Box>
     {hasAutoAdded && <Box marginBottom={1} marginLeft={1}>
-      <Text><Text bold color={AUTO_ADDED_COLOR}>{AUTO_ADDED_BADGE}</Text><Text dimColor> {AUTO_ADDED_HINT}</Text></Text>
+      <Text><Text color={AUTO_ADDED_COLOR}>*</Text><Text dimColor> {AUTO_ADDED_HINT}</Text></Text>
     </Box>}
     {props.plan.warnings.length > 0 && <Box flexDirection="column" marginLeft={1}>
       <Text bold color="yellow">Warnings</Text>

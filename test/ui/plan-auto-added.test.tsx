@@ -54,7 +54,7 @@ describe('Plan: auto-added resources', () => {
     expect(lines.find((l) => l.includes('cursor will be created'))).not.toContain('AUTO-ADDED');
     expect(lines.some((l) => l.includes('↳ required by homebrew, git-repository'))).toBe(true);
     expect(lines.some((l) => l.includes('↳ required by cursor'))).toBe(true);
-    expect(lines.some((l) => l.includes('AUTO-ADDED resources are prerequisites the CLI added'))).toBe(true);
+    expect(lines.some((l) => l.includes('* Prerequisites added automatically'))).toBe(true);
   });
 
   it('shows no hint when nothing was added', () => {
@@ -62,7 +62,7 @@ describe('Plan: auto-added resources', () => {
     const { lastFrame } = render(<PlanComponent plan={new Plan([resourcePlan('alias')], project)} />);
 
     expect(lastFrame()).not.toContain('AUTO-ADDED');
-    expect(lastFrame()).not.toContain('AUTO-ADDED resources are prerequisites the CLI added');
+    expect(lastFrame()).not.toContain('* Prerequisites added automatically');
   });
 
   it('shows the badge in plain output', () => {
@@ -70,6 +70,6 @@ describe('Plan: auto-added resources', () => {
 
     expect(output).toContain('xcode-tools will be created  AUTO-ADDED ');
     expect(output).toContain('↳ required by homebrew, git-repository');
-    expect(output).toContain('AUTO-ADDED resources are prerequisites the CLI added');
+    expect(output).toContain('* Prerequisites added automatically');
   });
 });
