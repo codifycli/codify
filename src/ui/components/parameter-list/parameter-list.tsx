@@ -2,7 +2,7 @@ import { Box, Text, useInput } from 'ink';
 import React, { useMemo, useState } from 'react';
 
 import { setValueAtPath } from '../../../utils/missing-parameters.js';
-import { AUTO_ADDED_COLOR, formatRequiredBy } from '../../required-by.js';
+import { formatRequiredBy } from '../../required-by.js';
 
 export interface ParameterListField {
   /** Location of the value inside the resource. Strings are object keys, numbers are array indices. */
@@ -225,8 +225,8 @@ function layoutResources(resources: ParameterListResource[]): Line[] {
         kind: 'text',
         key: `${resource.id}-${resourceIdx}-required-by`,
         indent: 0,
-        text: `✦ Added automatically · ${formatRequiredBy(resource.requiredBy)}`,
-        color: AUTO_ADDED_COLOR,
+        text: `Added automatically · ${formatRequiredBy(resource.requiredBy)}`,
+        dim: true,
       });
     }
 

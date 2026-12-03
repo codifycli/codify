@@ -189,7 +189,7 @@ describe('ParameterList', () => {
 
     const lines = lastFrame()!.split('\n');
     const header = lines.findIndex((l) => l.includes('homebrew · 1 value needed'));
-    expect(lines[header + 1]).toContain('✦ Added automatically · required by cursor, ollama');
+    expect(lines[header + 1]).toContain('Added automatically · required by cursor, ollama');
   });
 
   it('shows no reason for resources declared in the config', async () => {

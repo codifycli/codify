@@ -26,7 +26,7 @@ import { formatDuration } from '../../utils/duration.js';
 import { VerbosityLevel } from '../../utils/verbosity-level.js';
 import type { VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableDefault, formatVariableHint, formatVariableLabel, formatVariableQuestion } from '../variable-prompt-formatter.js';
-import { AUTO_ADDED_COLOR, formatRequiredBy } from '../required-by.js';
+import { formatRequiredBy } from '../required-by.js';
 
 const SLOW_RESOURCE_HEARTBEAT_MS = 2 * 60_000;
 
@@ -187,7 +187,7 @@ export class PlainReporter implements Reporter {
     for (const { resource, parameters } of requests) {
       ctx.log(`Resource: "${resource.id}"`);
       if (resource.requiredBy.length > 0) {
-        ctx.log(chalk.hex(AUTO_ADDED_COLOR)(`✦ Added automatically · ${formatRequiredBy(resource.requiredBy)}`));
+        ctx.log(chalk.dim(`Added automatically · ${formatRequiredBy(resource.requiredBy)}`));
       }
 
       const resourceAnswers: unknown[] = [];
