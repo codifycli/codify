@@ -48,6 +48,7 @@ For more information, visit: https://codifycli.com/docs/commands/refresh`
       secureMode: (flags as { secure?: boolean }).secure,
     }, this.reporter)
 
+    await this.trackCompleted('success');
     process.exit(0)
   }
 

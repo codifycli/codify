@@ -297,6 +297,16 @@ Parse → TemplateExpander.expand() → PluginManager.initialize() → os/distro
 - Old plugins (no events) keep working: the `v` toggle still sends `setVerbosityLevel`, but their commands can't be named, typed into or stopped.
 - The shell check (`ShellUtils.validateShell`) times out after `SHELL_VALIDATION_TIMEOUT_MS` (30s, `src/common/errors.ts`).
 
+## Telemetry (anonymous usage stats)
+
+`src/telemetry/` sends anonymous usage stats to `POST ${config.telemetryUrl}/v1/telemetry/events` (codify-infrastructure `workers/api/src/routes/v1/telemetry.ts`), which validates every field against an allowlist and forwards to Mixpanel without the IP address.
+
+- **Events**: `command_completed` (`BaseCommand.trackCompleted`, called by each command before `process.exit` and by `catch`), `resource_outcome` (one per applied resource, `RunStats.recordApplyResult`) and `prompt_session_completed` (`ToolHost.stats`). `RunStats.recordPlan` collects resource type counts during plan/apply/destroy.
+- **Never sent**: config contents, parameter values, resource names, file paths, error messages, prompt text. Resource types of non-official plugins are sent as `custom`; errors only as `error.name` (must be set explicitly, class names don't survive minification) and `PluginErrorData.errorType`; flags only as names.
+- **Identity**: a random install id in `~/.codify/telemetry.json`. The CLI never sends a user id: the API reads it from the verified access token and stores it as a plain property (no Mixpanel identity merge).
+- **Opt out**: `codify telemetry disable`, `DO_NOT_TRACK=1`, `CODIFY_TELEMETRY_DISABLED=1` (also set in `codify test` VMs). Off under Vitest. `CODIFY_TELEMETRY_DEBUG=1` prints events to stderr instead of sending them. The notice is printed once, to stderr.
+- A new field must be added to the API's schema (`workers/api/src/telemetry/schemas.ts`) too, or it is dropped.
+
 ## Plugin Error Handling Architecture
 
 Plugin errors flow as structured `PluginErrorData` over IPC and are caught as `PluginError` instances on the CLI side:

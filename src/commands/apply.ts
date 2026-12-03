@@ -100,6 +100,10 @@ For more information, visit: https://codifycli.com/docs/commands/apply
       }
     }
 
-    process.exit(outcome.status === 'applied' && outcome.result.isPartialFailure() ? 1 : 0);
+    const failed = outcome.status === 'applied' && outcome.result.isPartialFailure();
+    await this.trackCompleted(
+      failed ? 'failed' : outcome.status === 'declined' ? 'cancelled' : outcome.status === 'no-changes' ? 'no_changes' : 'success'
+    );
+    process.exit(failed ? 1 : 0);
   }
 }

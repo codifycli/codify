@@ -72,6 +72,10 @@ export function ChatApp(props: ChatAppProps) {
     headers: props.api.authHeaders(),
     async prepareSendMessagesRequest({ messages }) {
       const last = messages.at(-1);
+      if (last?.role === 'user') {
+        props.host.stats.turns++;
+      }
+
       if (!threadIdRef.current) {
         const firstText = last?.parts.find((p) => p.type === 'text') as { text?: string } | undefined;
         const thread = await props.api.createThread(titleFrom(firstText?.text));

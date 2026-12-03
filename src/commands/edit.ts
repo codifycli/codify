@@ -21,6 +21,7 @@ For more information, visit: https://codifycli.com/docs/commands/edit
 
     await EditOrchestrator.run(rootCommand, this.reporter);
 
+    await this.trackCompleted('success');
     process.exit(0);
   }
 }

@@ -74,6 +74,7 @@ For more information, visit: https://codifycli.com/docs/commands/apply
       // secure: flags.secure,
     }, this.reporter);
 
+    await this.trackCompleted('success');
     process.exit(0);
   }
 }

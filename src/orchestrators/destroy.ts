@@ -1,4 +1,5 @@
 import { InitializationResult, PluginInitOrchestrator } from '../common/initialize-plugins.js';
+import { RunStats } from '../telemetry/run-stats.js';
 import { Plan } from '../entities/plan.js';
 import { Project } from '../entities/project.js';
 import { ResourceConfig } from '../entities/resource-config.js';
@@ -30,7 +31,8 @@ export interface DestroyArgs {
 
 export class DestroyOrchestrator {
 
-  static async run(args: DestroyArgs, reporter: Reporter) {
+  /** Returns how the destroy ended. The command maps it to the exit code. */
+  static async run(args: DestroyArgs, reporter: Reporter): Promise<'declined' | 'destroyed' | 'failed' | 'no-changes'> {
     const typeIds = args.typeIds?.filter(Boolean)
     ctx.processStarted(ProcessName.PLAN)
 
@@ -52,19 +54,20 @@ export class DestroyOrchestrator {
 
     plan.sortByEvalOrder(project.evaluationOrder);
     destroyProject.removeNoopFromEvaluationOrder(plan);
+    RunStats.recordPlan(plan, pluginManager, project.source?.type);
 
     await reporter.displayPlan(plan);
 
     // Short circuit and exit if every change is NOOP
     if (plan.isEmpty()) {
       console.log('No changes necessary. Exiting');
-      return;
+      return 'no-changes';
     }
 
     if (!args.autoApprove && !args.autoApproveAll) {
       const confirm = await reporter.promptConfirmation('Do you want to destroy?')
       if (!confirm) {
-        return;
+        return 'declined';
       }
     }
 
@@ -92,10 +95,9 @@ export class DestroyOrchestrator {
       )
 
       await reporter.displayApplyComplete(applyResult);
+      RunStats.recordApplyResult(filteredPlan, applyResult, pluginManager);
 
-      if (applyResult.isPartialFailure()) {
-        process.exit(1);
-      }
+      return applyResult.isPartialFailure() ? 'failed' : 'destroyed';
     } finally {
       inhibitor?.stop();
     }
