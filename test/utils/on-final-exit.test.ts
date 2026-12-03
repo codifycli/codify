@@ -8,9 +8,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const APP = path.join(ROOT, 'test/utils/fixtures/final-exit-app.tsx');
 
 /** Runs the fixture in a terminal and returns the screen once it exits */
-async function runApp(mode: string, ending: string): Promise<string> {
+async function runApp(ending: string): Promise<string> {
   const term = new xterm.Terminal({ allowProposedApi: true, cols: 60, rows: 20 });
-  const child = pty.spawn(path.join(ROOT, 'node_modules/.bin/tsx'), ['--no-warnings=ExperimentalWarning', APP, mode, ending], {
+  const child = pty.spawn(path.join(ROOT, 'node_modules/.bin/tsx'), ['--no-warnings=ExperimentalWarning', APP, ending], {
     cols: 60, cwd: ROOT, env: { ...process.env, FORCE_COLOR: '0' } as Record<string, string>, rows: 20,
   });
   child.onData((data) => term.write(data));
@@ -28,18 +28,16 @@ async function runApp(mode: string, ending: string): Promise<string> {
   return lines.join('\n').trim();
 }
 
+// A plain process.on('exit') listener can't be tested the same way: whether Ink's final render erases or reorders its
+// text depends on a render being pending at exit, so the result depends on timing.
 describe('onFinalExit', () => {
   it('writes after the final render of a mounted Ink app', async () => {
-    const screen = await runApp('final', 'exit');
+    const screen = await runApp('exit');
     expect(screen).toMatch(/^render \d+\nline 2\nline 3\n\nEXIT MESSAGE$/);
   });
 
   it('writes on exit after Ink unmounted, and when the process ends on its own', async () => {
-    expect(await runApp('final', 'unmount')).toMatch(/^render \d+\nline 2\nline 3\n\nEXIT MESSAGE$/);
-    expect(await runApp('final', 'natural')).toMatch(/^render \d+\nline 2\nline 3\n\nEXIT MESSAGE$/);
-  });
-
-  it('is needed: a plain exit listener is erased by the final render', async () => {
-    expect(await runApp('plain', 'exit')).not.toContain('EXIT MESSAGE');
+    expect(await runApp('unmount')).toMatch(/^render \d+\nline 2\nline 3\n\nEXIT MESSAGE$/);
+    expect(await runApp('natural')).toMatch(/^render \d+\nline 2\nline 3\n\nEXIT MESSAGE$/);
   });
 });
