@@ -6,6 +6,7 @@ import { ApplyResult } from '../../../entities/apply-result.js';
 import { ResourcePlan } from '../../../entities/plan.js';
 import { formatDuration } from '../../../utils/duration.js';
 import { applyEntryInkColor, applyEntryLabel } from '../../apply-result-formatter.js';
+import { cleanCommandLog } from '../../../utils/command-log.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { NoticeList } from './NoticeList.js';
 
@@ -17,7 +18,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
       .filter((e) => e.errorData.errorType === 'apply_validation')
       .map((e) => ({
         plan: new ResourcePlan((e.errorData.data as any).plan),
-        logs: ((e.errorData.data as any).logs ?? []) as string[],
+        logs: cleanCommandLog((e.errorData.data as any).logs ?? []),
       }))
     : [];
 

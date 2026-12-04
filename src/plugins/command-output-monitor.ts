@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 
 import { ctx, Event } from '../events/context.js';
+import { lastSegment } from '../utils/command-log.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import type { RunningCommand } from './running-command.js';
 
@@ -319,14 +320,4 @@ class WatchedResource {
       waitingForInput: this.waitingForInput,
     });
   }
-}
-
-/** Text after the last carriage return: what a terminal shows for progress bars that redraw a line */
-function lastSegment(line: string): string {
-  const segments = line.split('\r');
-  for (let i = segments.length - 1; i >= 0; i--) {
-    if (segments[i].trim()) return segments[i];
-  }
-
-  return '';
 }
