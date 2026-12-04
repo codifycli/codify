@@ -154,7 +154,8 @@ export function SlowResourcePreview(props: { state: SlowResourceState }) {
     caption = <Text color="yellow" wrap="truncate-end">╰ Looks like it's waiting for input{action}{command ? ` · ${command}` : ''}</Text>;
   } else {
     // The command comes last: long commands are cut, not the message
-    caption = <Text dimColor wrap="truncate-end">╰ Taking a while, here's what it's doing{command ? ` · ${command}` : ''}</Text>;
+    // The message is the line to read (normal text); the connector and the command are details (dim)
+    caption = <Text wrap="truncate-end"><Text dimColor>╰ </Text>Taking a while, here's what it's doing<Text dimColor>{command ? ` · ${command}` : ''}</Text></Text>;
   }
 
   return <Box flexDirection="column" marginLeft={2}>
