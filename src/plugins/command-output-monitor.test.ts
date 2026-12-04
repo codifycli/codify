@@ -54,6 +54,33 @@ describe('CommandOutputMonitor', () => {
     expect(shown).toEqual(['visible\n']);
   });
 
+  it('Shows verbose output as a terminal would end up showing it, but raw while the user interacts with a command', () => {
+    VerbosityLevel.set(3);
+    const command = start('npm install', { write() {} });
+    shown = [];
+    for (let i = 0; i < 300; i++) {
+      output(`\u001B[1G${'⠋⠙⠹⠸'[i % 4]}\u001B[0K`);
+    }
+
+    output('\u001B[1G\u001B[0Kadded 12 packages\n');
+    for (let i = 0; i <= 100; i += 10) {
+      output(`\rprogress ${i}%`);
+    }
+
+    expect(shown).toEqual(['added 12 packages\n']);
+
+    // The last line has no newline: shown when the command finishes
+    ctx.commandFinished(command.key, 0);
+    expect(shown).toEqual(['added 12 packages\n', 'progress 100%\n']);
+
+    // Attached: the terminal gets the output as is
+    const attached = start('read answer', { write() {} });
+    monitor.attachTo(attached);
+    shown = [];
+    output('\u001B[1G⠙\u001B[0K');
+    expect(shown).toEqual(['\u001B[1G⠙\u001B[0K']);
+  });
+
   it('Always prints the commands that run', () => {
     start('brew install git', { cwd: '/tmp' });
     start('apt-get install -y curl', { key: 'cli:1', requiresRoot: true });

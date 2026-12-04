@@ -42,6 +42,8 @@ export class PluginManager {
   private unregisterKillListeners: (() => void) | null = null;
 
   async initialize(project: Project | null, secureMode = false, verbosityLevel = 0): Promise<ResourceDefinitionMap> {
+    // The CLI decides what command output to show (CommandOutputMonitor): --verbose must reach it, not only the plugins
+    VerbosityLevel.set(verbosityLevel);
     const plugins = await this.resolvePlugins(project);
 
     for (const plugin of plugins) {
