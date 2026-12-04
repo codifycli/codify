@@ -1,14 +1,28 @@
 // The init hook of @oclif/plugin-update (MIT, Copyright (c) 2018 Salesforce.com), see src/update/LICENSE: starts
 // `codify update --autoupdate` in the background, at most once a day (every 14 days on the stable channel).
-// Also routes fetch through HTTP(S)_PROXY when one is set.
+// Also routes fetch through HTTP(S)_PROXY when one is set, and shows an "update available" notice when the command
+// exits (src/update/update-notice.ts).
 
-import { Hook } from '@oclif/core';
+import type { Hook, Interfaces } from '@oclif/core';
+
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, open, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import {
+  availableUpdate,
+  determineCurrentVersion,
+  formatUpdateNotice,
+  isJsonOutput,
+  isVersionCheckDue,
+  readChannel,
+  readVersionCheck,
+  updateVersionCheck,
+  updateVersionCheckSync,
+} from '../update/update-notice.js';
 import { createDebug } from '../utils/debug.js';
+import { onFinalExit } from '../utils/on-final-exit.js';
 import { configureProxyFromEnv } from '../utils/proxy.js';
 
 const debug = createDebug('codify:update');
@@ -16,7 +30,17 @@ const debug = createDebug('codify:update');
 const hook: Hook.Init = async function (opts) {
   configureProxyFromEnv();
 
-  if (opts.id === 'update' || opts.config.scopedEnvVarTrue('DISABLE_AUTOUPDATE')) {
+  if (opts.id === 'update') {
+    return;
+  }
+
+  try {
+    await setUpUpdateNotice(opts.config, opts.argv);
+  } catch (error) {
+    debug(`update notice: ${(error as Error).message}`);
+  }
+
+  if (opts.config.scopedEnvVarTrue('DISABLE_AUTOUPDATE')) {
     return;
   }
 
@@ -58,6 +82,53 @@ const hook: Hook.Init = async function (opts) {
     .on('error', (error) => process.emitWarning(error))
     .unref();
 };
+
+/**
+ * Starts `codify update --check` in the background at most once a day, and prints the notice when the process exits if
+ * the last check found a newer version (at most once a day). Also when autoupdate is disabled: those users need it most.
+ * Only for installed CLIs (not `bin/dev.js`), in a terminal, outside CI and without `--output json`.
+ */
+async function setUpUpdateNotice(config: Interfaces.Config, argv: string[]): Promise<void> {
+  const isDisabled = Boolean(process.env.CI) || config.scopedEnvVarTrue('DISABLE_UPDATE_NOTIFIER');
+  if (!process.stderr.isTTY || !config.binPath || isDisabled || isJsonOutput(argv)) {
+    return;
+  }
+
+  const [check, channel] = await Promise.all([readVersionCheck(config.cacheDir), readChannel(config.dataDir)]);
+
+  if (isVersionCheckDue(check, channel)) {
+    // Recorded first, so a check that fails isn't retried on every run
+    await updateVersionCheck(config.cacheDir, {
+      channel,
+      checkedAt: Date.now(),
+      ...(check.channel !== channel && { latest: undefined }),
+    });
+    debug('starting the version check');
+    spawn(config.binPath, ['update', '--check'], {
+      detached: true,
+      env: { ...process.env, [config.scopedEnvVarKey('SKIP_ANALYTICS')]: '1' },
+      stdio: 'ignore',
+    })
+      .on('error', (error) => {
+        debug(`version check: ${error.message}`);
+      })
+      .unref();
+  }
+
+  // An autoupdate may already have installed a newer version, which runs from the next command
+  const clientRoot = config.scopedEnvVar('OCLIF_CLIENT_HOME') ?? path.join(config.dataDir, 'client');
+  const installed = await determineCurrentVersion(path.join(clientRoot, 'bin', config.bin), config.version);
+  const latest = availableUpdate(check, channel, [config.version, installed]);
+  if (!latest) {
+    return;
+  }
+
+  // Commands end with process.exit(), which skips oclif's postrun hook. Writes to a terminal are synchronous.
+  onFinalExit(() => {
+    process.stderr.write(formatUpdateNotice(config.bin, config.version, latest));
+    updateVersionCheckSync(config.cacheDir, { notifiedAt: Date.now() });
+  });
+}
 
 async function autoUpdateNeeded(autoUpdateFile: string, channel: string, debounceDays?: number): Promise<boolean> {
   try {

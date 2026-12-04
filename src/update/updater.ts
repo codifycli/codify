@@ -14,6 +14,7 @@ import { createGunzip } from 'node:zlib';
 
 import { createDebug } from '../utils/debug.js';
 import { extractTar } from './tar.js';
+import { determineCurrentVersion, readChannel, updateVersionCheck } from './update-notice.js';
 
 const debug = createDebug('codify:update');
 
@@ -48,6 +49,13 @@ export class Updater {
     } catch {
       throw new Error(`No version indices exist for ${this.config.name}.`);
     }
+  }
+
+  /** Stores the latest version of the user's channel for the "update available" notice (`codify update --check`) */
+  async checkLatestVersion(): Promise<void> {
+    const channel = await readChannel(this.config.dataDir);
+    const manifest = await fetchChannelManifest(channel, this.config);
+    await updateVersionCheck(this.config.cacheDir, { channel, latest: manifest.version });
   }
 
   async findLocalVersions(): Promise<string[]> {
@@ -340,21 +348,7 @@ async function setChannel(channel: string, dataDir: string): Promise<void> {
 
 async function determineChannel(config: Interfaces.Config, version?: string): Promise<string> {
   ux.action.status = version ? `Determining channel for ${version}` : 'Determining channel';
-  const channelPath = path.join(config.dataDir, 'channel');
-  return existsSync(channelPath) ? (await readFile(channelPath, 'utf8')).trim() : 'stable';
-}
-
-/** The version the client bin script points to (ex: `"$DIR/../1.2.0-abc1234/bin/codify"`) */
-async function determineCurrentVersion(clientBin: string, version: string): Promise<string> {
-  try {
-    const currentVersion = await readFile(clientBin, 'utf8');
-    const matches = currentVersion.match(/\.\.[/\\|](.+)[/\\|]bin/);
-    return matches ? matches[1] : version;
-  } catch (error) {
-    debug((error as Error).message);
-  }
-
-  return version;
+  return readChannel(config.dataDir);
 }
 
 async function downloadAndExtract(output: string, manifest: Manifest, channel: string, config: Interfaces.Config): Promise<void> {
