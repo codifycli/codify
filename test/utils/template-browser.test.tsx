@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { TemplateSummary } from '../../src/api/dashboard/types.js';
 import type { TemplateBrowserResults } from '../../src/templates/template-browser.js';
-import { SEARCH_DEBOUNCE_MS, TemplateBrowserPrompt } from '../../src/ui/components/template-browser/template-browser.js';
+import { TemplateBrowserPrompt } from '../../src/ui/components/template-browser/template-browser.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -32,7 +32,8 @@ const ARROW_DOWN = '\u001B[B';
 const ENTER = '\r';
 const ESCAPE = '\u001B';
 
-const tick = (ms = 0) => new Promise((resolve) => { setTimeout(resolve, ms); });
+// Wait for what the test needs instead of a fixed time: rendering is much slower on busy CI machines
+const WAIT = { interval: 10, timeout: 5000 };
 
 async function setup(search: (query: string) => Promise<TemplateBrowserResults>, query?: string) {
   const onSelect = vi.fn();
@@ -40,8 +41,15 @@ async function setup(search: (query: string) => Promise<TemplateBrowserResults>,
   const instance = render(
     <TemplateBrowserPrompt onCancel={onCancel} onSelect={onSelect} request={{ osLabel: 'macOS', query, search }} />,
   );
-  await tick(20);
-  return { ...instance, onCancel, onSelect };
+
+  // The first search finished (it shows "searching…" until then) and the keys are read
+  await vi.waitFor(() => {
+    expect(instance.lastFrame() ?? '').toContain('↑↓ move');
+    expect(instance.lastFrame()).not.toContain('searching…');
+  }, WAIT);
+
+  const waitForFrame = (text: string) => vi.waitFor(() => expect(instance.lastFrame()).toContain(text), WAIT);
+  return { ...instance, onCancel, onSelect, waitForFrame };
 }
 
 describe('TemplateBrowserPrompt', () => {
@@ -62,32 +70,29 @@ describe('TemplateBrowserPrompt', () => {
   });
 
   it('moves with the arrow keys and picks the highlighted template with enter', async () => {
-    const { lastFrame, onSelect, stdin } = await setup(async () => listing);
+    const { lastFrame, onSelect, stdin, waitForFrame } = await setup(async () => listing);
 
     stdin.write(ARROW_DOWN);
-    await tick(20);
-    expect(lastFrame()).toContain('About go');
+    await waitForFrame('About go');
     expect(lastFrame()).toContain("Runs 2 scripts: you'll be asked to approve them first.");
 
     stdin.write(ENTER);
-    await tick(20);
-    expect(onSelect).toHaveBeenCalledWith(listing.templates[0]);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith(listing.templates[0]), WAIT);
   });
 
   it('searches as the user types (after a pause)', async () => {
     const search = vi.fn(async (query: string) => (query
       ? { popular: [], searched: true, templates: [summary('python')], total: 1 }
       : listing));
-    const { lastFrame, stdin } = await setup(search);
+    const { lastFrame, stdin, waitForFrame } = await setup(search);
 
     stdin.write('p');
     stdin.write('y');
-    await tick(SEARCH_DEBOUNCE_MS + 50);
+    await waitForFrame('Results (1)');
 
-    // Only the last query is searched
+    // Typed within the pause: only the last query is searched
     expect(search.mock.calls.map(([query]) => query)).toEqual(['', 'py']);
     expect(lastFrame()).toContain('Search: py');
-    expect(lastFrame()).toContain('Results (1)');
     expect(lastFrame()).not.toContain('Popular');
   });
 
@@ -103,8 +108,7 @@ describe('TemplateBrowserPrompt', () => {
     const { onCancel, onSelect, stdin } = await setup(async () => listing);
 
     stdin.write(ESCAPE);
-    await tick(100);
-    expect(onCancel).toHaveBeenCalled();
+    await vi.waitFor(() => expect(onCancel).toHaveBeenCalled(), WAIT);
     expect(onSelect).not.toHaveBeenCalled();
   });
 
