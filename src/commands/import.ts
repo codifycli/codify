@@ -70,6 +70,7 @@ For more information, visit: https://codifycli.com/docs/commands/import`
       includeSensitive: flags.includeSensitive,
     }, this.reporter)
 
+    await this.trackCompleted('success');
     process.exit(0)
   }
 

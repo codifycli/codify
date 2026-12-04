@@ -22,6 +22,7 @@ For more information, visit: https://codifycli.com/docs/commands/logout
     await LoginHelper.logout();
     console.log(chalk.green('\nSuccessfully logged out.'))
 
+    await this.trackCompleted('success');
     process.exit(0);
   }
 }

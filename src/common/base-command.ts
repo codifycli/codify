@@ -6,9 +6,12 @@ import { CommandRequestData, PressKeyToContinueRequestData } from '@codifycli/sc
 import { LoginHelper } from '../connect/login-helper.js';
 import { ctx, Event } from '../events/context.js';
 import { LoginOrchestrator } from '../orchestrators/login.js';
+import { type CommandOutcome, RunStats, flagNamesFromArgv } from '../telemetry/run-stats.js';
+import { telemetry } from '../telemetry/telemetry.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { Reporter, ReporterFactory, ReporterType } from '../ui/reporters/reporter.js';
 import { enableDebug, isDebugEnabled } from '../utils/debug.js';
+import { OsUtils } from '../utils/os-utils.js';
 import { spawnSafe } from '../utils/spawn.js';
 import { SudoUtils } from '../utils/sudo.js';
 import { PluginError, prettyPrintError } from './errors.js';
@@ -27,6 +30,8 @@ export abstract class BaseCommand extends Command {
   }
 
   protected reporter!: Reporter;
+  private startedAt = performance.now();
+  private telemetrySent = false;
 
   public async init(): Promise<void> {
     await super.init();
@@ -132,6 +137,17 @@ export abstract class BaseCommand extends Command {
 
     await LoginHelper.load();
 
+    RunStats.reset();
+    telemetry.start(this.id ?? 'unknown', { outputMode: flags.output ?? (process.stdin.isTTY ? 'default' : 'plain') });
+    if (process.platform === 'linux') {
+      telemetry.setDistro(await OsUtils.getLinuxDistro().catch(() => undefined));
+    }
+
+    // Sent in the background: the command doesn't wait for it, and trackCompleted() waits for it before exiting.
+    // Also counts runs that never complete (Ctrl+C, crashes, long running commands like connect and prompt).
+    telemetry.track('command_started', { flags_used: this.flagsUsed() });
+    void telemetry.flush();
+
     // Catch any un-caught exceptions
     process.on('uncaughtException', (error) => {
       console.log('Caught exception')
@@ -150,7 +166,29 @@ export abstract class BaseCommand extends Command {
     process.exit(code);
   }
 
+  /**
+   * Sends `command_completed` (and the events queued during the command). Call before exiting. Never throws and gives
+   * up after a few seconds.
+   */
+  protected async trackCompleted(outcome: CommandOutcome, error?: unknown): Promise<void> {
+    if (this.telemetrySent) return;
+    this.telemetrySent = true;
+
+    RunStats.commandCompleted(outcome, {
+      durationMs: performance.now() - this.startedAt,
+      error,
+      flagsUsed: this.flagsUsed(),
+    });
+    await telemetry.flush();
+  }
+
+  private flagsUsed(): string[] {
+    return flagNamesFromArgv(this.argv, { ...this.ctor.baseFlags, ...this.ctor.flags } as never);
+  }
+
   protected async catch(err: Error): Promise<void> {
+    await this.trackCompleted('failed', err);
+
     if (err instanceof PluginError && this.reporter) {
       await this.reporter.displayPluginError(err);
       process.exit(1);

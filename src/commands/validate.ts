@@ -39,6 +39,7 @@ For more information, visit: https://codifycli.com/docs/commands/validate
 
     await CodifyParser.parse(flags.path ?? args.pathArgs ?? '.');
 
+    await this.trackCompleted('success');
     process.exit(0);
   }
 }

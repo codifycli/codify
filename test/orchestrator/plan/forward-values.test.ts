@@ -130,9 +130,9 @@ describe('Forwarding resolved values (codify test)', () => {
   });
 
   it('Points the VM apply to the forwarded values', () => {
-    expect(TestOrchestrator.vmApplyCommand(false)).to.eq('cd ~ && codify apply');
+    expect(TestOrchestrator.vmApplyCommand(false)).to.eq('export CODIFY_TELEMETRY_DISABLED=1 && cd ~ && codify apply');
     expect(TestOrchestrator.vmApplyCommand(true)).to.eq(
-      `export ${PARAMETER_VALUES_FILE_ENV}='/Volumes/My Shared Files/codify-values/values.json' && cd ~ && codify apply`
+      `export CODIFY_TELEMETRY_DISABLED=1 && export ${PARAMETER_VALUES_FILE_ENV}='/Volumes/My Shared Files/codify-values/values.json' && cd ~ && codify apply`
     );
   });
 });

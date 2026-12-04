@@ -3,6 +3,7 @@ import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../common/base-command.js';
 import { PromptOrchestrator } from '../orchestrators/prompt.js';
 import { ToolHost } from '../prompt/tool-host.js';
+import { telemetry } from '../telemetry/telemetry.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 
 export default class Prompt extends BaseCommand {
@@ -47,7 +48,19 @@ For more information, visit: https://codifycli.com/docs/commands/prompt`
     const { argv, flags } = await this.parse(Prompt);
     const prompt = (argv as string[]).join(' ').trim();
 
+    const startedAt = performance.now();
     await PromptOrchestrator.run({ resume: flags.resume, prompt: prompt || undefined }, this.host);
+
+    const { stats } = this.host;
+    telemetry.track('prompt_session_completed', {
+      applies: stats.applies,
+      applies_failed: stats.appliesFailed,
+      duration_ms: Math.round(performance.now() - startedAt),
+      plans: stats.plans,
+      resumed: flags.resume,
+      turns: stats.turns,
+    });
+    await this.trackCompleted('success');
     process.exit(0);
   }
 }

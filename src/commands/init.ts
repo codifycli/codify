@@ -40,6 +40,7 @@ For more information, visit: https://codifycli.com/docs/commands/init`
       skipBanner: flags.skipBanner,
     },this.reporter);
 
+    await this.trackCompleted('success');
     process.exit(0)
   }
 }

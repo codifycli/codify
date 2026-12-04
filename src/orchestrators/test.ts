@@ -125,7 +125,8 @@ export const TestOrchestrator = {
     const exportValues = hasForwardedValues
       ? `export ${PARAMETER_VALUES_FILE_ENV}='${VM_SHARED_FILES_DIR}/${VM_VALUES_MOUNT}/values.json' && `
       : '';
-    return `${exportValues}cd ~ && codify apply`;
+    // Runs in a throwaway VM: its stats would count as a new install every time
+    return `export CODIFY_TELEMETRY_DISABLED=1 && ${exportValues}cd ~ && codify apply`;
   },
 
   generateVmName(): string {

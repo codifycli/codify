@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 
+import { telemetry } from '../../telemetry/telemetry.js';
 import { PluginSearchQuery, PluginSearchResult } from './types.js';
 
 const API_BASE_URL = 'https://api.codifycli.com'
@@ -13,7 +14,8 @@ export const ApiClient = {
     const body = JSON.stringify({ query, cliVersion });
     const res = await fetch(
       `${API_BASE_URL}/v2/plugins/versions/search`,
-      { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }
+      // The install id lets the API count plugin resolutions per install (nothing when telemetry is off)
+      { method: 'POST', body, headers: { 'Content-Type': 'application/json', ...telemetry.installIdHeader() } }
     );
 
     if (!res.ok) {

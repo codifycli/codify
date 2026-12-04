@@ -11,6 +11,7 @@ import { TemplateCommandApproval } from '../templates/template-command-approval.
 import { MergeWarning } from '../templates/template-resource-merger.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { createStartupShellScriptsIfNotExists } from '../utils/file.js';
+import { RunStats } from '../telemetry/run-stats.js';
 import { ValidateOrchestrator } from './validate.js';
 import { CodifySourceType, type TargetKind } from '../parser/resolver.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
@@ -82,6 +83,7 @@ export class PlanOrchestrator {
     PlanOrchestrator.markSensitiveVariables(plan, project);
     plan.sortByEvalOrder(project.evaluationOrder);
     project.removeNoopFromEvaluationOrder(plan);
+    RunStats.recordPlan(plan, pluginManager, project.source?.type);
 
     if (!args.noProgress) ctx.processFinished(ProcessName.PLAN)
 
