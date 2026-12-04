@@ -25,6 +25,8 @@ import { ProgressState, ProgressStatus } from '../components/progress/progress-d
 import { RenderStatus, store } from '../store/index.js';
 import { PromptType, RenderEvent, Reporter } from './reporter.js';
 import chalk from 'chalk';
+import type { TemplateSummary } from '../../api/dashboard/types.js';
+import type { TemplateBrowserRequest } from '../../templates/template-browser.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
@@ -69,6 +71,8 @@ export class DefaultReporter implements Reporter {
   private ctxListeners: Array<[Event, (...args: any[]) => void]> = [];
   silent = false;
   rawOutput = false;
+  // Rendered inside another Ink app (the chat): prompts that need the whole screen are not available
+  private readonly embedded: boolean;
   private attachedToCommand = false;
 
   /**
@@ -93,7 +97,8 @@ export class DefaultReporter implements Reporter {
       ? <StaticSinkContext.Provider value={options.onStaticOutput}>{component}</StaticSinkContext.Provider>
       : component;
 
-    if (!options?.embedded) {
+    this.embedded = options?.embedded ?? false;
+    if (!this.embedded) {
       render(this.element);
     }
 
@@ -205,6 +210,26 @@ export class DefaultReporter implements Reporter {
     await this.updateRenderState(previousRenderState.status, previousRenderState.data);
     ctx.log(`${formatVariableLabel(request)} -> ${request.sensitive ? '********' : JSON.stringify(value)}`);
     return value;
+  }
+
+  async promptTemplateSelection(request: TemplateBrowserRequest): Promise<null | TemplateSummary> {
+    // The chat drives its own UI, and without a terminal there are no keys to read
+    if (this.embedded || !process.stdin.isTTY) {
+      return null;
+    }
+
+    const previousRenderState = this.getRenderState();
+    const template = await this.updateStateAndAwaitEvent<null | TemplateSummary>(
+      () => this.updateRenderState(RenderStatus.PROMPT_TEMPLATE_BROWSER, request),
+      RenderEvent.PROMPT_RESULT,
+    );
+
+    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
+    if (template) {
+      ctx.log(`Template -> ${template.fullName}`);
+    }
+
+    return template;
   }
 
   async promptInput(prompt: string, error?: string, placeholder?: string): Promise<string> {

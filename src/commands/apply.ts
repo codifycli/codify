@@ -1,14 +1,12 @@
 import { Args, Flags } from '@oclif/core'
 import chalk from 'chalk';
 
-import { autoApproveAllFlag, isAutoApproveAll } from '../common/approval-flags.js';
-import { BaseCommand } from '../common/base-command.js';
-import { ApplyOrchestrator } from '../orchestrators/apply.js';
-import { MissingParametersResolver } from '../common/resolve-missing-parameters.js';
+import { autoApproveAllFlag } from '../common/approval-flags.js';
+import { ApplyCommand } from '../common/apply-command.js';
 import { parseTargets, targetFlags } from '../common/target-flags.js';
-import { loadRunValues, varFlag } from '../common/variable-flags.js';
+import { varFlag } from '../common/variable-flags.js';
 
-export default class Apply extends BaseCommand {
+export default class Apply extends ApplyCommand {
   // Any number of resource types can be passed
   static strict = false;
   static description =
@@ -78,32 +76,6 @@ For more information, visit: https://codifycli.com/docs/commands/apply
     const { flags, raw } = await this.parse(Apply)
 
     const { targets, targetKind } = parseTargets(flags, raw);
-
-    const outcome = await ApplyOrchestrator.run({
-      path: flags.path,
-      targets,
-      targetKind,
-      verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
-      autoApprove: flags.yes,
-      autoApproveAll: isAutoApproveAll(flags, raw),
-      allowSleep: flags['allow-sleep'],
-      presetParameterValues: await MissingParametersResolver.loadPresetValues(),
-      // Values of variables, and the document and approved secrets of runs started from the dashboard
-      ...(await loadRunValues(flags)),
-      // secure: flags.secure,
-    }, this.reporter);
-
-    if (outcome.status === 'no-changes') {
-      console.log('No changes necessary. Exiting');
-      if (outcome.notices.length > 0) {
-        await this.reporter.displayNotices(outcome.notices);
-      }
-    }
-
-    const failed = outcome.status === 'applied' && outcome.result.isPartialFailure();
-    await this.trackCompleted(
-      failed ? 'failed' : outcome.status === 'declined' ? 'cancelled' : outcome.status === 'no-changes' ? 'no_changes' : 'success'
-    );
-    process.exit(failed ? 1 : 0);
+    await this.apply({ flags, raw, targetKind, targets });
   }
 }

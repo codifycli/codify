@@ -37,6 +37,8 @@ export interface PlanArgs {
   approvedSecrets?: string[];
   // False for configs written by the Codify agent: they can't use saved variables or secrets
   allowSavedValues?: boolean;
+  // A target (or the current directory) without a config: let the user pick a template instead of failing
+  offerTemplateBrowser?: boolean;
 }
 
 export interface PlanOrchestratorResponse {

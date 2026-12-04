@@ -22,7 +22,7 @@ interface Props<V> {
 }
 
 // Same as figures.pointer: the fallback is for terminals without unicode (the Linux console)
-const POINTER = process.platform !== 'win32' && process.env.TERM !== 'linux' ? '❯' : '>';
+export const POINTER = process.platform !== 'win32' && process.env.TERM !== 'linux' ? '❯' : '>';
 
 export default function SelectInput<V>({
   initialIndex = 0,
