@@ -39,7 +39,7 @@ export function PlanComponent(props: {
         )
     }</Box>
     {hasAutoAdded && <Box marginBottom={1} marginLeft={1}>
-      <Text><Text color={AUTO_ADDED_COLOR}>✦ </Text><Text dimColor>{AUTO_ADDED_HINT}</Text></Text>
+      <Text><Text color={AUTO_ADDED_COLOR}>*</Text><Text dimColor> {AUTO_ADDED_HINT}</Text></Text>
     </Box>}
     {props.plan.warnings.length > 0 && <Box flexDirection="column" marginLeft={1}>
       <Text bold color="yellow">Warnings</Text>

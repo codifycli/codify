@@ -1,8 +1,10 @@
 import { Box, Text, useInput } from 'ink';
 import { EventEmitter } from 'node:events';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { ProcessName } from '../../../events/context.js';
+import { PREVIEW_LINES, type SlowResourceState } from '../../../plugins/command-output-monitor.js';
+import { formatDuration } from '../../../utils/duration.js';
 import { VerbosityLevel } from '../../../utils/verbosity-level.js';
 import { RenderEvent } from '../../reporters/reporter.js';
 import { store, useAtomValue } from '../../store/index.js';
@@ -23,6 +25,9 @@ export interface ProgressState {
     name: string,
     label: string;
     status: ProgressStatus;
+    /** Set for sub progresses that show how long they take (resource applies) */
+    startedAt?: number;
+    durationMs?: number;
   }> | null;
 }
 
@@ -32,6 +37,9 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const [isVerbose, setIsVerbose] = useState(() => VerbosityLevel.get() > 0);
   const passwordSaved = useAtomValue(store.isSudoPasswordCached);
   const sleepPrevented = useAtomValue(store.isSleepPrevented);
+  const slowResource = useAtomValue(store.slowResource);
+  const canAttach = Boolean(slowResource?.command?.acceptsInput);
+  const canStop = Boolean(slowResource?.command?.canStop);
 
   const isApplyOrDestroy = progress?.name === ProcessName.APPLY || progress?.name === ProcessName.DESTROY;
 
@@ -43,6 +51,14 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
     }
     if (input === 'p' && !passwordSaved) {
       emitter.emit(RenderEvent.SUDO_PASSWORD_TOGGLE);
+    }
+
+    if (input === 'i' && canAttach) {
+      emitter.emit(RenderEvent.ATTACH_COMMAND);
+    }
+
+    if (input === 'x' && canStop) {
+      emitter.emit(RenderEvent.STOP_COMMAND);
     }
   });
 
@@ -60,6 +76,7 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
     }
     <Box flexDirection="column" marginLeft={2}>
       <SubProgressDisplay subProgresses={subProgresses}/>
+      {isApplyOrDestroy && slowResource && !isVerbose && <SlowResourcePreview state={slowResource} />}
     </Box>
     {isApplyOrDestroy && (
       <Box flexDirection="row" gap={2}>
@@ -68,6 +85,8 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
           ? <Text color="green">✓ sudo password</Text>
           : <Text dimColor>[p] Enter sudo password</Text>
         }
+        {canAttach && <Text dimColor>[i] Interact</Text>}
+        {canStop && <Text dimColor>[x] Stop</Text>}
         {sleepPrevented && <Text color="green">✓ sleep prevented</Text>}
       </Box>
     )}
@@ -80,6 +99,15 @@ export function SubProgressDisplay(
   }
 ) {
   const { subProgresses } = props;
+  const isTiming = Boolean(subProgresses?.some((s) => s.status === ProgressStatus.IN_PROGRESS && s.startedAt !== undefined));
+  const [, setTick] = useState(0);
+
+  // Live timer of the resource being applied
+  useEffect(() => {
+    if (!isTiming) return;
+    const timer = setInterval(() => setTick((tick) => tick + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isTiming]);
 
   if (!subProgresses) return <></>;
 
@@ -90,16 +118,48 @@ export function SubProgressDisplay(
   const visibleSlice = subProgresses.slice(Math.max(0, subProgresses.length - (MAX_VISIBLE - 1)));
   // Sort within the visible slice so in-progress items appear at the bottom
   const sorted = [...visibleSlice].sort((a, b) => a.status === ProgressStatus.IN_PROGRESS ? 1 : -1);
+  // Durations are aligned in a column
+  const labelWidth = Math.max(...sorted.map((s) => s.label.length));
 
   return <>
     {hiddenCount > 0 && (
       <Text><Text color="greenBright">✔</Text><Text dimColor> and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Text>
     )}
     {sorted.map((s, idx) => {
-      if (s.status === ProgressStatus.IN_PROGRESS) return <Spinner key={idx} label={s.label} type="dots" />;
-      if (s.status === ProgressStatus.FAILED) return <Text key={idx}><Text color="red">✘</Text> {s.label}</Text>;
+      const duration = s.durationMs ?? (s.status === ProgressStatus.IN_PROGRESS && s.startedAt !== undefined ? Date.now() - s.startedAt : undefined);
+      const label = duration === undefined ? s.label : s.label.padEnd(labelWidth + 2);
+      const time = duration === undefined ? null : <Text dimColor>{formatDuration(duration)}</Text>;
+
+      if (s.status === ProgressStatus.IN_PROGRESS) return <Box key={idx}><Spinner label={label} type="dots" />{time}</Box>;
+      if (s.status === ProgressStatus.FAILED) return <Text key={idx}><Text color="red">✘</Text> {label}{time}</Text>;
       if (s.status === ProgressStatus.SKIPPED) return <Text key={idx} dimColor>~ {s.label}</Text>;
-      return <Text key={idx}><Text color='greenBright'>✔</Text> {s.label}</Text>;
+      return <Text key={idx}><Text color='greenBright'>✔</Text> {label}{time}</Text>;
     })}
   </>
+}
+
+/**
+ * Preview of a resource apply that is taking a while, under its row: the last lines of its output and what it runs.
+ * Not a warning (some resources just take a while), except when the command seems to wait for input. Redrawn in place
+ * (not <Static>), so noisy commands don't fill the scrollback.
+ */
+export function SlowResourcePreview(props: { state: SlowResourceState }) {
+  const { state } = props;
+  const lines = state.lines.slice(-PREVIEW_LINES);
+  const command = state.command?.command;
+
+  let caption: React.ReactNode;
+  if (state.waitingForInput) {
+    const action = state.command?.acceptsInput ? ', press [i] to interact' : '';
+    caption = <Text color="yellow" wrap="truncate-end">╰ Looks like it's waiting for input{action}{command ? ` · ${command}` : ''}</Text>;
+  } else {
+    // The command comes last: long commands are cut, not the message
+    // The message is the line to read (normal text); the connector and the command are details (dim)
+    caption = <Text wrap="truncate-end"><Text dimColor>╰ </Text>Taking a while, here's what it's doing<Text dimColor>{command ? ` · ${command}` : ''}</Text></Text>;
+  }
+
+  return <Box flexDirection="column" marginLeft={2}>
+    {lines.map((line, idx) => <Text dimColor key={idx} wrap="truncate-end">{line}</Text>)}
+    {caption}
+  </Box>
 }

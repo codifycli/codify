@@ -8,6 +8,9 @@ import { formatAjvErrors } from '../utils/ajv.js';
 import { RemoveErrorMethods } from './types.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
 
+/** How long the shell check waits. Slow but healthy shells (oh-my-zsh, nvm, conda, ...) can take more than 10s to start */
+export const SHELL_VALIDATION_TIMEOUT_MS = 30_000;
+
 export abstract class CodifyError extends Error {
   abstract formattedMessage(): string
 }
@@ -238,6 +241,8 @@ export class PluginError extends CodifyError {
   pluginName: string;
   resourceType: string;
   errorData: PluginErrorData;
+  /** The last lines of output of the resource apply that failed, with the commands it ran (set by PluginManager.apply) */
+  logs: string[] = [];
 
   constructor(pluginName: string, resourceType: string, errorData: PluginErrorData) {
     // Errors from plugins can contain the values of secrets: they are masked wherever the error is shown
@@ -293,7 +298,7 @@ export class ShellValidationError extends CodifyError {
 
     if (this.timedOut) {
       return [
-        chalk.bold('Shell Validation Error: Shell timed out after 10 seconds'),
+        chalk.bold(`Shell Validation Error: Shell timed out after ${SHELL_VALIDATION_TIMEOUT_MS / 1000} seconds`),
         '',
         'Something in your shell initialization is waiting for interactive input',
         chalk.white('(e.g. a password prompt, a `read` call, or an SSH key passphrase)'),

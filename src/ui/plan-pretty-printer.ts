@@ -40,7 +40,7 @@ export function prettyFormatPlan(plan: Plan) {
   }
 
   if (hasAutoAdded) {
-    builder.push('', `${chalk.hex(AUTO_ADDED_COLOR)('✦')} ${chalk.dim(AUTO_ADDED_HINT)}`);
+    builder.push('', `${chalk.hex(AUTO_ADDED_COLOR)('*')} ${chalk.dim(AUTO_ADDED_HINT)}`);
   }
 
   if (plan.warnings.length > 0) {

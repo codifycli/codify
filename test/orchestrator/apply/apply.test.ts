@@ -62,6 +62,11 @@ describe('Apply orchestrator tests', () => {
     expect(applyConfirmationSpy).toHaveBeenCalledOnce();
     expect(applyCompleteSpy).toHaveBeenCalledOnce();
 
+    // How long each resource and the whole apply took
+    const result = applyCompleteSpy.mock.calls[0][0];
+    expect(result.durationMs).toBeGreaterThanOrEqual(0);
+    expect(result.entries.find((e) => e.id === 'mock')?.durationMs).toBeGreaterThanOrEqual(0);
+
     // This is two because the system by default has xcode-tools installed
     expect(MockOs.getAll().size).to.eq(2);
 

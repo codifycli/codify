@@ -20,6 +20,7 @@ import { registerKillListeners } from '../utils/register-kill-listeners.js';
 import { Plugin } from './plugin.js';
 import { PluginResolver } from './resolver.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
+import { commandOutputMonitor } from './command-output-monitor.js';
 
 type PluginName = string;
 type ResourceTypeId = string;
@@ -41,6 +42,8 @@ export class PluginManager {
   private unregisterKillListeners: (() => void) | null = null;
 
   async initialize(project: Project | null, secureMode = false, verbosityLevel = 0): Promise<ResourceDefinitionMap> {
+    // The CLI decides what command output to show (CommandOutputMonitor): --verbose must reach it, not only the plugins
+    VerbosityLevel.set(verbosityLevel);
     const plugins = await this.resolvePlugins(project);
 
     for (const plugin of plugins) {
@@ -179,6 +182,8 @@ export class PluginManager {
     const skippedIds = new Set<string>();
     const succeededPlans: ResourcePlan[] = [];
     const collectedNotes: ApplyNote[] = [];
+    const durations = new Map<string, number>();
+    const applyStartedAt = Date.now();
 
     const noteListener = (_pluginName: string, data: ApplyNoteRequestData) => {
       collectedNotes.push({ message: data.message, resourceType: data.resourceType });
@@ -205,12 +210,21 @@ export class PluginManager {
         throw new InternalError(`Unable to determine plugin for apply: ${resourceType}`);
       }
 
+      // Hidden command output is shown if the apply takes a while or seems to wait for input
+      const output = commandOutputMonitor.watch(id);
+      const startedAt = Date.now();
+
       try {
         await this.plugins.get(pluginName)!.apply(resourcePlan);
+        durations.set(resourcePlan.id, Date.now() - startedAt);
+        output.finish();
         succeededPlans.push(resourcePlan);
         ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, resourcePlan.id, SubprocessFinishStatus.SUCCESS);
       } catch (err) {
+        durations.set(resourcePlan.id, Date.now() - startedAt);
+        const logs = output.finish();
         if (err instanceof PluginError) {
+          err.logs = logs;
           collectedErrors.push(err);
           ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, resourcePlan.id, SubprocessFinishStatus.FAILED);
           const dependents = plan.computeTransitiveDependents(id);
@@ -222,7 +236,10 @@ export class PluginManager {
     }
 
     ctx.emitter.removeListener(Event.APPLY_NOTE_REQUEST, noteListener);
-    return createApplyResult(succeededPlans, collectedErrors, skippedIds, collectedNotes);
+    return createApplyResult(succeededPlans, collectedErrors, skippedIds, collectedNotes, {
+      durations,
+      totalMs: Date.now() - applyStartedAt,
+    });
   }
 
   async setVerbosityLevel(verbosityLevel: number): Promise<void> {

@@ -11,6 +11,7 @@ import {
   PressKeyToContinueRequestDataSchema,
 } from '@codifycli/schemas';
 import { ChildProcess, fork } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -18,6 +19,14 @@ import path from 'node:path';
 import { Event, ctx } from '../events/context.js';
 import { ajv } from '../utils/ajv.js';
 import { CODIFY_SHELL_ENV } from '../utils/shell-env.js';
+import {
+  COMMAND_FINISHED_MESSAGE_CMD,
+  COMMAND_INPUT_MESSAGE_CMD,
+  COMMAND_STARTED_MESSAGE_CMD,
+  COMMAND_STOP_MESSAGE_CMD,
+  OUTPUT_MESSAGE_CMD,
+  commandOutputMonitor,
+} from './command-output-monitor.js';
 import { sendIpcMessageForResult } from './message-sender.js';
 import { PluginMessage } from './plugin-message.js';
 
@@ -63,7 +72,13 @@ export class PluginProcess {
       [],
       {
         detached: secureMode,
-        env: { ...process.env, ...CODIFY_SHELL_ENV, DEBUG_COLORS: '1', FORCE_COLOR: '1', NODE_PATH: pluginNodePath },
+        env: {
+          ...process.env,
+          ...CODIFY_SHELL_ENV,
+          DEBUG_COLORS: '1',
+          FORCE_COLOR: '1',
+          NODE_PATH: pluginNodePath,
+        },
         silent: true,
         ...(isTypescript && { execArgv: ['--import', 'tsx'] }),
       },
@@ -77,6 +92,7 @@ export class PluginProcess {
         throw new Error(`Plugin ${this.name} exited with code ${code}`);
       }
     })
+    commandOutputMonitor.attach();
     PluginProcess.handleRequests(_process, name);
 
     return new PluginProcess(_process);
@@ -91,6 +107,52 @@ export class PluginProcess {
     process.on('message', (message) => {
       if (!PluginProcess.isIpcMessage(message)) {
         throw new Error(`Invalid message from plugin. ${JSON.stringify(message, null, 2)}`);
+      }
+
+      // The plugin's stdout (plugin-core >= 2.3.0): same channel as the other messages, so it stays in order with them
+      if (message.cmd === OUTPUT_MESSAGE_CMD) {
+        const data = message.data as { data?: unknown };
+        if (typeof data?.data === 'string') {
+          ctx.pluginStdout(pluginName, data.data);
+        }
+
+        return;
+      }
+
+      // Commands run by the plugin (plugin-core >= 2.2.0). The user can type into them or stop them from the CLI
+      if (message.cmd === COMMAND_STARTED_MESSAGE_CMD) {
+        const data = message.data as { acceptsInput?: boolean; canStop?: boolean; command?: unknown; cwd?: unknown; id?: unknown };
+        if (typeof data?.id !== 'string' || typeof data.command !== 'string') {
+          return;
+        }
+
+        const { id } = data;
+        const send = (cmd: string, payload: Record<string, unknown>) => {
+          if (process.connected) {
+            process.send({ cmd, data: { id, ...payload }, requestId: randomUUID() });
+          }
+        };
+
+        ctx.commandStarted({
+          command: data.command,
+          cwd: typeof data.cwd === 'string' ? data.cwd : undefined,
+          key: `${pluginName}:${id}`,
+          pluginName,
+          startedAt: Date.now(),
+          stop: data.canStop ? () => send(COMMAND_STOP_MESSAGE_CMD, {}) : undefined,
+          write: data.acceptsInput ? (input) => send(COMMAND_INPUT_MESSAGE_CMD, { data: input }) : undefined,
+        });
+
+        return;
+      }
+
+      if (message.cmd === COMMAND_FINISHED_MESSAGE_CMD) {
+        const data = message.data as { exitCode?: unknown; id?: unknown };
+        if (typeof data?.id === 'string') {
+          ctx.commandFinished(`${pluginName}:${data.id}`, typeof data.exitCode === 'number' ? data.exitCode : 1);
+        }
+
+        return;
       }
 
       if (message.cmd === MessageCmd.COMMAND_REQUEST) {

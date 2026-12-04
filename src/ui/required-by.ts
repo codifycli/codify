@@ -1,8 +1,9 @@
 import type { Plan, ResourcePlan } from '../entities/plan.js';
 
-export const AUTO_ADDED_BADGE = '✦ AUTO-ADDED';
+export const AUTO_ADDED_BADGE = 'AUTO-ADDED';
 // Violet: distinct from the operation colors (green, yellow, red) and readable with white text on dark and light themes
 export const AUTO_ADDED_COLOR = '#7C3AED';
+// Shown under the plan after a `*` in the badge color
 export const AUTO_ADDED_HINT = 'Prerequisites added automatically. Declare them in your config to customize them.';
 
 const MAX_LISTED = 3;

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
+import type { SlowResourceState } from '../../plugins/command-output-monitor.js';
 import { ProgressState } from '../components/progress/progress-display.js';
 
 export interface RenderState {
@@ -65,6 +66,8 @@ export const store = new class {
   progressState = new Atom<ProgressState | null>(null)
   isSudoPasswordCached = new Atom(false)
   isSleepPrevented = new Atom(false)
+  /** A resource apply that is taking a while: shown as a live window of its last lines (CommandOutputMonitor) */
+  slowResource = new Atom<SlowResourceState | null>(null)
 
   get<Value>(atom: Atom<Value>): Value {
     return atom.get();

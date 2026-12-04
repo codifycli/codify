@@ -12,6 +12,7 @@ import { Plan, ResourcePlan } from '../../entities/plan.js';
 import { ResourceConfig } from '../../entities/resource-config.js';
 import { ResourceInfo } from '../../entities/resource-info.js';
 import { ctx, Event, ProcessName, SubProcessName, SubprocessFinishStatus } from '../../events/context.js';
+import { commandOutputMonitor } from '../../plugins/command-output-monitor.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
 import { sleep } from '../../utils/index.js';
@@ -68,6 +69,7 @@ export class DefaultReporter implements Reporter {
   private ctxListeners: Array<[Event, (...args: any[]) => void]> = [];
   silent = false;
   rawOutput = false;
+  private attachedToCommand = false;
 
   /**
    * The reporter's UI when it is embedded in another Ink app (see `options.embedded`). Render it somewhere in the
@@ -96,6 +98,7 @@ export class DefaultReporter implements Reporter {
     }
 
     this.onCtx(Event.OUTPUT, (args) => this.log(args));
+    this.onCtx(Event.SLOW_RESOURCE, (state) => store.set(store.slowResource, state));
     this.onCtx(Event.PROCESS_START, (name) => this.onProcessStartEvent(name))
     this.onCtx(Event.PROCESS_FINISH, (name) => this.onProcessFinishEvent(name))
     this.onCtx(Event.SUB_PROCESS_START, (name, additionalName) => this.onSubprocessStartEvent(name, additionalName));
@@ -107,6 +110,14 @@ export class DefaultReporter implements Reporter {
 
     this.renderEmitter.on(RenderEvent.SUDO_PASSWORD_TOGGLE, () => {
       this.handleInlineSudoPassword();
+    });
+
+    this.renderEmitter.on(RenderEvent.ATTACH_COMMAND, () => {
+      this.attachToCommand().catch((error) => ctx.debug(`Unable to attach to the command: ${error}`));
+    });
+
+    this.renderEmitter.on(RenderEvent.STOP_COMMAND, () => {
+      this.stopCommand();
     });
   }
 
@@ -456,6 +467,86 @@ export class DefaultReporter implements Reporter {
     }
   }
 
+  /**
+   * Hands the terminal to the command of a slow resource: its output is shown as it comes and keystrokes are sent to
+   * it, until Ctrl+] or until the command finishes. Ctrl+C goes to the command.
+   */
+  private async attachToCommand(): Promise<void> {
+    const command = commandOutputMonitor.currentCommand();
+    if (this.attachedToCommand || !command?.write) {
+      return;
+    }
+
+    this.attachedToCommand = true;
+    try {
+      await this.setRawMode();
+
+      const recentLines = commandOutputMonitor.recentLines();
+      process.stdout.write('\n' + chalk.yellow.bold(`Interacting with "${command.command}" (plugin: ${command.pluginName}).`)
+        + chalk.yellow(' Codify never asks for your sudo password here. Ctrl+] to go back.') + '\n'
+        + (recentLines.length > 0 ? recentLines.join('\n') : ''));
+
+      commandOutputMonitor.attachTo(command);
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          process.stdin.off('data', onInput);
+          ctx.off(Event.COMMAND_FINISHED, onFinished);
+          resolve();
+        };
+
+        const onInput = (data: Buffer | string) => {
+          const text = data.toString();
+          const detachAt = text.indexOf('\u001D'); // Ctrl+]
+          if (detachAt === -1) {
+            command.write!(text);
+            return;
+          }
+
+          if (detachAt > 0) {
+            command.write!(text.slice(0, detachAt));
+          }
+
+          done();
+        };
+
+        const onFinished = (key: string) => {
+          if (key === command.key) {
+            done();
+          }
+        };
+
+        process.stdin.on('data', onInput);
+        ctx.on(Event.COMMAND_FINISHED, onFinished);
+      });
+    } finally {
+      commandOutputMonitor.detachFrom();
+      process.stdout.write('\n');
+      await this.disableRawMode();
+      this.attachedToCommand = false;
+    }
+  }
+
+  private stopCommand(): void {
+    const command = commandOutputMonitor.currentCommand();
+    if (!command?.stop) {
+      return;
+    }
+
+    this.note(`Stopping "${command.command}"`);
+    command.stop();
+  }
+
+  private note(message: string): void {
+    if (this.silent) return;
+
+    const line = chalk.dim(`${stripAnsi(message)}\n`);
+    if (this.rawOutput) {
+      process.stdout.write(line);
+    } else {
+      this.inkWrite?.(line);
+    }
+  }
+
   private onProcessStartEvent(name: ProcessName): void {
     const label = ProgressLabelMapping[name];
 
@@ -485,6 +576,8 @@ export class DefaultReporter implements Reporter {
     this.progressState?.subProgresses?.push({
       label,
       name: name + (additionalName ?? ''),
+      // Resource applies show how long they take
+      startedAt: name === SubProcessName.APPLYING_RESOURCE ? Date.now() : undefined,
       status: ProgressStatus.IN_PROGRESS,
     });
     store.set(store.progressState, structuredClone(this.progressState));
@@ -499,6 +592,10 @@ export class DefaultReporter implements Reporter {
 
     if (!subProgress) {
       return;
+    }
+
+    if (subProgress.startedAt !== undefined && status !== SubprocessFinishStatus.SKIPPED) {
+      subProgress.durationMs = Date.now() - subProgress.startedAt;
     }
 
     if (status === SubprocessFinishStatus.FAILED) {

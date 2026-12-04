@@ -143,10 +143,15 @@ get_script_dir () {
   echo "$DIR"
 }
 DIR=$(get_script_dir)
-${binPathEnvVar}="\$DIR/${bin}" ${redirectedEnvVar}=1 "$DIR/../${version}/bin/${bin}" "$@"
+${binPathEnvVar}="\$DIR/${bin}" ${redirectedEnvVar}=1 exec "$DIR/../${version}/bin/${bin}" "$@"
 `;
 
-    await writeFile(dst, body, { mode: 0o755 });
+    // The update usually runs from this script: bash reads a script as it runs it, so rewriting it in place makes the
+    // running bash continue at its old offset in the new contents when the update exits ("unexpected EOF while looking
+    // for matching `\"'"). A new file renamed over it leaves the running bash on the old one.
+    const tmp = `${dst}.${process.pid}.tmp`;
+    await writeFile(tmp, body, { mode: 0o755 });
+    await rename(tmp, dst);
     await rm(path.join(this.clientRoot, 'current'), { force: true, recursive: true });
     await symlink(`./${version}`, path.join(this.clientRoot, 'current'));
   }
