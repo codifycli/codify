@@ -92,6 +92,28 @@ describe('Telemetry', () => {
     expect(on.installIdHeader()).toEqual({});
   });
 
+  it('sends flushes in order, so the last one waits for earlier ones', async () => {
+    const sent: string[] = [];
+    let releaseFirst!: () => void;
+    const firstSent = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const { events } = JSON.parse(init.body as string);
+      if (events[0].event === 'command_started') await firstSent;
+      sent.push(events[0].event);
+      return new Response(null, { status: 202 });
+    });
+
+    const t = new Telemetry(statePath, fetchImpl as never, env());
+    t.track('command_started', {});
+    void t.flush();
+    t.track('command_completed', { outcome: 'success' });
+    const last = t.flush();
+
+    releaseFirst();
+    await last;
+    expect(sent).toEqual(['command_started', 'command_completed']);
+  });
+
   it('prints events instead of sending them in debug mode', async () => {
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const fetchImpl = vi.fn();

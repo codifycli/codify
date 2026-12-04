@@ -19,7 +19,7 @@ const MAX_EVENTS_PER_REQUEST = 50;
 
 const CI_ENV_VARS = ['CI', 'CONTINUOUS_INTEGRATION', 'GITHUB_ACTIONS', 'GITLAB_CI', 'BUILDKITE', 'CIRCLECI', 'JENKINS_URL', 'TF_BUILD', 'TEAMCITY_VERSION'];
 
-export type TelemetryEventName = 'command_completed' | 'prompt_session_completed' | 'resource_outcome';
+export type TelemetryEventName = 'command_completed' | 'command_started' | 'prompt_session_completed' | 'resource_outcome';
 
 export type TelemetryEvent = {
   event: TelemetryEventName;
@@ -54,6 +54,7 @@ function isSet(name: string): boolean {
  */
 export class Telemetry {
   private queue: TelemetryEvent[] = [];
+  private inFlight: Promise<void> = Promise.resolve();
   private state: TelemetryState | undefined;
   private command: string | undefined;
   private commonProperties: Record<string, unknown> = {};
@@ -153,10 +154,20 @@ export class Telemetry {
     });
   }
 
-  /** Sends the queued events. Never throws and gives up after a few seconds. */
+  /**
+   * Sends the queued events. Never throws and gives up after a few seconds. Sends happen one after the other, so
+   * awaiting a flush also waits for the ones started before it without being awaited (`command_started`): a command
+   * that awaits its last flush before exiting doesn't cut them off.
+   */
   async flush(): Promise<void> {
+    // The events are taken now: a later track() goes to the next flush
     const events = this.queue;
     this.queue = [];
+    this.inFlight = this.inFlight.then(async () => this.send(events));
+    return this.inFlight;
+  }
+
+  private async send(events: TelemetryEvent[]): Promise<void> {
     if (events.length === 0 || !this.enabled) return;
 
     if (this.env().debug) {

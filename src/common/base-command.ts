@@ -143,6 +143,11 @@ export abstract class BaseCommand extends Command {
       telemetry.setDistro(await OsUtils.getLinuxDistro().catch(() => undefined));
     }
 
+    // Sent in the background: the command doesn't wait for it, and trackCompleted() waits for it before exiting.
+    // Also counts runs that never complete (Ctrl+C, crashes, long running commands like connect and prompt).
+    telemetry.track('command_started', { flags_used: this.flagsUsed() });
+    void telemetry.flush();
+
     // Catch any un-caught exceptions
     process.on('uncaughtException', (error) => {
       console.log('Caught exception')
@@ -172,9 +177,13 @@ export abstract class BaseCommand extends Command {
     RunStats.commandCompleted(outcome, {
       durationMs: performance.now() - this.startedAt,
       error,
-      flagsUsed: flagNamesFromArgv(this.argv, { ...this.ctor.baseFlags, ...this.ctor.flags } as never),
+      flagsUsed: this.flagsUsed(),
     });
     await telemetry.flush();
+  }
+
+  private flagsUsed(): string[] {
+    return flagNamesFromArgv(this.argv, { ...this.ctor.baseFlags, ...this.ctor.flags } as never);
   }
 
   protected async catch(err: Error): Promise<void> {
