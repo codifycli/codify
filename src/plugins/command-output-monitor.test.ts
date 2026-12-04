@@ -233,6 +233,30 @@ describe('CommandOutputMonitor', () => {
     expect(logs.at(-1)).toEqual('line 99');
   });
 
+  it('Keeps escape sequences that are split between chunks out of the logs', () => {
+    const watched = monitor.watch('nvm');
+    for (const chunk of ['\u001B[32mDown', 'loaded\u001B', '[0m node\n\u001B[1', 'G⠙\u001B[0', 'K\u001B[1G', '\u001B[0K', 'Done\u001B]0;title', '\u0007\n']) {
+      output(chunk);
+    }
+
+    expect(watched.finish()).toEqual(['Downloaded node', 'Done']);
+  });
+
+  it('Handles a flood of tiny chunks without newlines', () => {
+    // Real timers: every chunk resets the idle timer, which fake timers make slow
+    vi.useRealTimers();
+    const watched = monitor.watch('npm');
+    const start = performance.now();
+    for (let i = 0; i < 200_000; i++) {
+      output(`\u001B[1G${'⠋⠙⠹⠸'[i % 4]}\u001B[0K`);
+    }
+
+    output('\u001B[1G\u001B[0Kadded 1 package\n');
+
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(watched.finish()).toEqual(['added 1 package']);
+  });
+
   it('Detects prompts', () => {
     for (const line of ['Continue? [y/N]', 'Password:', 'Are you sure (yes/no/[fingerprint])?', 'Press RETURN/ENTER to continue or any other key to abort:', 'Overwrite (y/n)', 'Enter passphrase']) {
       expect(isPromptLike(line), line).toBe(true);

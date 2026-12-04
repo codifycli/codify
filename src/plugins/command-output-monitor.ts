@@ -36,8 +36,15 @@ export const PREVIEW_LINES = 5;
 /** Lines of output (and `Running command: ...` lines) kept as the logs of a resource, shown when it fails */
 export const LOG_LINES = 30;
 
-/** Longest line in progress kept (a progress bar that never prints a newline) */
+/**
+ * Longest line in progress kept (a progress bar that never prints a newline). It may grow to twice this before it is
+ * cut, so a flood of small chunks without newlines doesn't copy the whole line for every chunk.
+ */
 const MAX_PARTIAL_LENGTH = 4096;
+
+// An escape sequence cut off at the end of a chunk (`ESC`, `ESC[1`, an unfinished `ESC]` title): kept for the next chunk
+// eslint-disable-next-line no-control-regex
+const INCOMPLETE_ESCAPE = /\u001B(?:\[[\d;?]*|\][^\u0007\u001B]{0,256})?$/;
 
 /** The live window is updated at most this often */
 const PUBLISH_INTERVAL_MS = 100;
@@ -199,6 +206,7 @@ class WatchedResource {
   /** Output and `Running command: ...` lines, for the logs */
   private readonly logLines: string[] = [];
   private partial = '';
+  private pendingEscape = '';
   private slow = false;
   private waitingForInput = false;
   private stopped = false;
@@ -211,17 +219,29 @@ class WatchedResource {
   }
 
   record(chunk: string): void {
-    let text = this.partial + stripVTControlCharacters(chunk.replaceAll(CURSOR_TO_LINE_START, '\r'));
-    const parts = text.split(/\r?\n/);
-    text = parts.pop() ?? '';
-    this.partial = text.length > MAX_PARTIAL_LENGTH ? text.slice(-MAX_PARTIAL_LENGTH) : text;
+    // Only the new chunk is processed: the cost of a chunk is its size, however long the line in progress is
+    let raw = this.pendingEscape + chunk;
+    const incomplete = INCOMPLETE_ESCAPE.exec(raw);
+    this.pendingEscape = incomplete ? incomplete[0] : '';
+    if (incomplete) {
+      raw = raw.slice(0, incomplete.index);
+    }
 
-    for (const part of parts) {
-      const line = cleanLine(part);
-      if (line) {
-        this.lines.push(line);
-        this.logLines.push(line);
+    // \r\n line endings: the \r stays at the end of the line, where cleanLine ignores it
+    const parts = stripVTControlCharacters(raw.replaceAll(CURSOR_TO_LINE_START, '\r')).split('\n');
+    if (parts.length === 1) {
+      this.partial += parts[0];
+    } else {
+      this.addLine(this.partial + parts[0]);
+      for (let i = 1; i < parts.length - 1; i++) {
+        this.addLine(parts[i]);
       }
+
+      this.partial = parts.at(-1)!;
+    }
+
+    if (this.partial.length > MAX_PARTIAL_LENGTH * 2) {
+      this.partial = this.partial.slice(-MAX_PARTIAL_LENGTH);
     }
 
     trim(this.lines, RECENT_LINES);
@@ -235,8 +255,9 @@ class WatchedResource {
 
   commandStarted(line: string): void {
     // The line in progress of the previous command ends here
-    const current = cleanLine(this.partial);
+    const current = this.currentLine();
     this.partial = '';
+    this.pendingEscape = '';
     if (current) {
       this.lines.push(current);
       this.logLines.push(current);
@@ -246,6 +267,19 @@ class WatchedResource {
     this.logLines.push(line);
     trim(this.logLines, LOG_LINES);
     this.schedulePublish();
+  }
+
+  /** The line in progress, as a terminal shows it */
+  private currentLine(): string {
+    return cleanLine(this.partial.slice(-MAX_PARTIAL_LENGTH));
+  }
+
+  private addLine(text: string): void {
+    const line = cleanLine(text);
+    if (line) {
+      this.lines.push(line);
+      this.logLines.push(line);
+    }
   }
 
   commandChanged(): void {
@@ -268,13 +302,13 @@ class WatchedResource {
 
   /** Last lines, including the line in progress (prompts usually don't end with a newline) */
   recentLines(): string[] {
-    const current = cleanLine(this.partial);
+    const current = this.currentLine();
     return (current ? [...this.lines, current] : this.lines).slice(-RECENT_LINES);
   }
 
   /** The logs of the resource: output and the commands it ran, as a terminal would show them */
   logs(): string[] {
-    const current = cleanLine(this.partial);
+    const current = this.currentLine();
     return (current ? [...this.logLines, current] : [...this.logLines]).slice(-LOG_LINES);
   }
 
