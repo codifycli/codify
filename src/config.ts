@@ -11,7 +11,7 @@ export const config = {
   ],
 
   dashboardUrl: 'https://dashboard.codifycli.com',
-  apiUrl: 'https://api.codifycli.com',
+  apiUrl: process.env.CODIFY_API_URL ?? 'https://api.codifycli.com',
   // Anonymous usage stats (src/telemetry). The API forwards them to Mixpanel.
   telemetryUrl: process.env.CODIFY_TELEMETRY_URL ?? 'https://api.codifycli.com',
   supabaseUrl: process.env.CODIFY_SUPABASE_URL ?? 'https://kdctbvqvqjfquplxhqrm.supabase.co',

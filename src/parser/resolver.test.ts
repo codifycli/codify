@@ -264,3 +264,133 @@ describe('CodifyResolver.resolveTargets', () => {
     });
   });
 });
+
+describe('CodifyResolver: template browser instead of "not found"', () => {
+  const resourceTypes = ['nvm', 'pyenv'];
+  const picked = {
+    id: 't3', name: 'python-data', profileName: 'codify', fullName: '@codify/python-data', displayName: 'Python data',
+    description: null, category: null, tags: [], os: [], applyCount: 3, weeklyApplies: 0, ratingAvg: null,
+    ratingCount: 0, scriptCount: 0, resourceTypes: ['pyenv'], version: '1.0.0',
+  };
+  const pickedTemplate = { ...template, id: 't3', name: 'python-data', fullName: '@codify/python-data' };
+  const getResourceTypes = async () => resourceTypes;
+
+  beforeEach(() => {
+    vi.spyOn(process, 'cwd').mockReturnValue('/project');
+    vol.fromJSON({ '/project/.keep': '' });
+    vi.mocked(DashboardApiClient.getTemplate).mockImplementation(async (name: string) =>
+      name === '@codify/python-data' ? pickedTemplate : null);
+    // Logged in users get their default document before the browser
+    vi.mocked(LoginHelper.get).mockReturnValue({ isLoggedIn: false } as ReturnType<typeof LoginHelper.get>);
+  });
+
+  afterEach(() => {
+    vol.reset();
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  it('opens the browser with the name that was not found and applies the template the user picks', async () => {
+    const promptTemplateSelection = vi.fn(() => picked);
+    const result = await CodifyResolver.resolveTargets(
+      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
+      new MockReporter({ promptTemplateSelection }),
+    );
+
+    expect(promptTemplateSelection).toHaveBeenCalledWith(expect.objectContaining({
+      query: 'pythn',
+      message: expect.stringContaining('No Codify file, directory, resource type or template found matching "pythn"'),
+    }));
+    expect(DashboardApiClient.getTemplate).toHaveBeenCalledWith('@codify/python-data');
+    expect(result).toEqual({ type: CodifySourceType.TEMPLATE, template: pickedTemplate, location: '@codify/python-data' });
+  });
+
+  it('keeps the error when the user cancels the browser', async () => {
+    await expect(CodifyResolver.resolveTargets(
+      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
+      new MockReporter({ promptTemplateSelection: () => null }),
+    )).rejects.toThrow(NoCodifyFilesError);
+  });
+
+  it('keeps the error for reporters without the browser (json, plain)', async () => {
+    const reporter = new MockReporter();
+    // @ts-expect-error - a reporter that doesn't implement the optional method
+    reporter.promptTemplateSelection = undefined;
+
+    await expect(CodifyResolver.resolveTargets(
+      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
+      reporter,
+    )).rejects.toThrow(NoCodifyFilesError);
+  });
+
+  it('does not open the browser unless the command asks for it', async () => {
+    const promptTemplateSelection = vi.fn(() => picked);
+    await expect(CodifyResolver.resolveTargets(
+      { targets: ['pythn'], getResourceTypes },
+      new MockReporter({ promptTemplateSelection }),
+    )).rejects.toThrow(NoCodifyFilesError);
+    expect(promptTemplateSelection).not.toHaveBeenCalled();
+  });
+
+  it('does not open the browser for paths: the file name is most likely misspelled', async () => {
+    const promptTemplateSelection = vi.fn(() => picked);
+    for (const target of ['./missing.codify.jsonc', 'configs/missing', 'setup.jsonc']) {
+      await expect(CodifyResolver.resolveTargets(
+        { targets: [target], getResourceTypes, offerTemplateBrowser: true },
+        new MockReporter({ promptTemplateSelection }),
+      )).rejects.toThrow();
+    }
+
+    expect(promptTemplateSelection).not.toHaveBeenCalled();
+  });
+
+  it('does not open the browser when there are several targets', async () => {
+    const promptTemplateSelection = vi.fn(() => picked);
+    await expect(CodifyResolver.resolveTargets(
+      { targets: ['nvm', 'pythn'], getResourceTypes, offerTemplateBrowser: true },
+      new MockReporter({ promptTemplateSelection }),
+    )).rejects.toThrow(NoCodifyFilesError);
+    expect(promptTemplateSelection).not.toHaveBeenCalled();
+  });
+
+  it('opens the browser for --template names that are not found', async () => {
+    const promptTemplateSelection = vi.fn(() => picked);
+    const result = await CodifyResolver.resolveTargets(
+      { targets: ['pythn'], kind: 'template', getResourceTypes, offerTemplateBrowser: true },
+      new MockReporter({ promptTemplateSelection }),
+    );
+
+    expect(promptTemplateSelection).toHaveBeenCalledWith(expect.objectContaining({ query: 'pythn' }));
+    expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, location: '@codify/python-data' });
+  });
+
+  it('opens the browser when the current directory has no codify file', async () => {
+    const promptTemplateSelection = vi.fn(() => picked);
+    const result = await CodifyResolver.resolve({ offerTemplateBrowser: true }, new MockReporter({ promptTemplateSelection }));
+
+    expect(promptTemplateSelection).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('No Codify files found in /project'),
+      query: undefined,
+    }));
+    expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, location: '@codify/python-data' });
+  });
+
+  it('does not open the browser for a directory passed with --path', async () => {
+    vol.fromJSON({ '/project/other/.keep': '' });
+    const promptTemplateSelection = vi.fn(() => picked);
+
+    await expect(CodifyResolver.resolve(
+      { location: '/project/other', offerTemplateBrowser: true },
+      new MockReporter({ promptTemplateSelection }),
+    )).rejects.toThrow(NoCodifyFilesError);
+    expect(promptTemplateSelection).not.toHaveBeenCalled();
+  });
+
+  it('fails clearly if the picked template disappeared in the meantime', async () => {
+    vi.mocked(DashboardApiClient.getTemplate).mockResolvedValue(null);
+    await expect(CodifyResolver.resolveTargets(
+      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
+      new MockReporter({ promptTemplateSelection: () => picked }),
+    )).rejects.toThrow('The template "@codify/python-data" is no longer available.');
+  });
+});
