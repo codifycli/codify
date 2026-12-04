@@ -220,8 +220,9 @@ export class PluginManager {
         ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, resourcePlan.id, SubprocessFinishStatus.SUCCESS);
       } catch (err) {
         durations.set(resourcePlan.id, Date.now() - startedAt);
-        output.finish();
+        const logs = output.finish();
         if (err instanceof PluginError) {
+          err.logs = logs;
           collectedErrors.push(err);
           ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, resourcePlan.id, SubprocessFinishStatus.FAILED);
           const dependents = plan.computeTransitiveDependents(id);

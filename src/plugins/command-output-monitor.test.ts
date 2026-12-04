@@ -5,6 +5,7 @@ import { VerbosityLevel } from '../utils/verbosity-level.js';
 import {
   CommandOutputMonitor,
   isPromptLike,
+  LOG_LINES,
   PROMPT_IDLE_MS,
   RECENT_LINES,
   SLOW_RESOURCE_AFTER_MS,
@@ -117,7 +118,7 @@ describe('CommandOutputMonitor', () => {
     await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS);
 
     expect(states.at(-1)).toMatchObject({
-      lines: ['Installing Python 3.12', 'Do you want to continue? [y/N] '],
+      lines: ['Installing Python 3.12', 'Do you want to continue? [y/N]'],
       waitingForInput: true,
     });
 
@@ -188,6 +189,48 @@ describe('CommandOutputMonitor', () => {
     }
 
     expect(monitor.recentLines()[0].length).toBeLessThanOrEqual(4096);
+  });
+
+  it('Keeps the logs of a resource as a terminal shows them, with the commands it ran', () => {
+    const watched = monitor.watch('project-install');
+    start('npm install', { cwd: '/repo' });
+    // npm: spinner frames redrawn with cursor to line start, a progress bar redrawn with \r, colors, blank lines
+    for (const chunk of [
+      '\u001B[1G⠙\u001B[0K', '\u001B[1G⠹\u001B[0K', '\u001B[1G\u001B[0K\n',
+      'added 12 packages in 2s\n', '\n\n',
+      'progress 10%\rprogress 50%\rprogress 100%\n',
+      '\u001B[33mnpm warn\u001B[39m deprecated inflight@1.0.6\n',
+    ]) {
+      output(chunk);
+    }
+
+    start('npm run build');
+    output('Building');
+
+    const lines = [
+      'added 12 packages in 2s',
+      'progress 100%',
+      'npm warn deprecated inflight@1.0.6',
+      'Building',
+    ];
+    expect(monitor.recentLines()).toEqual(lines);
+    expect(watched.finish()).toEqual([
+      'Running command: npm install (/repo)',
+      ...lines.slice(0, 3),
+      'Running command: npm run build',
+      'Building',
+    ]);
+  });
+
+  it('Keeps the last LOG_LINES lines of logs', () => {
+    const watched = monitor.watch('homebrew');
+    for (let i = 0; i < 100; i++) {
+      output(`line ${i}\n`);
+    }
+
+    const logs = watched.finish();
+    expect(logs).toHaveLength(LOG_LINES);
+    expect(logs.at(-1)).toEqual('line 99');
   });
 
   it('Detects prompts', () => {

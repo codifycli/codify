@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { ctx, Event } from '../events/context.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
-import type { RunningCommand } from './running-command.js';
+import { formatRunningCommand, type RunningCommand } from './running-command.js';
 
 export { formatRunningCommand } from './running-command.js';
 export type { RunningCommand } from './running-command.js';
@@ -15,6 +15,11 @@ export const COMMAND_FINISHED_MESSAGE_CMD = 'command_finished';
 export const COMMAND_INPUT_MESSAGE_CMD = 'commandInput';
 /** CLI → plugin: `{ id }` */
 export const COMMAND_STOP_MESSAGE_CMD = 'commandStop';
+/**
+ * Plugin → CLI, no reply: `{ data }`, the plugin's stdout (plugin-core >= 2.3.0). Sent on the IPC channel so output,
+ * command events and responses arrive in order. Older plugins write to the stdout pipe.
+ */
+export const OUTPUT_MESSAGE_CMD = 'output';
 
 /** A resource apply taking longer than this shows its output */
 export const SLOW_RESOURCE_AFTER_MS = 60_000;
@@ -28,11 +33,21 @@ export const RECENT_LINES = 20;
 /** Lines shown in the preview of a slow resource */
 export const PREVIEW_LINES = 5;
 
+/** Lines of output (and `Running command: ...` lines) kept as the logs of a resource, shown when it fails */
+export const LOG_LINES = 30;
+
 /** Longest line in progress kept (a progress bar that never prints a newline) */
 const MAX_PARTIAL_LENGTH = 4096;
 
 /** The live window is updated at most this often */
 const PUBLISH_INTERVAL_MS = 100;
+
+// Cursor to the start of the line (`ESC[G`, `ESC[0G`, `ESC[1G`): progress bars redraw the line with it instead of \r
+// eslint-disable-next-line no-control-regex
+const CURSOR_TO_LINE_START = /\u001B\[[01]?G/g;
+
+// A line that only holds spinner frames (npm's `⠼ ⠴ ⠦`, `| / - \`)
+const SPINNER_LINE = /^[\u2800-\u28FF|/\\-]+$/;
 
 // Endings of lines that ask for input: `Continue? [y/N]`, `Password:`, `(yes/no/[fingerprint])?`, `Press RETURN to continue`
 const PROMPT_PATTERN = /(?:[?:]|\[y\/n]|\(y\/n\)|\[yes\/no]|\(yes\/no\)|password|passphrase|press\s+(?:return|enter|any key)\b.*)$/i;
@@ -98,8 +113,11 @@ export class CommandOutputMonitor {
     this.attachedTo = undefined;
   }
 
-  /** Starts watching the apply of a resource. Call finish() on the result when the apply ends (success or not). */
-  watch(id: string): { finish(): void } {
+  /**
+   * Starts watching the apply of a resource. Call finish() on the result when the apply ends (success or not): it
+   * returns the logs of the resource (its last LOG_LINES lines of output, with the commands it ran).
+   */
+  watch(id: string): { finish(): string[] } {
     this.resource?.stop();
 
     const resource = new WatchedResource(id, this);
@@ -111,6 +129,8 @@ export class CommandOutputMonitor {
         if (this.resource === resource) {
           this.resource = undefined;
         }
+
+        return resource.logs();
       },
     };
   }
@@ -154,7 +174,7 @@ export class CommandOutputMonitor {
 
   private readonly onCommandStarted = (command: RunningCommand) => {
     this.commands.set(command.key, command);
-    this.resource?.commandChanged();
+    this.resource?.commandStarted(formatRunningCommand(command));
   };
 
   private readonly onCommandFinished = (key: string) => {
@@ -176,6 +196,8 @@ function isVerbose(): boolean {
 class WatchedResource {
   private readonly startedAt = Date.now();
   private readonly lines: string[] = [];
+  /** Output and `Running command: ...` lines, for the logs */
+  private readonly logLines: string[] = [];
   private partial = '';
   private slow = false;
   private waitingForInput = false;
@@ -189,25 +211,40 @@ class WatchedResource {
   }
 
   record(chunk: string): void {
-    let text = this.partial + stripVTControlCharacters(chunk);
+    let text = this.partial + stripVTControlCharacters(chunk.replaceAll(CURSOR_TO_LINE_START, '\r'));
     const parts = text.split(/\r?\n/);
     text = parts.pop() ?? '';
     this.partial = text.length > MAX_PARTIAL_LENGTH ? text.slice(-MAX_PARTIAL_LENGTH) : text;
 
     for (const part of parts) {
-      const line = lastSegment(part);
-      if (line.trim()) {
+      const line = cleanLine(part);
+      if (line) {
         this.lines.push(line);
+        this.logLines.push(line);
       }
     }
 
-    if (this.lines.length > RECENT_LINES) {
-      this.lines.splice(0, this.lines.length - RECENT_LINES);
-    }
+    trim(this.lines, RECENT_LINES);
+    trim(this.logLines, LOG_LINES);
 
     // New output: not (or no longer) stuck on a prompt
     this.waitingForInput = false;
     this.resetIdleTimer();
+    this.schedulePublish();
+  }
+
+  commandStarted(line: string): void {
+    // The line in progress of the previous command ends here
+    const current = cleanLine(this.partial);
+    this.partial = '';
+    if (current) {
+      this.lines.push(current);
+      this.logLines.push(current);
+      trim(this.lines, RECENT_LINES);
+    }
+
+    this.logLines.push(line);
+    trim(this.logLines, LOG_LINES);
     this.schedulePublish();
   }
 
@@ -231,8 +268,14 @@ class WatchedResource {
 
   /** Last lines, including the line in progress (prompts usually don't end with a newline) */
   recentLines(): string[] {
-    const current = lastSegment(this.partial);
-    return (current.trim() ? [...this.lines, current] : this.lines).slice(-RECENT_LINES);
+    const current = cleanLine(this.partial);
+    return (current ? [...this.lines, current] : this.lines).slice(-RECENT_LINES);
+  }
+
+  /** The logs of the resource: output and the commands it ran, as a terminal would show them */
+  logs(): string[] {
+    const current = cleanLine(this.partial);
+    return (current ? [...this.logLines, current] : [...this.logLines]).slice(-LOG_LINES);
   }
 
   private scheduleSlowCheck(delay: number): void {
@@ -321,12 +364,24 @@ class WatchedResource {
   }
 }
 
-/** Text after the last carriage return: what a terminal shows for progress bars that redraw a line */
-function lastSegment(line: string): string {
+/**
+ * What a terminal shows of a line: the text after the last carriage return (progress bars redraw the line), or ''
+ * when nothing is left to show (blank, or only spinner frames).
+ */
+function cleanLine(line: string): string {
   const segments = line.split('\r');
   for (let i = segments.length - 1; i >= 0; i--) {
-    if (segments[i].trim()) return segments[i];
+    const segment = segments[i].trimEnd();
+    if (segment.trim()) {
+      return SPINNER_LINE.test(segment.trim()) ? '' : segment;
+    }
   }
 
   return '';
+}
+
+function trim(lines: string[], max: number): void {
+  if (lines.length > max) {
+    lines.splice(0, lines.length - max);
+  }
 }

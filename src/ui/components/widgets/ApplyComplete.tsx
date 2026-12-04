@@ -17,14 +17,13 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
       .filter((e) => e.errorData.errorType === 'apply_validation')
       .map((e) => ({
         plan: new ResourcePlan((e.errorData.data as any).plan),
-        logs: ((e.errorData.data as any).logs ?? []) as string[],
+        logs: e.logs,
       }))
     : [];
 
   const genericErrors = isPartial
     ? result.errors
       .filter((e) => e.errorData.errorType !== 'apply_validation')
-      .map((e) => e.message)
     : [];
 
   return (
@@ -54,10 +53,18 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
 
       {genericErrors.length > 0 && (
         <Box flexDirection="column" marginBottom={1}>
-          {genericErrors.map((msg, i) => (
-            <Box key={i}>
-              <Text color="red" bold>{'● ERROR  '}</Text>
-              <Text>{msg}</Text>
+          {genericErrors.map((error, i) => (
+            <Box key={i} flexDirection="column">
+              <Box>
+                <Text color="red" bold>{'● ERROR  '}</Text>
+                <Text>{error.message}</Text>
+              </Box>
+              {error.logs.length > 0 && (
+                <Box flexDirection="column" borderStyle="single" borderColor="red" borderRight={false} borderTop={false} borderBottom={false} paddingLeft={1} marginLeft={1} marginTop={1}>
+                  <Text bold>Apply output:</Text>
+                  <Text dimColor>{error.logs.join('\n')}</Text>
+                </Box>
+              )}
             </Box>
           ))}
         </Box>

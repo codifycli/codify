@@ -241,6 +241,8 @@ export class PluginError extends CodifyError {
   pluginName: string;
   resourceType: string;
   errorData: PluginErrorData;
+  /** The last lines of output of the resource apply that failed, with the commands it ran (set by PluginManager.apply) */
+  logs: string[] = [];
 
   constructor(pluginName: string, resourceType: string, errorData: PluginErrorData) {
     // Errors from plugins can contain the values of secrets: they are masked wherever the error is shown

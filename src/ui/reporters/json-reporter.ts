@@ -116,6 +116,7 @@ export class JsonReporter implements Reporter {
       pluginName: error.pluginName,
       resourceType: error.resourceType,
       data: error.errorData.data,
+      logs: error.logs,
     }, null, 2));
   }
 
@@ -134,6 +135,7 @@ export class JsonReporter implements Reporter {
         pluginName: error.pluginName,
         resourceType: error.resourceType,
         data: error.errorData.data,
+        logs: error.logs,
       })),
       notes: result.notes,
       notices: result.notices,

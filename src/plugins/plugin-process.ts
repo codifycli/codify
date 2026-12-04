@@ -24,6 +24,7 @@ import {
   COMMAND_INPUT_MESSAGE_CMD,
   COMMAND_STARTED_MESSAGE_CMD,
   COMMAND_STOP_MESSAGE_CMD,
+  OUTPUT_MESSAGE_CMD,
   commandOutputMonitor,
 } from './command-output-monitor.js';
 import { sendIpcMessageForResult } from './message-sender.js';
@@ -106,6 +107,16 @@ export class PluginProcess {
     process.on('message', (message) => {
       if (!PluginProcess.isIpcMessage(message)) {
         throw new Error(`Invalid message from plugin. ${JSON.stringify(message, null, 2)}`);
+      }
+
+      // The plugin's stdout (plugin-core >= 2.3.0): same channel as the other messages, so it stays in order with them
+      if (message.cmd === OUTPUT_MESSAGE_CMD) {
+        const data = message.data as { data?: unknown };
+        if (typeof data?.data === 'string') {
+          ctx.pluginStdout(pluginName, data.data);
+        }
+
+        return;
       }
 
       // Commands run by the plugin (plugin-core >= 2.2.0). The user can type into them or stop them from the CLI

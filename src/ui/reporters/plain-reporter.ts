@@ -9,7 +9,7 @@ import { formatNotices } from '../notice-formatter.js';
 import { ResourceMissingParameters } from '../../entities/missing-parameter.js';
 import { Plan } from '../../entities/plan.js';
 import { applyEntryChalkColor, applyEntryLabel } from '../apply-result-formatter.js';
-import { formatApplyValidationError } from '../plugin-error-formatter.js';
+import { formatApplyOutput, formatApplyValidationError } from '../plugin-error-formatter.js';
 import { ResourceConfig } from '../../entities/resource-config.js';
 import { ResourceInfo } from '../../entities/resource-info.js';
 import { Event, ctx } from '../../events/context.js';
@@ -321,6 +321,11 @@ Use this init flow to get started quickly with Codify.
       ctx.log(chalk.red(formatApplyValidationError(error)));
     } else {
       ctx.log(chalk.red(error.message));
+    }
+
+    const output = formatApplyOutput(error);
+    if (output) {
+      ctx.log(chalk.dim(output));
     }
   }
 
