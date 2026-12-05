@@ -217,8 +217,8 @@ describe('parseDestroySelection', () => {
   it('reads numbers, the resource itself, none and the default', () => {
     expect(parseDestroySelection(request, '')).toEqual({ destroyResource: false, items: [request.items[0]] });
     expect(parseDestroySelection(request, 'none')).toEqual({ destroyResource: false, items: [] });
-    expect(parseDestroySelection(request, '1, 2')).toEqual({ destroyResource: false, items: request.items });
-    expect(parseDestroySelection(request, '3')).toMatchObject({ destroyResource: true });
+    expect(parseDestroySelection(request, '2, 3')).toEqual({ destroyResource: false, items: request.items });
+    expect(parseDestroySelection(request, '1')).toMatchObject({ destroyResource: true });
     expect(parseDestroySelection(request, '4')).toMatch(/between 1 and 3/);
     expect(parseDestroySelection(request, 'abc')).toMatch(/between 1 and 3/);
 

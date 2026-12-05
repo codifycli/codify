@@ -23,7 +23,7 @@ export function DestroyItemsPrompt(props: {
     value: String(idx),
   }));
   const resourceItself = { label: destroyResourceLabel(request), value: RESOURCE_ITSELF };
-  const allItems = request.canDestroyResource ? [...items, resourceItself] : items;
+  const allItems = request.canDestroyResource ? [resourceItself, ...items] : items;
 
   return (
     <Box flexDirection="column">
