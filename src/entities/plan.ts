@@ -62,12 +62,17 @@ export class Plan {
     return this.raw.every((r) => r.operation === ResourceOperation.NOOP);
   }
 
+  /**
+   * The resources to skip when a resource fails. When applying: the resources that depend on it. When destroying: the
+   * resources it depends on, they are still needed (ex: uv failed to uninstall, so homebrew must stay).
+   */
   computeTransitiveDependents(failedId: string): Set<string> {
     const reverseDeps = new Map<string, Set<string>>();
-    for (const r of this.project.resourceConfigs) {
+    for (const r of this.project.dependencyConfigs) {
       for (const depId of r.dependencyIds) {
-        if (!reverseDeps.has(depId)) reverseDeps.set(depId, new Set());
-        reverseDeps.get(depId)!.add(r.id);
+        const [from, to] = this.project.isDestroyProject ? [r.id, depId] : [depId, r.id];
+        if (!reverseDeps.has(from)) reverseDeps.set(from, new Set());
+        reverseDeps.get(from)!.add(to);
       }
     }
 

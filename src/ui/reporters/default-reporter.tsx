@@ -26,6 +26,7 @@ import { RenderStatus, store } from '../store/index.js';
 import { PromptType, RenderEvent, Reporter } from './reporter.js';
 import chalk from 'chalk';
 import type { TemplateSummary } from '../../api/dashboard/types.js';
+import { describeDestroySelection, type DestroyItemsRequest, type DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
 import type { TemplateBrowserRequest } from '../../templates/template-browser.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
@@ -234,6 +235,24 @@ export class DefaultReporter implements Reporter {
     }
 
     return template;
+  }
+
+  async promptDestroyItems(request: DestroyItemsRequest): Promise<DestroyItemsSelection | null> {
+    // The chat drives its own UI, and without a terminal there are no keys to read
+    if (this.embedded || !process.stdin.isTTY) {
+      return null;
+    }
+
+    const previousRenderState = this.getRenderState();
+    const selection = await this.updateStateAndAwaitEvent<DestroyItemsSelection>(
+      () => this.updateRenderState(RenderStatus.PROMPT_DESTROY_ITEMS, request),
+      RenderEvent.PROMPT_RESULT,
+    );
+
+    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
+    ctx.log(`${request.resourceId}: remove -> ${describeDestroySelection(request, selection)}`);
+
+    return selection;
   }
 
   async promptInput(prompt: string, error?: string, placeholder?: string): Promise<string> {
