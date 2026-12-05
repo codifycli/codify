@@ -71,6 +71,7 @@ For more information, visit: https://codifycli.com/docs/commands/plan`
       presetParameterValues: await MissingParametersResolver.loadPresetValues(),
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
+      rememberAnswers: true,
     }, this.reporter);
 
     await this.trackCompleted('success');

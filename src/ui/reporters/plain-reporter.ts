@@ -206,9 +206,13 @@ export class PlainReporter implements Reporter {
     return answers;
   }
 
+  asksUserInTerminal(): boolean {
+    return Boolean(process.stdin.isTTY);
+  }
+
   async promptVariable(request: VariablePromptRequest): Promise<unknown> {
     const defaultText = formatVariableDefault(request);
-    ctx.log(`${chalk.bold(formatVariableQuestion(request))}${request.label && request.label !== request.name ? chalk.dim(`  ${formatVariableLabel(request)}`) : ''} (${formatVariableHint(request)}${defaultText === undefined ? '' : `, default: ${defaultText}`})`);
+    ctx.log(`${chalk.bold(formatVariableQuestion(request))}${request.label && request.label !== request.name ? chalk.dim(`  ${formatVariableLabel(request)}`) : ''} (${formatVariableHint(request)}${defaultText === undefined ? '' : `, ${request.remembered ? 'last used' : 'default'}: ${defaultText}`})`);
     if (request.description) {
       ctx.log(chalk.dim(request.description));
     }

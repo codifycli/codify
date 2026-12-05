@@ -1,16 +1,19 @@
+import { ResourceOperation } from '@codifycli/schemas';
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DashboardApiClient } from '../../../src/api/dashboard/index.js';
 import { TemplateCommandsDeclinedError } from '../../../src/common/errors.js';
 import { Plan } from '../../../src/entities/plan.js';
+import { DestroyOrchestrator } from '../../../src/orchestrators/destroy.js';
 import { PlanOrchestrator } from '../../../src/orchestrators/plan.js';
 import { TemplateCommandApproval } from '../../../src/templates/template-command-approval.js';
 import { prettyFormatPlan } from '../../../src/ui/plan-pretty-printer.js';
 import { MockReporter } from '../mocks/reporter.js';
 import { mockActionRefreshes } from '../mocks/resource.js';
+import { MockOs } from '../mocks/system.js';
 
 vi.mock('../../../src/utils/shell.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/utils/shell.js')>();
@@ -202,5 +205,44 @@ describe('Resource types and templates passed to the command (plan orchestrator)
     expect(project.templateName).toBe('@codify/more-mocks');
     expect(project.resourceConfigs.filter((r) => r.type === 'mock').map((r) => r.parameters.propA))
       .toEqual(['value', 'first', 'last']);
+  });
+});
+
+describe('Templates passed to destroy (destroy orchestrator)', () => {
+  beforeAll(() => {
+    vi.mocked(DashboardApiClient.getTemplate).mockImplementation(async (name: string) => TEMPLATES[name] === undefined ? null : {
+      id: name, name, displayName: name, description: null, rawConfigs: TEMPLATES[name],
+    });
+  });
+
+  afterEach(() => {
+    MockOs.reset();
+  });
+
+  it('destroys the resources of a template (codify destroy <template>)', async () => {
+    MockOs.create('mock', { propA: 'first', propB: 2 });
+
+    let planned: Array<{ operation: ResourceOperation }> = [];
+    const status = await DestroyOrchestrator.run({ typeIds: ['@codify/mocks'] }, new MockReporter({
+      validatePlan(plan: Plan) {
+        planned = plan.resources
+          .filter((r) => r.resourceType === 'mock')
+          .map((r) => ({ operation: r.operation }));
+      },
+      promptConfirmation: () => false,
+    }));
+
+    expect(status).toBe('declined');
+    // Both resources of the template are planned. The mock OS only holds one: the other one doesn't exist.
+    expect(planned).toHaveLength(2);
+    expect(planned.map((p) => p.operation)).toContain(ResourceOperation.DESTROY);
+  });
+
+  it('reads resource types as resources and other names as templates', () => {
+    expect(DestroyOrchestrator.isTemplateName('mock', ['mock'])).toBe(false);
+    expect(DestroyOrchestrator.isTemplateName('mock.name', ['mock'])).toBe(false);
+    expect(DestroyOrchestrator.isTemplateName('mo*', ['mock'])).toBe(false);
+    expect(DestroyOrchestrator.isTemplateName('@codify/mock', ['mock'])).toBe(true);
+    expect(DestroyOrchestrator.isTemplateName('python-dev', ['mock'])).toBe(true);
   });
 });
