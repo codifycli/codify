@@ -111,6 +111,12 @@ export interface Reporter {
   promptVariable(request: VariablePromptRequest): Promise<unknown>;
 
   /**
+   * Optional: true when the variables are asked to the user in the terminal (not answered by defaults, a script or the
+   * chat). Only then are previous answers offered as defaults (see RememberedAnswers).
+   */
+  asksUserInTerminal?(): boolean;
+
+  /**
    * Optional: asks for all the variables of a file on a single screen (see VariableForm). Resolves the raw answers by
    * variable name. Reporters without it ask for the variables one by one with promptVariable.
    */

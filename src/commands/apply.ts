@@ -24,10 +24,11 @@ Commands (actions) that come from templates always have to be approved, even wit
 Use ${chalk.bold.bgMagenta(' -yy ')} or ${chalk.bold.bgMagenta(' --auto-approve-all ')} to approve them as well.
 
 The config can be a local file or directory, a Codify dashboard document id, one or more
-resource types, or a public template name. With no argument, the codify file in the current
+resource types, or public template names. With no argument, the codify file in the current
 directory is used. Arguments are read in this order: codify file, resource type, template.
-Resource types and templates can't be combined. Use ${chalk.bold.bgMagenta(' --resource ')} or ${chalk.bold.bgMagenta(' --template ')} to skip the detection
-(ex: when a template has the same name as a resource type).
+Resource types and templates can be combined: resources of later templates that match
+earlier ones are merged into them. Use ${chalk.bold.bgMagenta(' --resource ')} or ${chalk.bold.bgMagenta(' --template ')} to skip the
+detection (ex: when a template has the same name as a resource type).
 
 For more information, visit: https://codifycli.com/docs/commands/apply
 `
@@ -57,7 +58,7 @@ For more information, visit: https://codifycli.com/docs/commands/apply
   }
 
   static args = {
-    targets: Args.string({ description: 'A codify file or directory, a document id, resource types, or a template name' }),
+    targets: Args.string({ description: 'A codify file or directory, a document id, or resource types and template names' }),
   }
 
   static examples = [
@@ -65,6 +66,7 @@ For more information, visit: https://codifycli.com/docs/commands/apply
     '<%= config.bin %> <%= command.id %> ./my-setup.codify.jsonc',
     '<%= config.bin %> <%= command.id %> nvm pyenv',
     '<%= config.bin %> <%= command.id %> @codifycli/js-essentials',
+    '<%= config.bin %> <%= command.id %> @codifycli/js-essentials python nvm',
     '<%= config.bin %> <%= command.id %> --template <template name>',
     '<%= config.bin %> <%= command.id %> --path ~',
     '<%= config.bin %> <%= command.id %> -o json',
