@@ -4,7 +4,8 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ShellValidationError } from '../common/errors.js';
-import { ShellUtils } from './shell.js';
+import { shellFromPath } from './os-utils.js';
+import { Shell, ShellUtils } from './shell.js';
 
 describe('ShellUtils.validateShell', () => {
   it('passes on a clean shell', async () => {
@@ -93,5 +94,51 @@ describe('ShellValidationError', () => {
   it('does not mention oh-my-zsh for other output', () => {
     const error = new ShellValidationError(true, 'Enter passphrase:', ['~/.zshrc']);
     expect(error.formattedMessage()).not.toContain('oh-my-zsh');
+  });
+});
+
+describe('shell detection', () => {
+  let originalShell: string | undefined;
+
+  beforeEach(() => {
+    originalShell = process.env.SHELL;
+  });
+
+  afterEach(() => {
+    process.env.SHELL = originalShell;
+  });
+
+  it.each([
+    ['/bin/bash', Shell.BASH],
+    ['/bin/zsh', Shell.ZSH],
+    ['-zsh', Shell.ZSH],
+    ['/bin/sh', Shell.SH],
+    ['/usr/bin/dash', Shell.SH],
+    ['/bin/ksh', Shell.KSH],
+    ['/bin/csh', Shell.CSH],
+    ['/bin/tcsh', Shell.CSH],
+    ['/opt/homebrew/bin/fish', Shell.FISH],
+    ['/usr/bin/nu', undefined],
+    ['', undefined],
+  ])('detects %s', (shellPath, expected) => {
+    expect(shellFromPath(shellPath)).toBe(expected);
+    process.env.SHELL = shellPath;
+    expect(ShellUtils.getShell()).toBe(expected);
+  });
+
+  it.each([
+    ['/opt/homebrew/bin/fish', '.config/fish/config.fish'],
+    ['/bin/tcsh', '.cshrc'],
+    ['/bin/ksh', '.profile'],
+    ['/bin/sh', '.profile'],
+    ['/bin/zsh', '.zshrc'],
+  ])('uses the rc files of %s', (shellPath, primaryRc) => {
+    process.env.SHELL = shellPath;
+    expect(ShellUtils.getPrimaryShellRc()).toBe(path.join(os.homedir(), primaryRc));
+  });
+
+  it('uses .kshrc for ksh', () => {
+    process.env.SHELL = '/bin/ksh';
+    expect(ShellUtils.getShellRcFiles()).toContain(path.join(os.homedir(), '.kshrc'));
   });
 });
