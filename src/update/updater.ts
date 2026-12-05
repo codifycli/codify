@@ -8,11 +8,14 @@ import chalk from 'chalk';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 
+import { PluginCache } from '../plugins/plugin-cache.js';
 import { createDebug } from '../utils/debug.js';
+import { compareVersions, parseVersion } from '../utils/semver.js';
 import { extractTar } from './tar.js';
 import { determineCurrentVersion, readChannel, updateVersionCheck } from './update-notice.js';
 
@@ -33,13 +36,19 @@ export interface UpdateOptions {
   version?: string;
 }
 
+// Interrupted downloads older than this are removed (a younger one may be another update in progress)
+const PARTIAL_MAX_AGE_MS = 60 * 60 * 1000;
+
 export class Updater {
   readonly clientBin: string;
   readonly clientRoot: string;
+  // The installation this process runs from: kept while pruning
+  private readonly runningRoot: string;
 
   constructor(private config: Interfaces.Config) {
     this.clientRoot = config.scopedEnvVar('OCLIF_CLIENT_HOME') ?? path.join(config.dataDir, 'client');
     this.clientBin = path.join(this.clientRoot, 'bin', config.bin);
+    this.runningRoot = config.root;
   }
 
   /** version -> url of the tarball, for every published version */
@@ -78,6 +87,8 @@ export class Updater {
       return;
     }
 
+    // The version the bin points to after the update
+    let installed: string;
     const [channel, current] = await Promise.all([
       options.channel ?? determineChannel(this.config, version),
       determineCurrentVersion(this.clientBin, this.config.version),
@@ -93,6 +104,7 @@ export class Updater {
       await this.config.runHook('preupdate', { channel, version });
       if (localVersion) {
         await this.updateToExistingVersion(current, localVersion);
+        installed = localVersion;
       } else {
         ux.action.status = 'fetching version index';
         const index = await this.fetchVersionIndex();
@@ -104,6 +116,7 @@ export class Updater {
         const manifest = await this.fetchVersionManifest(version, url);
         const updated = manifest.sha ? `${manifest.version}-${manifest.sha}` : manifest.version;
         await this.update(manifest, current, updated, force, channel);
+        installed = updated;
       }
 
       await this.config.runHook('update', { channel, version });
@@ -113,6 +126,7 @@ export class Updater {
     } else {
       const manifest = await fetchChannelManifest(channel, this.config);
       const updated = manifest.sha ? `${manifest.version}-${manifest.sha}` : manifest.version;
+      installed = updated;
       if (!force && current === updated) {
         ux.action.stop(this.config.scopedEnvVar('HIDE_UPDATED_MESSAGE') ? 'done' : `already on version ${current}`);
       } else {
@@ -124,8 +138,9 @@ export class Updater {
       ux.action.stop();
     }
 
-    await this.touch();
-    await this.tidy();
+    await this.prune([installed, current]);
+    // Plugins are updated separately, but they pile up the same way
+    await PluginCache.prune({ cacheDir: path.join(os.homedir(), '.codify', 'plugins') });
     debug('done');
   }
 
@@ -179,43 +194,61 @@ ${binPathEnvVar}="\$DIR/${bin}" ${redirectedEnvVar}=1 exec "$DIR/../${version}/b
     this.config = await Config.load({ root: path.join(this.clientRoot, version) });
   }
 
-  /** Removes the versions that weren't used for 42 days */
-  private async tidy(): Promise<void> {
-    debug('tidy');
+  /**
+   * Removes the other versions after an update: each one takes ~200 MB. Keeps the installed version, the one that was
+   * current before (to go back to with `codify update --version`, and it may still be running) and the one this
+   * process runs from. Interrupted downloads older than an hour are removed too. Only removes entries named like a
+   * version.
+   */
+  async prune(keep: string[]): Promise<void> {
+    debug('prune');
     try {
-      const root = this.clientRoot;
-      if (!existsSync(root)) {
+      if (!existsSync(this.clientRoot)) {
         return;
       }
 
-      const files = await ls(root);
-      // Upstream swaps the two arguments, so `bin`, `current` and the current version were never protected by name
-      const isNotSpecial = (fPath: string, version: string) => !['bin', 'current', version].includes(path.basename(fPath));
-      const isOld = (fStat: { mtime: Date }) => {
-        const { mtime } = fStat;
-        mtime.setHours(mtime.getHours() + (42 * 24));
-        return mtime < new Date();
-      };
+      const kept = new Set(keep);
+      if (path.dirname(this.runningRoot) === this.clientRoot) {
+        kept.add(path.basename(this.runningRoot));
+      }
 
-      await Promise.all(files
-        .filter((f) => isNotSpecial(f.path, this.config.version) && isOld(f.stat))
-        .map((f) => rm(f.path, { force: true, recursive: true })));
+      const entries = await ls(this.clientRoot);
+      await Promise.all(entries
+        .filter(({ path: entry, stat: entryStat }) => {
+          const name = path.basename(entry);
+          if (PARTIAL_DOWNLOAD.test(name)) {
+            return Date.now() - Number(entryStat.mtimeMs) > PARTIAL_MAX_AGE_MS;
+          }
+
+          return VERSION_DIR.test(name) && !kept.has(name) && entryStat.isDirectory();
+        })
+        .map(({ path: entry }) => {
+          debug('removing', entry);
+          return rm(entry, { force: true, recursive: true });
+        }));
     } catch (error) {
       ux.warn(error as Error);
     }
   }
 
-  /** Touches the client so it won't be tidied up right away */
-  private async touch(): Promise<void> {
-    try {
-      const p = path.join(this.clientRoot, this.config.version);
-      debug('touching client at', p);
-      if (existsSync(p)) {
-        await utimes(p, new Date(), new Date());
-      }
-    } catch (error) {
-      ux.warn(error as Error);
+  /**
+   * Removes the versions left behind by updates that didn't prune (made by versions of the CLI from before pruning, or
+   * interrupted). Run once a day by the background version check, so the space is freed without waiting for the next
+   * update. Keeps the version the bin points to, the one this process runs from and the newest other version (the one
+   * to go back to).
+   */
+  async pruneLeftovers(): Promise<void> {
+    if (!existsSync(this.clientRoot)) {
+      return;
     }
+
+    const current = await determineCurrentVersion(this.clientBin, this.config.version);
+    const running = path.dirname(this.runningRoot) === this.clientRoot ? path.basename(this.runningRoot) : current;
+    const others = (await readdir(this.clientRoot))
+      .filter((name) => VERSION_DIR.test(name) && !PARTIAL_DOWNLOAD.test(name) && name !== current && name !== running)
+      .sort((a, b) => compareVersionDirs(b, a));
+
+    await this.prune([current, running, ...others.slice(0, 1)]);
   }
 
   private async update(manifest: Manifest, current: string, updated: string, force: boolean, channel: string): Promise<void> {
@@ -397,6 +430,27 @@ async function downloadAndExtract(output: string, manifest: Manifest, channel: s
     await rm(tmp, { force: true, recursive: true }).catch(() => {});
     throw error;
   }
+}
+
+// Ex: 2.1.0-17ec39d, 2.1.0-beta.3-17ec39d, 2.1.0
+const VERSION_DIR = /^\d+\.\d+\.\d+(?:[-.][\w.-]+)?$/;
+// downloadAndExtract extracts to <version>.partial.<random>
+const PARTIAL_DOWNLOAD = /\.partial\.\d+$/;
+
+/** Orders version directories (2.1.0-beta.5-85e40ab) by their version. Unparseable names come first. */
+function compareVersionDirs(a: string, b: string): number {
+  const version = (name: string) => {
+    const withoutSha = name.replace(/-[\da-f]{7,40}$/, '');
+    return parseVersion(withoutSha) ? withoutSha : undefined;
+  };
+
+  const va = version(a);
+  const vb = version(b);
+  if (!va || !vb) {
+    return (va ? 1 : 0) - (vb ? 1 : 0);
+  }
+
+  return compareVersions(va, vb);
 }
 
 async function ls(dir: string): Promise<Array<{ path: string; stat: Awaited<ReturnType<typeof stat>> }>> {

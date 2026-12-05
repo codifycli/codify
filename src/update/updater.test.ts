@@ -74,6 +74,8 @@ describe('Updater', () => {
     process.env.CODIFY_BINPATH = '/usr/local/bin/codify';
     process.env.CODIFY_DATA_DIR = path.join(tmp, 'home', 'data');
     process.env.CODIFY_CACHE_DIR = path.join(tmp, 'home', 'cache');
+    // The plugin cache is cleaned up as well
+    process.env.HOME = path.join(tmp, 'home', 'user');
 
     config = await Config.load(REPO_ROOT);
     config.updateConfig.s3 = { ...config.updateConfig.s3, host };
@@ -167,19 +169,53 @@ describe('Updater', () => {
     await expect(new Updater(config).runUpdate({ channel: 'nope' })).rejects.toThrow('HTTP 403: Invalid channel nope');
   });
 
-  it('removes versions unused for 42 days but keeps bin and current', async () => {
-    const { manifest } = release('9.2.0', 'fed4321');
-    files.set(`/channels/stable/codify-${config.platform}-${config.arch}-buildmanifest`, Buffer.from(manifest));
-
-    const old = new Date(Date.now() - (50 * 24 * 60 * 60 * 1000));
-    mkdirSync(path.join(clientRoot, '1.0.0-0000000', 'bin'), { recursive: true });
-    mkdirSync(path.join(clientRoot, 'bin'), { recursive: true });
-    utimesSync(path.join(clientRoot, '1.0.0-0000000'), old, old);
-    utimesSync(path.join(clientRoot, 'bin'), old, old);
-
+  it('removes the other versions after an update, keeping the previous one', async () => {
+    const target = `${config.platform}-${config.arch}`;
+    const channel = `/channels/stable/codify-${target}-buildmanifest`;
+    files.set(channel, Buffer.from(release('9.1.0', 'aaa1111').manifest));
     await new Updater(config).runUpdate({});
 
-    expect(existsSync(path.join(clientRoot, '1.0.0-0000000'))).toBe(false);
+    const hourAgo = new Date(Date.now() - (2 * 60 * 60 * 1000));
+    mkdirSync(path.join(clientRoot, '1.0.0-0000000', 'bin'), { recursive: true });
+    mkdirSync(path.join(clientRoot, '8.0.0-beta.1-bbb2222'), { recursive: true });
+    mkdirSync(path.join(clientRoot, '9.3.0-ccc3333.partial.12345'), { recursive: true });
+    mkdirSync(path.join(clientRoot, '9.4.0-ddd4444.partial.67890'), { recursive: true });
+    utimesSync(path.join(clientRoot, '9.3.0-ccc3333.partial.12345'), hourAgo, hourAgo);
+    writeFileSync(path.join(clientRoot, 'notes.txt'), 'not a version');
+
+    files.set(channel, Buffer.from(release('9.2.0', 'fed4321').manifest));
+    await new Updater(config).runUpdate({});
+
+    expect(readdirSync(clientRoot).sort()).toEqual([
+      // The partial download of another update in progress is left alone
+      '9.1.0-aaa1111', '9.2.0-fed4321', '9.4.0-ddd4444.partial.67890', 'bin', 'current', 'notes.txt',
+    ]);
     expect(runBin()).toBe('codify 9.2.0');
+  });
+
+  it('removes old plugin versions after an update', async () => {
+    const plugins = path.join(tmp, 'home', 'user', '.codify', 'plugins', 'default');
+    const old = new Date(Date.now() - (30 * 24 * 60 * 60 * 1000));
+    for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0-beta.1']) {
+      mkdirSync(path.join(plugins, version), { recursive: true });
+      utimesSync(path.join(plugins, version), old, old);
+    }
+
+    const { manifest } = release('9.2.0', 'fed4321');
+    files.set(`/channels/stable/codify-${config.platform}-${config.arch}-buildmanifest`, Buffer.from(manifest));
+    await new Updater(config).runUpdate({});
+
+    // The 2 newest and the latest release
+    expect(readdirSync(plugins).sort()).toEqual(['1.2.0', '1.3.0-beta.1']);
+  });
+  it('removes the versions earlier updates left behind, keeping the current one and the one before', async () => {
+    const dirs = ['2.0.0-17ec39d', '2.1.0-beta.2-f1b7979', '2.1.0-beta.3-7c9d900', '2.1.0-beta.4-219e8d2', '2.1.0-beta.5-85e40ab'];
+    for (const dir of dirs) mkdirSync(path.join(clientRoot, dir, 'bin'), { recursive: true });
+    mkdirSync(path.join(clientRoot, 'bin'), { recursive: true });
+    writeFileSync(path.join(clientRoot, 'bin', 'codify'), 'exec "$DIR/../2.1.0-beta.5-85e40ab/bin/codify" "$@"\n');
+
+    await new Updater(config).pruneLeftovers();
+
+    expect(readdirSync(clientRoot).sort()).toEqual(['2.1.0-beta.4-219e8d2', '2.1.0-beta.5-85e40ab', 'bin']);
   });
 });
