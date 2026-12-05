@@ -78,10 +78,10 @@ describe('Unit tests for Plan entity', () => {
 
   it('Skips the dependencies of a resource that failed to be destroyed (and the dependents when applying)', () => {
     const definitions = new Map([
-      ['xcode-tools', { type: 'xcode-tools', dependencies: [] }],
-      ['homebrew', { type: 'homebrew', dependencies: ['xcode-tools'] }],
-      ['nvm', { type: 'nvm', dependencies: [] }],
-      ['uv', { type: 'uv', dependencies: ['homebrew'] }],
+      ['xcode-tools', { type: 'xcode-tools', dependencies: [], requires: [] }],
+      ['homebrew', { type: 'homebrew', dependencies: ['xcode-tools'], requires: [] }],
+      ['nvm', { type: 'nvm', dependencies: [], requires: [] }],
+      ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
     ]) as any;
     const configs = () => ['xcode-tools', 'homebrew', 'nvm', 'uv'].map((type) => new ResourceConfig({ type }));
 
