@@ -1,6 +1,5 @@
 import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
 import path from 'node:path';
 
 import { PluginInfo } from '../api//backend/types.js';
@@ -9,8 +8,7 @@ import { ctx } from '../events/context.js';
 import { VERSION } from '../config.js';
 import { latestVersion } from '../utils/semver.js';
 import { Plugin } from './plugin.js';
-
-const PLUGIN_CACHE_DIR = path.resolve(os.homedir(), '.codify/plugins')
+import { PLUGIN_CACHE_DIR, PluginCache } from './plugin-cache.js';
 
 export class PluginResolver {
 
@@ -88,6 +86,7 @@ export class PluginResolver {
       ((localPluginExists && !latestInfoFromNetwork)
       || (resolvedVersion === latestInfoFromNetwork!.version))
     ) {
+      await PluginCache.markUsed(name, resolvedVersion);
       return PluginResolver.resolveLocalPlugin(name, `${PLUGIN_CACHE_DIR}/${name}/${resolvedVersion}/index.js`);
     }
 
@@ -97,6 +96,8 @@ export class PluginResolver {
     async function downloadFreshPlugin(): Promise<Plugin> {
       const filePath = `${PLUGIN_CACHE_DIR}/${name}/${latestInfoFromNetwork?.version}/index.js`;
       await ApiClient.downloadPlugin(filePath, latestInfoFromNetwork!.downloadLink);
+      // A new version replaces older ones (the previous one is kept to go back to)
+      await PluginCache.prune({ keep: { [name]: [latestInfoFromNetwork!.version] } });
 
       return new Plugin(
         name,
