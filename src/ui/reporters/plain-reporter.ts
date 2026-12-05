@@ -131,12 +131,13 @@ export class PlainReporter implements Reporter {
     }
 
     ctx.log(`${request.resourceId}: what do you want to remove?`);
-    for (const [idx, item] of request.items.entries()) {
-      ctx.log(`  [${idx + 1}] ${item.label} (${item.parameter})${item.declared ? ' *' : ''}`);
+    const offset = request.canDestroyResource ? 1 : 0;
+    if (request.canDestroyResource) {
+      ctx.log(`  [1] ${destroyResourceLabel(request)}`);
     }
 
-    if (request.canDestroyResource) {
-      ctx.log(`  [${request.items.length + 1}] ${destroyResourceLabel(request)}`);
+    for (const [idx, item] of request.items.entries()) {
+      ctx.log(`  [${idx + 1 + offset}] ${item.label} (${item.parameter})${item.declared ? ' *' : ''}`);
     }
     const hint = request.items.some((i) => i.declared)
       ? 'Enter the numbers to remove, separated by commas. Empty: the items in your config (*). "none": keep everything.'

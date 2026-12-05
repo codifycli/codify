@@ -61,14 +61,18 @@ describe('DestroyItemsPrompt', () => {
     const { stdin } = render(<DestroyItemsPrompt onSubmit={onSubmit} request={request} />);
 
     await tick();
-    stdin.write('k'); // up from the first item wraps to the last one: the resource itself
-    await tick();
-    stdin.write(' ');
+    stdin.write(' '); // the resource itself is the first row
     await tick();
     stdin.write('\r');
     await tick();
 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ destroyResource: true }));
+  });
+
+  it('lists the resource itself first', () => {
+    const frame = stripVTControlCharacters(render(<DestroyItemsPrompt onSubmit={vi.fn()} request={request} />).lastFrame()!);
+
+    expect(frame.indexOf('homebrew itself')).toBeLessThan(frame.indexOf('git-lfs'));
   });
 
   it('names the parameter only when the items come from several', () => {

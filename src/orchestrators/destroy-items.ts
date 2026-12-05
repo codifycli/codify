@@ -229,8 +229,8 @@ export function describeDestroySelection(request: DestroyItemsRequest, selection
 }
 
 /**
- * Reads a typed answer (Plain reporter): the numbers of the items, comma or space separated, `n + 1` for the resource
- * itself (when it can be destroyed), `none` for nothing. An empty answer keeps the default (the items in the config). Returns an error message
+ * Reads a typed answer (Plain reporter): `1` for the resource itself (when it can be destroyed, the items follow),
+ * the numbers of the items, comma or space separated, `none` for nothing. An empty answer keeps the default (the items in the config). Returns an error message
  * for an invalid answer.
  */
 export function parseDestroySelection(request: DestroyItemsRequest, answer: string): DestroyItemsSelection | string {
@@ -244,14 +244,15 @@ export function parseDestroySelection(request: DestroyItemsRequest, answer: stri
   }
 
   const numbers = trimmed.split(/[\s,]+/).filter(Boolean).map(Number);
-  const max = request.items.length + (request.canDestroyResource ? 1 : 0);
+  const offset = request.canDestroyResource ? 1 : 0;
+  const max = request.items.length + offset;
   if (numbers.some((n) => !Number.isInteger(n) || n < 1 || n > max)) {
     return `Enter numbers between 1 and ${max}, separated by commas`;
   }
 
   return {
-    destroyResource: request.canDestroyResource && numbers.includes(max),
-    items: request.items.filter((_, idx) => numbers.includes(idx + 1)),
+    destroyResource: request.canDestroyResource && numbers.includes(1),
+    items: request.items.filter((_, idx) => numbers.includes(idx + 1 + offset)),
   };
 }
 
