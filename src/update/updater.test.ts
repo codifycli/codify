@@ -208,4 +208,14 @@ describe('Updater', () => {
     // The 2 newest and the latest release
     expect(readdirSync(plugins).sort()).toEqual(['1.2.0', '1.3.0-beta.1']);
   });
+  it('removes the versions earlier updates left behind, keeping the current one and the one before', async () => {
+    const dirs = ['2.0.0-17ec39d', '2.1.0-beta.2-f1b7979', '2.1.0-beta.3-7c9d900', '2.1.0-beta.4-219e8d2', '2.1.0-beta.5-85e40ab'];
+    for (const dir of dirs) mkdirSync(path.join(clientRoot, dir, 'bin'), { recursive: true });
+    mkdirSync(path.join(clientRoot, 'bin'), { recursive: true });
+    writeFileSync(path.join(clientRoot, 'bin', 'codify'), 'exec "$DIR/../2.1.0-beta.5-85e40ab/bin/codify" "$@"\n');
+
+    await new Updater(config).pruneLeftovers();
+
+    expect(readdirSync(clientRoot).sort()).toEqual(['2.1.0-beta.4-219e8d2', '2.1.0-beta.5-85e40ab', 'bin']);
+  });
 });

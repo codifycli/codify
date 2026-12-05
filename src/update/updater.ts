@@ -15,6 +15,7 @@ import { createGunzip } from 'node:zlib';
 
 import { PluginCache } from '../plugins/plugin-cache.js';
 import { createDebug } from '../utils/debug.js';
+import { compareVersions, parseVersion } from '../utils/semver.js';
 import { extractTar } from './tar.js';
 import { determineCurrentVersion, readChannel, updateVersionCheck } from './update-notice.js';
 
@@ -230,6 +231,26 @@ ${binPathEnvVar}="\$DIR/${bin}" ${redirectedEnvVar}=1 exec "$DIR/../${version}/b
     }
   }
 
+  /**
+   * Removes the versions left behind by updates that didn't prune (made by versions of the CLI from before pruning, or
+   * interrupted). Run once a day by the background version check, so the space is freed without waiting for the next
+   * update. Keeps the version the bin points to, the one this process runs from and the newest other version (the one
+   * to go back to).
+   */
+  async pruneLeftovers(): Promise<void> {
+    if (!existsSync(this.clientRoot)) {
+      return;
+    }
+
+    const current = await determineCurrentVersion(this.clientBin, this.config.version);
+    const running = path.dirname(this.runningRoot) === this.clientRoot ? path.basename(this.runningRoot) : current;
+    const others = (await readdir(this.clientRoot))
+      .filter((name) => VERSION_DIR.test(name) && !PARTIAL_DOWNLOAD.test(name) && name !== current && name !== running)
+      .sort((a, b) => compareVersionDirs(b, a));
+
+    await this.prune([current, running, ...others.slice(0, 1)]);
+  }
+
   private async update(manifest: Manifest, current: string, updated: string, force: boolean, channel: string): Promise<void> {
     ux.action.start(`${this.config.name}: Updating CLI from ${chalk.green(current)} to ${chalk.green(updated)}${channel === 'stable' ? '' : ' (' + chalk.yellow(channel) + ')'}`);
     await ensureClientDir(this.clientRoot);
@@ -415,6 +436,22 @@ async function downloadAndExtract(output: string, manifest: Manifest, channel: s
 const VERSION_DIR = /^\d+\.\d+\.\d+(?:[-.][\w.-]+)?$/;
 // downloadAndExtract extracts to <version>.partial.<random>
 const PARTIAL_DOWNLOAD = /\.partial\.\d+$/;
+
+/** Orders version directories (2.1.0-beta.5-85e40ab) by their version. Unparseable names come first. */
+function compareVersionDirs(a: string, b: string): number {
+  const version = (name: string) => {
+    const withoutSha = name.replace(/-[\da-f]{7,40}$/, '');
+    return parseVersion(withoutSha) ? withoutSha : undefined;
+  };
+
+  const va = version(a);
+  const vb = version(b);
+  if (!va || !vb) {
+    return (va ? 1 : 0) - (vb ? 1 : 0);
+  }
+
+  return compareVersions(va, vb);
+}
 
 async function ls(dir: string): Promise<Array<{ path: string; stat: Awaited<ReturnType<typeof stat>> }>> {
   const files = await readdir(dir);

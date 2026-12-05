@@ -8,6 +8,7 @@ import { stripVTControlCharacters } from 'node:util';
 import React from 'react';
 
 import SelectInput from '../ui/components/widgets/SelectInput.js';
+import { PluginCache } from '../plugins/plugin-cache.js';
 import { fetchJson, Updater } from '../update/updater.js';
 import { compareVersions } from '../utils/semver.js';
 
@@ -72,6 +73,9 @@ export default class Update extends Command {
     const updater = new Updater(this.config);
 
     if (flags.check) {
+      // Daily, in the background: also frees the space of versions and plugins that earlier updates left behind
+      await updater.pruneLeftovers();
+      await PluginCache.prune();
       await updater.checkLatestVersion();
       return;
     }
