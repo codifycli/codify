@@ -30,7 +30,7 @@ export function DestroyItemsPrompt(props: {
       <Text> </Text>
       <MultiSelect
         defaultSelected={items.filter((_, idx) => request.items[idx].declared)}
-        items={[...items, resourceItself]}
+        items={request.canDestroyResource ? [...items, resourceItself] : items}
         limit={10}
         onSubmit={(result) => {
           const values = new Set(result.map((r) => r.value));

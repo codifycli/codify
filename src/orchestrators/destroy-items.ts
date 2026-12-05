@@ -21,6 +21,8 @@ export interface DestroyItemsRequest {
   resourceId: string;
   type: string;
   items: DestroyItem[];
+  /** False for resources that can't be removed themselves (apt, npm): only their items can be removed */
+  canDestroyResource: boolean;
   /**
    * Items installed on the system that aren't listed (ex: the other formulae of homebrew). They are removed too when
    * the resource itself is destroyed. Null when unknown.
@@ -35,7 +37,7 @@ export interface DestroyItemsSelection {
 }
 
 // In ResourceDefinition since @codifycli/schemas 1.9.0. Plugins built before don't send it.
-type DefinitionWithItems = ResourceDefinition & { destroyItemParameters?: string[] };
+type DefinitionWithItems = ResourceDefinition & { destroyItemParameters?: string[]; destroyItemsOnly?: boolean };
 
 /**
  * Resources that manage a list of items (package managers, version managers: `destroyItemParameters` in their
@@ -46,7 +48,9 @@ type DefinitionWithItems = ResourceDefinition & { destroyItemParameters?: string
  *   installed on the system are listed, none selected.
  * - Removing items is planned as a modify in stateful mode (state: the listed items, desired: without the selected
  *   ones), so the plugin only removes those. Selecting nothing leaves the resource out of the destroy.
- * - Runs that can't prompt (reporters without promptDestroyItems, -y) destroy the resource as before.
+ * - Resources that can't be removed themselves (`destroyItemsOnly`: apt, npm) only offer their items. Their destroy plan
+ *   is already a removal of the declared items (or nothing when none are declared).
+ * - Runs that can't prompt (reporters without promptDestroyItems, -y) keep the destroy plan as before.
  */
 export const DestroyItemSelector = {
   async select(
@@ -60,10 +64,11 @@ export const DestroyItemSelector = {
       return plan;
     }
 
-    const candidates = plan.resources.filter((r) =>
-      r.operation === ResourceOperation.DESTROY
-      && ((resourceDefinitions.get(r.resourceType) as DefinitionWithItems | undefined)?.destroyItemParameters?.length ?? 0) > 0
-    );
+    const candidates = plan.resources.filter((r) => {
+      const definition = resourceDefinitions.get(r.resourceType) as DefinitionWithItems | undefined;
+      return (definition?.destroyItemParameters?.length ?? 0) > 0
+        && (r.operation === ResourceOperation.DESTROY || Boolean(definition?.destroyItemsOnly));
+    });
     if (candidates.length === 0) {
       return plan;
     }
@@ -71,15 +76,20 @@ export const DestroyItemSelector = {
     const requests = await ctx.subprocess(SubProcessName.FIND_EXISTING_RESOURCES, () => Promise.all(candidates.map((resourcePlan) => buildRequest(
       resourcePlan,
       project.stateConfigs?.find((s) => s.id === resourcePlan.id),
-      (resourceDefinitions.get(resourcePlan.resourceType) as DefinitionWithItems).destroyItemParameters!,
+      resourceDefinitions.get(resourcePlan.resourceType) as DefinitionWithItems,
       pluginManager,
     ))));
 
     const replanIds: string[] = [];
     const removedIds = new Set<string>();
     for (const request of requests) {
+      // Nothing to choose from (ex: apt with nothing found)
+      if (!request.canDestroyResource && request.items.length === 0) {
+        continue;
+      }
+
       const selection = await reporter.promptDestroyItems(request);
-      if (!selection || selection.destroyResource) {
+      if (!selection || (selection.destroyResource && request.canDestroyResource)) {
         continue;
       }
 
@@ -117,9 +127,10 @@ export const DestroyItemSelector = {
 async function buildRequest(
   resourcePlan: ResourcePlan,
   stateConfig: ResourceConfig | undefined,
-  itemParameters: string[],
+  definition: DefinitionWithItems,
   pluginManager: PluginManager,
 ): Promise<DestroyItemsRequest> {
+  const itemParameters = definition.destroyItemParameters!;
   const state = stateConfig?.parameters ?? {};
   const installed = await findInstalledItems(stateConfig ?? new ResourceConfig({ type: resourcePlan.resourceType }), itemParameters, pluginManager);
   const declaresItems = itemParameters.some((p) => Array.isArray(state[p]) && (state[p] as unknown[]).length > 0);
@@ -138,6 +149,7 @@ async function buildRequest(
     : null;
 
   return {
+    canDestroyResource: !definition.destroyItemsOnly,
     items,
     otherItemCount: installedCount === null ? null : Math.max(0, installedCount - items.length),
     resourceId: resourcePlan.id,
@@ -221,7 +233,7 @@ export function describeDestroySelection(request: DestroyItemsRequest, selection
 
 /**
  * Reads a typed answer (Plain reporter): the numbers of the items, comma or space separated, `n + 1` for the resource
- * itself, `none` for nothing. An empty answer keeps the default (the items in the config). Returns an error message
+ * itself (when it can be destroyed), `none` for nothing. An empty answer keeps the default (the items in the config). Returns an error message
  * for an invalid answer.
  */
 export function parseDestroySelection(request: DestroyItemsRequest, answer: string): DestroyItemsSelection | string {
@@ -235,13 +247,13 @@ export function parseDestroySelection(request: DestroyItemsRequest, answer: stri
   }
 
   const numbers = trimmed.split(/[\s,]+/).filter(Boolean).map(Number);
-  const max = request.items.length + 1;
+  const max = request.items.length + (request.canDestroyResource ? 1 : 0);
   if (numbers.some((n) => !Number.isInteger(n) || n < 1 || n > max)) {
     return `Enter numbers between 1 and ${max}, separated by commas`;
   }
 
   return {
-    destroyResource: numbers.includes(max),
+    destroyResource: request.canDestroyResource && numbers.includes(max),
     items: request.items.filter((_, idx) => numbers.includes(idx + 1)),
   };
 }
