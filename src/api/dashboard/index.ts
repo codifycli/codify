@@ -1,6 +1,6 @@
 import { config } from '../../config.js';
 import { LoginHelper } from '../../connect/login-helper.js';
-import { RemoteDocument, RegistryTemplate } from './types.js';
+import { RemoteDocument, RegistryTemplate, TemplateList, TemplateSort } from './types.js';
 import { UnauthorizedError } from '../../common/errors.js';
 import { parseTemplateRef } from '../../templates/template-ref.js';
 
@@ -55,6 +55,38 @@ export const DashboardApiClient = {
     }
 
     return await res.json() as RegistryTemplate;
+  },
+
+  /**
+   * The marketplace's templates, with its search and ranking. Does not require login. Without `query` the templates
+   * are sorted by use (most_used), with one by relevance. `os` keeps the templates that support it.
+   */
+  async listTemplates(options: {
+    limit?: number;
+    os?: 'Darwin' | 'Linux';
+    query?: string;
+    signal?: AbortSignal;
+    sort?: TemplateSort;
+  } = {}): Promise<TemplateList> {
+    const params = new URLSearchParams();
+    if (options.query) params.set('q', options.query);
+    if (options.sort) params.set('sort', options.sort);
+    if (options.os) params.set('os', options.os);
+    if (options.limit) params.set('limit', String(options.limit));
+
+    const query = params.size > 0 ? `?${params}` : '';
+    const res = await fetch(`${config.apiUrl}/v1/templates${query}`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      signal: options.signal,
+    });
+
+    if (!res.ok) {
+      const message = await res.text();
+      throw new Error(`Unable to list templates: ${message}`);
+    }
+
+    return await res.json() as TemplateList;
   },
 
   async getDefaultDocumentId(): Promise<null | string> {

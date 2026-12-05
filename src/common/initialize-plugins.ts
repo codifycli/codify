@@ -41,6 +41,9 @@ export interface InitializeArgs {
   documentId?: string;
   // Saved secrets approved on the dashboard for this run: not asked again
   approvedSecrets?: string[];
+  // A target (or the current directory) without a config: let the user pick a template instead of failing
+  // (codify apply / plan, interactive only)
+  offerTemplateBrowser?: boolean;
   // --auto-approve-all: approves template commands and saved secrets
   autoApproveTemplateCommands?: boolean;
   autoApproveAll?: boolean;
@@ -113,11 +116,17 @@ export class PluginInitOrchestrator {
     }
 
     const source = args.targets && args.targets.length > 0
-      ? await CodifyResolver.resolveTargets({ targets: args.targets, kind: args.targetKind, getResourceTypes }, reporter)
+      ? await CodifyResolver.resolveTargets({
+        targets: args.targets,
+        kind: args.targetKind,
+        getResourceTypes,
+        offerTemplateBrowser: args.offerTemplateBrowser,
+      }, reporter)
       : await CodifyResolver.resolve({
         location: args.path,
         allowTemplates: args.allowTemplates,
         allowEmpty: args.allowEmptyProject,
+        offerTemplateBrowser: args.offerTemplateBrowser,
       }, reporter);
 
     ctx.subprocessStarted(SubProcessName.PARSE);
