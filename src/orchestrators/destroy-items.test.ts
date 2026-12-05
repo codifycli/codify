@@ -13,8 +13,8 @@ import {
 } from './destroy-items.js';
 
 const definitions = new Map([
-  ['homebrew', { type: 'homebrew', dependencies: [], destroyItemParameters: ['formulae', 'casks'] }],
-  ['uv', { type: 'uv', dependencies: ['homebrew'] }],
+  ['homebrew', { type: 'homebrew', dependencies: [], destroyItemParameters: ['formulae', 'casks'], requires: [] }],
+  ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
 ]) as any;
 
 function destroyPlan(type: string, parameters: Record<string, unknown> = {}): ResourcePlan {

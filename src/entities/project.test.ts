@@ -254,10 +254,10 @@ describe('Project Unit Tests', () => {
 
   describe('destroy projects', () => {
     const definitions = new Map([
-      ['xcode-tools', { type: 'xcode-tools', dependencies: [] }],
-      ['homebrew', { type: 'homebrew', dependencies: ['xcode-tools'] }],
-      ['nvm', { type: 'nvm', dependencies: [] }],
-      ['uv', { type: 'uv', dependencies: ['homebrew'] }],
+      ['xcode-tools', { type: 'xcode-tools', dependencies: [], requires: [] }],
+      ['homebrew', { type: 'homebrew', dependencies: ['xcode-tools'], requires: [] }],
+      ['nvm', { type: 'nvm', dependencies: [], requires: [] }],
+      ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
     ]) as any;
 
     it('destroys resources before the resources they depend on', () => {
