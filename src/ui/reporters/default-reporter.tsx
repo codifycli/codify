@@ -34,6 +34,12 @@ import type { VariableForm, VariablePromptRequest } from '../../variables/variab
 import { formatVariableLabel } from '../variable-prompt-formatter.js';
 import { SecretRedactor } from '../../utils/secret-redactor.js';
 
+// Set when the process exits on its own (Ink unmounts the app then too)
+let exiting = false;
+process.once('exit', () => {
+  exiting = true;
+});
+
 const ProgressLabelMapping = {
   [ProcessName.TEST]: 'Codify test',
   [ProcessName.APPLY]: 'Codify apply',
@@ -99,7 +105,12 @@ export class DefaultReporter implements Reporter {
 
     this.embedded = options?.embedded ?? false;
     if (!this.embedded) {
-      render(this.element);
+      // Ink takes over stdin (raw mode), so Ctrl+C never reaches the process as SIGINT: Ink unmounts the app instead.
+      // The command would wait forever for the prompt it was showing (Node then exits with code 13, "unsettled
+      // top-level await"). Exit like an interrupted process. Exiting the process unmounts the app too: no-op then.
+      render(this.element).waitUntilExit().finally(() => {
+        if (!exiting) process.exit(130);
+      });
     }
 
     this.onCtx(Event.OUTPUT, (args) => this.log(args));
