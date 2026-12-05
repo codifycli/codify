@@ -101,7 +101,7 @@ export class PlanOrchestrator {
 
   /** `codify apply nvm` applies the resource when a template has the same name */
   static templateNameClashWarnings(project: Project): string[] {
-    if (project.source?.type !== CodifySourceType.RESOURCES) {
+    if (project.source?.type !== CodifySourceType.RESOURCES && project.source?.type !== CodifySourceType.TEMPLATE) {
       return [];
     }
 

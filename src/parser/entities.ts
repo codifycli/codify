@@ -41,8 +41,23 @@ export enum CodifySourceType {
 export type CodifySource =
   | { type: CodifySourceType.REMOTE; documentId: string }
   | { type: CodifySourceType.LOCAL; path: string }
-  // location is what the user passed in (`name` or `@profile/name`)
-  | { type: CodifySourceType.TEMPLATE; template: RegistryTemplate; location: string }
+  // One or more templates, with resource types if some were passed as well (`codify apply @codify/web docker`). The
+  // targets are in the order they were passed. templateNameClashes: see RESOURCES.
+  | { type: CodifySourceType.TEMPLATE; targets: TemplateSourceTarget[]; templateNameClashes: string[] }
   // resourceTypes are unique and in the order they were passed. templateNameClashes are the resource types that are also
   // the name of a template (the resource was used).
   | { type: CodifySourceType.RESOURCES; resourceTypes: string[]; templateNameClashes: string[] };
+
+/** A target of a template source: a template (location is what the user passed in: `name` or `@profile/name`) or a resource type */
+export type TemplateSourceTarget = { location: string; template: RegistryTemplate } | { resourceType: string };
+
+/** The templates of a source (none for files, documents and resource types) */
+export function sourceTemplates(source: CodifySource | null | undefined): Array<{ location: string; template: RegistryTemplate }> {
+  if (source?.type !== CodifySourceType.TEMPLATE) return [];
+  return source.targets.filter((t): t is { location: string; template: RegistryTemplate } => 'template' in t);
+}
+
+/** A source with a single template */
+export function templateSource(template: RegistryTemplate, location: string): CodifySource {
+  return { type: CodifySourceType.TEMPLATE, targets: [{ location, template }], templateNameClashes: [] };
+}

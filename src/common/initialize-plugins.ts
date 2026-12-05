@@ -187,13 +187,19 @@ export class PluginInitOrchestrator {
       }
 
       case CodifySourceType.TEMPLATE: {
-        // `codify apply <template>` is a project with a single template declaration. The template was already fetched
-        // by the resolver.
-        // A pinned version (`@codify/nvm@1.2.0`) becomes the declaration's `version`.
-        const ref = parseTemplateRef(source.location);
-        const declaration = new TemplateConfig({ type: 'template', source: ref.source, version: ref.version });
-        templateLoader.seed(declaration.sourceKey, source.template);
-        return Project.create([declaration], []);
+        // `codify apply <template> [<template>|<type>...]` is a project with a template declaration per template and a
+        // resource per resource type, in the order they were passed (like a file declaring them). The templates were
+        // already fetched by the resolver. A pinned version (`@codify/nvm@1.2.0`) becomes the declaration's `version`.
+        return Project.create(source.targets.map((target) => {
+          if ('resourceType' in target) {
+            return new ResourceConfig({ type: target.resourceType });
+          }
+
+          const ref = parseTemplateRef(target.location);
+          const declaration = new TemplateConfig({ type: 'template', source: ref.source, version: ref.version });
+          templateLoader.seed(declaration.sourceKey, target.template);
+          return declaration;
+        }), []);
       }
 
       case CodifySourceType.RESOURCES: {

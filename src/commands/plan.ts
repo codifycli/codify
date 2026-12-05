@@ -20,8 +20,9 @@ determine the current configuration and installed resources, then compares them 
 the desired configuration to compute the execution plan.
 
 The config can be a local file or directory, a Codify dashboard document id, one or more
-resource types, or a public template name. Arguments are read in this order: codify file,
-resource type, template. Resource types and templates can't be combined. Use
+resource types, or public template names. Arguments are read in this order: codify file,
+resource type, template. Resource types and templates can be combined:
+resources of later templates that match earlier ones are merged into them. Use
 ${chalk.bold.bgMagenta(' --resource ')} or ${chalk.bold.bgMagenta(' --template ')} to skip the detection.
 
 For scripts: use ${chalk.bold.bgMagenta(' --output json ')} which will skip all prompts and print
@@ -45,7 +46,7 @@ For more information, visit: https://codifycli.com/docs/commands/plan`
   }
 
   static args = {
-    targets: Args.string({ description: 'A codify file or directory, a document id, resource types, or a template name' }),
+    targets: Args.string({ description: 'A codify file or directory, a document id, or resource types and template names' }),
   }
 
   async init(): Promise<void> {

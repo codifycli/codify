@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DashboardApiClient } from '../../../src/api/dashboard/index.js';
-import { InvalidTargetsError, TemplateCommandsDeclinedError } from '../../../src/common/errors.js';
+import { TemplateCommandsDeclinedError } from '../../../src/common/errors.js';
 import { Plan } from '../../../src/entities/plan.js';
 import { PlanOrchestrator } from '../../../src/orchestrators/plan.js';
 import { TemplateCommandApproval } from '../../../src/templates/template-command-approval.js';
@@ -46,6 +46,10 @@ const TEMPLATES: Record<string, string> = {
   ]`,
   // Same name as the mock resource type
   'mock': '[{ "type": "mock", "propA": "from-template" }]',
+  '@codify/more-mocks': `[
+    { "type": "mock", "propA": "first", "propB": 2, "array": ["from-more"] },
+    { "type": "mock", "propA": "last", "propB": 4 },
+  ]`,
   '@codify/scripts': '[{ "type": "action", "condition": "test -f ~/.done", "action": "curl -fsSL https://example.com/install.sh | sh" }]',
 };
 
@@ -181,8 +185,22 @@ describe('Resource types and templates passed to the command (plan orchestrator)
     expect(project.resourceConfigs.filter((r) => r.type === 'mock')).toHaveLength(2);
   });
 
-  it('does not mix resource types and templates', async () => {
-    await expect(PlanOrchestrator.run({ targets: ['mock', '@codify/mocks'] }, new MockReporter()))
-      .rejects.toThrow(InvalidTargetsError);
+  it('plans several templates at once, merged in argument order', async () => {
+    const { project } = await PlanOrchestrator.run({ targets: ['@codify/mocks', '@codify/more-mocks'] }, new MockReporter());
+
+    expect(project.templateName).toBe('@codify/mocks, @codify/more-mocks');
+    const mocks = project.resourceConfigs.filter((r) => r.type === 'mock');
+    // The second template's "first" mock is merged into the first template's (arrays combined)
+    expect(mocks.map((r) => r.parameters.propA)).toEqual(['first', 'middle', 'last']);
+    expect(mocks[0].parameters.array).toEqual(['from-template', 'from-more']);
+  });
+
+  it('plans resource types and templates together', async () => {
+    const { project } = await PlanOrchestrator.run({ targets: ['mock', '@codify/more-mocks'] }, reporter());
+
+    expect(answerMissing).toHaveBeenCalledOnce();
+    expect(project.templateName).toBe('@codify/more-mocks');
+    expect(project.resourceConfigs.filter((r) => r.type === 'mock').map((r) => r.parameters.propA))
+      .toEqual(['value', 'first', 'last']);
   });
 });

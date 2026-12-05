@@ -242,7 +242,7 @@ Parse → TemplateExpander.expand() → PluginManager.initialize() → os/distro
 2. **Resource type** of the default plugins (`nvm`) → `CodifySourceType.RESOURCES`, a project of bare `ResourceConfig`s; required values are asked by `MissingParametersResolver`.
 3. **Template**: `@profile/name` always, a bare name only when it isn't a resource type.
 
-- **No mixing**: one file, one template, or any number of resource types (`InvalidTargetsError` otherwise). Unknown names get `NoCodifyFilesError.targetNotFound` with a `closestMatch` suggestion (`src/utils/levenshtein.ts`).
+- **Combining**: one file, or any number of resource types and templates (`InvalidTargetsError` for files mixed with anything else). Resource types and templates become one project in argument order (`TemplateSourceTarget`, `CodifySourceType.TEMPLATE` when there is at least one template), so later templates are merged into earlier resources by `TemplateResourceMerger`; `Project.templateName` lists the templates. Unknown names get `NoCodifyFilesError.targetNotFound` with a `closestMatch` suggestion (`src/utils/levenshtein.ts`).
 - `--resource` / `-r` and `--template` / `-t` skip the detection. A resource type that is also a template name is applied as the resource and adds a plan warning (`templateNameClashes`). The template lookups run in parallel with plugin initialization and their errors are ignored for resource types.
 - Resource types need the plugins before the project exists: `PluginInitOrchestrator.run` initializes them once, lazily, through the `getResourceTypes` callback (with a null project; only files can declare plugins).
 - `--path` can't be combined with targets. `codify test` still takes a single path.
