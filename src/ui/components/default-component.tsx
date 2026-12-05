@@ -26,6 +26,8 @@ import { PlanComponent } from './plan/plan.js';
 import { ProgressDisplay } from './progress/progress-display.js';
 import { VariablePrompt } from './widgets/VariablePrompt.js';
 import { ApplyComplete } from './widgets/ApplyComplete.js';
+import { DestroyItemsPrompt } from './widgets/DestroyItemsPrompt.js';
+import type { DestroyItemsRequest } from '../../orchestrators/destroy-items.js';
 import { NoticeList } from './widgets/NoticeList.js';
 import { PromptPressKeyToContinue } from './widgets/PromptPressKeyToContinue.js';
 import { SudoPasswordInput } from './widgets/SudoPasswordInput.js';
@@ -118,6 +120,15 @@ export function DefaultComponent(props: {
             }))
           } onSelect={(value) => emitter.emit(RenderEvent.PROMPT_RESULT, structuredClone(value.value))}/>
         </Box>
+      )
+    }
+    {
+      renderStatus === RenderStatus.PROMPT_DESTROY_ITEMS && (
+        <DestroyItemsPrompt
+          key={(renderData as DestroyItemsRequest).resourceId}
+          onSubmit={(selection) => emitter.emit(RenderEvent.PROMPT_RESULT, selection)}
+          request={renderData as DestroyItemsRequest}
+        />
       )
     }
     {
