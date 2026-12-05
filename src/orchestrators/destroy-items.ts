@@ -36,9 +36,6 @@ export interface DestroyItemsSelection {
   items: DestroyItem[];
 }
 
-// In ResourceDefinition since @codifycli/schemas 1.9.0. Plugins built before don't send it.
-type DefinitionWithItems = ResourceDefinition & { destroyItemParameters?: string[]; destroyItemsOnly?: boolean };
-
 /**
  * Resources that manage a list of items (package managers, version managers: `destroyItemParameters` in their
  * definition) take every item with them when they are destroyed. Before a destroy, the user chooses which items to
@@ -65,7 +62,7 @@ export const DestroyItemSelector = {
     }
 
     const candidates = plan.resources.filter((r) => {
-      const definition = resourceDefinitions.get(r.resourceType) as DefinitionWithItems | undefined;
+      const definition = resourceDefinitions.get(r.resourceType);
       return (definition?.destroyItemParameters?.length ?? 0) > 0
         && (r.operation === ResourceOperation.DESTROY || Boolean(definition?.destroyItemsOnly));
     });
@@ -76,7 +73,7 @@ export const DestroyItemSelector = {
     const requests = await ctx.subprocess(SubProcessName.FIND_EXISTING_RESOURCES, () => Promise.all(candidates.map((resourcePlan) => buildRequest(
       resourcePlan,
       project.stateConfigs?.find((s) => s.id === resourcePlan.id),
-      resourceDefinitions.get(resourcePlan.resourceType) as DefinitionWithItems,
+      resourceDefinitions.get(resourcePlan.resourceType)!,
       pluginManager,
     ))));
 
@@ -127,7 +124,7 @@ export const DestroyItemSelector = {
 async function buildRequest(
   resourcePlan: ResourcePlan,
   stateConfig: ResourceConfig | undefined,
-  definition: DefinitionWithItems,
+  definition: ResourceDefinition,
   pluginManager: PluginManager,
 ): Promise<DestroyItemsRequest> {
   const itemParameters = definition.destroyItemParameters!;
