@@ -42,6 +42,7 @@ export abstract class ApplyCommand extends BaseCommand {
       presetParameterValues: await MissingParametersResolver.loadPresetValues(),
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
+      rememberAnswers: true,
       // secure: flags.secure,
     }, this.reporter);
 

@@ -10,6 +10,7 @@ import { conditionReferences, type ConditionValues, evaluateCondition } from './
 import { findReferences, substitute, substituteText } from './substitution.js';
 import { coerceVariableValue } from './variable-values.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
+import type { AnswerMemory } from './remembered-answers.js';
 import { isSavedKey } from './saved-references.js';
 
 /** The value of a variable. Used to forward values to another run of Codify (ex: the `codify test` VM). */
@@ -32,6 +33,8 @@ export type VariablePromptRequest = {
   description?: string;
   options?: string[];
   default?: VariableValue;
+  // The default is the answer of a previous run (see RememberedAnswers), not the default of the variable
+  remembered?: boolean;
   sensitive: boolean;
   // Referenced with ${{ name }} but not declared with a variable block
   implicit: boolean;
@@ -48,6 +51,8 @@ export type VariableScope = {
   passed?: Record<string, unknown>;
   // Variables whose passed value comes from a secret or a sensitive variable: they are sensitive in the template too
   passedSensitive?: Set<string>;
+  // Identifies the template or file for remembered answers (see RememberedAnswers). Not remembered without one.
+  rememberKey?: string;
 }
 
 export type ScopeResult = {
@@ -105,8 +110,9 @@ const isEmptyAnswer = (answer: unknown) => answer === undefined || answer === ''
  *   3. Variables that are referenced (${{ name }}) by the remaining declarations but not declared are asked as text.
  *   4. ${{ name }} references are replaced in the parameters of the resources and the variables passed to templates.
  *
- * Values are never saved. Values passed by a template declaration and preset values (--var, forwarded values) are used
- * instead of asking.
+ * Values passed by a template declaration and preset values (--var, forwarded values) are used instead of asking.
+ * With a memory (interactive runs), the answers of a previous run are the defaults, and the answers are remembered for a
+ * few days. Sensitive values and secrets are never remembered.
  */
 export class VariableResolver {
   // Every value that was used. Forwarded to the `codify test` VM.
@@ -123,6 +129,7 @@ export class VariableResolver {
     presets: ResolvedVariable[] = [],
     private readonly formPrompter?: VariableFormPrompter,
     private readonly saved: SavedReferences = { hints: new Map(), sensitiveKeys: new Set() },
+    private readonly memory?: AnswerMemory,
   ) {
     this.presets = new Map(presets.map((p) => [VariableResolver.qualifiedName(p.scope, p.name), p.value]));
   }
@@ -364,12 +371,16 @@ export class VariableResolver {
 
       const provided = this.providedValue(variable, scope);
       let defaultValue: undefined | VariableValue;
+      let remembered: undefined | VariableValue;
       if (provided === undefined) {
         try {
           defaultValue = variable.default === undefined ? undefined : coerceVariableValue(variable, substitute(variable.default, lookup));
         } catch {
           defaultValue = undefined;
         }
+
+        remembered = this.rememberedValue(variable, scope);
+        defaultValue = remembered ?? defaultValue;
 
         fields.push({
           field: {
@@ -380,6 +391,7 @@ export class VariableResolver {
             description: variable.description,
             options: variable.options,
             default: defaultValue,
+            remembered: remembered === undefined ? undefined : true,
             sensitive: variable.sensitive,
             implicit: variable.implicit,
           },
@@ -441,12 +453,17 @@ export class VariableResolver {
       } catch (error) {
         throw new VariableError(scope.location, `Invalid value for the variable "${qualifiedName}": ${(error as Error).message}`);
       }
+
+      this.remember(variable, scope, value, () => this.resolveDefault(variable, scope, lookup));
     } else if (provided === undefined) {
-      const defaultValue = this.resolveDefault(variable, scope, lookup);
+      const declaredDefault = this.resolveDefault(variable, scope, lookup);
+      const remembered = this.rememberedValue(variable, scope);
+      const defaultValue = remembered ?? declaredDefault;
       // Left empty on the form: the default
       value = answers && defaultValue !== undefined
         ? defaultValue
-        : await this.ask(variable, scope, defaultValue);
+        : await this.ask(variable, scope, defaultValue, remembered !== undefined);
+      this.remember(variable, scope, value, () => declaredDefault);
     } else {
       try {
         value = coerceVariableValue(variable, provided);
@@ -480,7 +497,54 @@ export class VariableResolver {
     }
   }
 
-  private async ask(variable: VariableConfig, scope: VariableScope, defaultValue: undefined | VariableValue): Promise<VariableValue> {
+  /** Answers of sensitive variables and secrets are never remembered */
+  private isRememberable(variable: VariableConfig, scope: VariableScope): boolean {
+    return Boolean(this.memory && scope.rememberKey)
+      && !variable.sensitive
+      && !variable.savedReference
+      && !scope.passedSensitive?.has(variable.name);
+  }
+
+  /** The answer of a previous run, if it's still valid for the variable (ex: still one of the options) */
+  private rememberedValue(variable: VariableConfig, scope: VariableScope): undefined | VariableValue {
+    if (!this.isRememberable(variable, scope)) {
+      return undefined;
+    }
+
+    const value = this.memory!.get(scope.rememberKey!, variable.name);
+    if (value === undefined) {
+      return undefined;
+    }
+
+    try {
+      return coerceVariableValue(variable, value);
+    } catch {
+      this.memory!.delete(scope.rememberKey!, variable.name);
+      return undefined;
+    }
+  }
+
+  /** Remembers an answer. The default of the variable isn't: a later change of the default applies. */
+  private remember(variable: VariableConfig, scope: VariableScope, value: VariableValue, declaredDefault: () => undefined | VariableValue): void {
+    if (!this.isRememberable(variable, scope)) {
+      return;
+    }
+
+    let defaultValue: undefined | VariableValue;
+    try {
+      defaultValue = declaredDefault();
+    } catch {
+      defaultValue = undefined;
+    }
+
+    if (defaultValue !== undefined && JSON.stringify(defaultValue) === JSON.stringify(value)) {
+      this.memory!.delete(scope.rememberKey!, variable.name);
+    } else {
+      this.memory!.set(scope.rememberKey!, variable.name, value);
+    }
+  }
+
+  private async ask(variable: VariableConfig, scope: VariableScope, defaultValue: undefined | VariableValue, remembered = false): Promise<VariableValue> {
     let error: string | undefined;
 
     // Asked again until the answer is valid
@@ -493,6 +557,7 @@ export class VariableResolver {
         description: variable.description,
         options: variable.options,
         default: defaultValue,
+        remembered: remembered || undefined,
         sensitive: variable.sensitive,
         implicit: variable.implicit,
         error,

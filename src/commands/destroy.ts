@@ -19,12 +19,15 @@ ${chalk.bold('Modes:')}
 with a matching type. 
  • If a codify.jsonc file doesn't exist, additional information may be asked to identify
 the specific resource to destroy.
+ • Templates (ex: ${chalk.bold('codify destroy @codify/python')}) destroy every resource of the
+template. The answers given to its variables during the last apply (3 days) are the defaults.
 
 For more information, visit: https://codifycli.com/docs/commands/destory`
 
   static examples = [
     '<%= config.bin %> <%= command.id %> homebrew nvm',
     '<%= config.bin %> <%= command.id %> homebrew nvm --path=~',
+    '<%= config.bin %> <%= command.id %> <template name>',
     '<%= config.bin %> <%= command.id %>',
   ]
 
@@ -62,6 +65,7 @@ For more information, visit: https://codifycli.com/docs/commands/destory`
     const status = await DestroyOrchestrator.run({
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
+      rememberAnswers: true,
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
       typeIds: args,
       path: flags.path,

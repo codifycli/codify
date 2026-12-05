@@ -7,6 +7,13 @@ import { NoCodifyFilesError } from '../common/errors.js';
 import { LoginHelper } from '../connect/login-helper.js';
 import { CodifyResolver, CodifySourceType } from './resolver.js';
 
+/** The source of templates passed on the command line */
+const templates = (...targets: Array<[string, unknown] | string>) => ({
+  type: CodifySourceType.TEMPLATE,
+  targets: targets.map((t) => (typeof t === 'string' ? { resourceType: t } : { location: t[0], template: t[1] })),
+  templateNameClashes: [],
+});
+
 vi.mock('node:fs/promises', async () => {
   const { fs } = await import('memfs');
   return fs.promises;
@@ -73,7 +80,7 @@ describe('CodifyResolver', () => {
     const result = await CodifyResolver.resolve({ location: 'nvm', allowTemplates: true }, new MockReporter());
 
     expect(DashboardApiClient.getTemplate).toHaveBeenCalledWith('nvm');
-    expect(result).toEqual({ type: CodifySourceType.TEMPLATE, template, location: 'nvm' });
+    expect(result).toEqual(templates(['nvm', template]));
   });
 
   it('prefers a local directory over a template with the same name', async () => {
@@ -168,14 +175,14 @@ describe('CodifyResolver.resolveTargets', () => {
     const result = await resolveTargets(['@codifycli/js-essentials']);
 
     expect(getResourceTypes).not.toHaveBeenCalled();
-    expect(result).toEqual({ type: CodifySourceType.TEMPLATE, template: jsEssentials, location: '@codifycli/js-essentials' });
+    expect(result).toEqual(templates(['@codifycli/js-essentials', jsEssentials]));
   });
 
   it('resolves a bare template name that is not a resource type', async () => {
     const other = { ...template, name: 'web-dev' };
     vi.mocked(DashboardApiClient.getTemplate).mockResolvedValue(other);
 
-    expect(await resolveTargets(['web-dev'])).toEqual({ type: CodifySourceType.TEMPLATE, template: other, location: 'web-dev' });
+    expect(await resolveTargets(['web-dev'])).toEqual(templates(['web-dev', other]));
   });
 
   it('prefers a directory with codify files over a resource type with the same name', async () => {
@@ -203,9 +210,16 @@ describe('CodifyResolver.resolveTargets', () => {
     expect(getResourceTypes).not.toHaveBeenCalled();
   });
 
-  it('does not mix resource types and templates', async () => {
-    await expect(resolveTargets(['nvm', '@codifycli/js-essentials']))
-      .rejects.toThrow('Resources and templates can\'t be applied together: "nvm" is a resource type and "@codifycli/js-essentials" is a template.');
+  it('applies templates and resource types together, in the order they were passed', async () => {
+    const result = await resolveTargets(['pyenv', '@codifycli/js-essentials', 'homebrew']);
+
+    expect(result).toEqual(templates('pyenv', ['@codifycli/js-essentials', jsEssentials], 'homebrew'));
+  });
+
+  it('reports resource types that are also templates when they are applied with templates', async () => {
+    const result = await resolveTargets(['@codifycli/js-essentials', 'nvm']);
+
+    expect(result).toEqual({ ...templates(['@codifycli/js-essentials', jsEssentials], 'nvm'), templateNameClashes: ['nvm'] });
   });
 
   it('does not combine a file with other targets', async () => {
@@ -217,10 +231,16 @@ describe('CodifyResolver.resolveTargets', () => {
       .rejects.toThrow('Only one codify file can be applied at a time. Received: "a.jsonc", "b.jsonc".');
   });
 
-  it('only applies one template at a time', async () => {
-    vi.mocked(DashboardApiClient.getTemplate).mockResolvedValue(template);
+  it('applies several templates in the order they were passed', async () => {
+    const one = { ...template, id: 'one' };
+    const two = { ...template, id: 'two' };
+    vi.mocked(DashboardApiClient.getTemplate).mockImplementation(async (name: string) => (name === '@a/one' ? one : two));
 
-    await expect(resolveTargets(['@a/one', '@a/two'])).rejects.toThrow('Only one template can be applied at a time');
+    expect(await resolveTargets(['@a/two', '@a/one'])).toEqual(templates(['@a/two', two], ['@a/one', one]));
+  });
+
+  it('reports a template that does not exist among several', async () => {
+    await expect(resolveTargets(['@codifycli/js-essentials', '@a/missing'])).rejects.toThrow(NoCodifyFilesError);
   });
 
   it('suggests a resource type for a typo', async () => {
@@ -252,11 +272,18 @@ describe('CodifyResolver.resolveTargets', () => {
       const result = await resolveTargets(['nvm'], 'template');
 
       expect(getResourceTypes).not.toHaveBeenCalled();
-      expect(result).toEqual({ type: CodifySourceType.TEMPLATE, template, location: 'nvm' });
+      expect(result).toEqual(templates(['nvm', template]));
     });
 
-    it('only accepts one template', async () => {
-      await expect(resolveTargets(['nvm', 'pyenv'], 'template')).rejects.toThrow('Only one template can be applied at a time');
+    it('reads several templates', async () => {
+      const result = await resolveTargets(['nvm', '@codifycli/js-essentials'], 'template');
+
+      expect(result).toEqual(templates(['nvm', template], ['@codifycli/js-essentials', jsEssentials]));
+    });
+
+    it('names every template that does not exist', async () => {
+      await expect(resolveTargets(['nvm', '@a/x', '@a/y'], 'template'))
+        .rejects.toThrow('No templates named "@a/x", "@a/y" were found in the Codify registry.');
     });
 
     it('throws when the template does not exist', async () => {
@@ -302,7 +329,7 @@ describe('CodifyResolver: template browser instead of "not found"', () => {
       message: expect.stringContaining('No Codify file, directory, resource type or template found matching "pythn"'),
     }));
     expect(DashboardApiClient.getTemplate).toHaveBeenCalledWith('@codify/python-data');
-    expect(result).toEqual({ type: CodifySourceType.TEMPLATE, template: pickedTemplate, location: '@codify/python-data' });
+    expect(result).toEqual(templates(['@codify/python-data', pickedTemplate]));
   });
 
   it('keeps the error when the user cancels the browser', async () => {
@@ -361,7 +388,7 @@ describe('CodifyResolver: template browser instead of "not found"', () => {
     );
 
     expect(promptTemplateSelection).toHaveBeenCalledWith(expect.objectContaining({ query: 'pythn' }));
-    expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, location: '@codify/python-data' });
+    expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, targets: [{ location: '@codify/python-data' }] });
   });
 
   it('opens the browser when the current directory has no codify file', async () => {
@@ -372,7 +399,7 @@ describe('CodifyResolver: template browser instead of "not found"', () => {
       message: expect.stringContaining('No Codify files found in /project'),
       query: undefined,
     }));
-    expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, location: '@codify/python-data' });
+    expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, targets: [{ location: '@codify/python-data' }] });
   });
 
   it('does not open the browser for a directory passed with --path', async () => {

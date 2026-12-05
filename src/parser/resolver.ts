@@ -9,7 +9,7 @@ import { LoginHelper } from '../connect/login-helper.js';
 import { TemplateBrowser } from '../templates/template-browser.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { closestMatch } from '../utils/levenshtein.js';
-import { type CodifySource, CodifySourceType } from './entities.js';
+import { type CodifySource, CodifySourceType, templateSource, type TemplateSourceTarget } from './entities.js';
 import { CODIFY_FILE_REGEX } from './index.js';
 
 export type { CodifySource } from './entities.js';
@@ -84,7 +84,7 @@ export const CodifyResolver = {
     if (args.allowTemplates) {
       const template = await DashboardApiClient.getTemplate(location);
       if (template) {
-        return { type: CodifySourceType.TEMPLATE, template, location };
+        return templateSource(template, location);
       }
     }
 
@@ -98,7 +98,8 @@ export const CodifyResolver = {
    *   2. A resource type of the plugins (`nvm`)
    *   3. A template (`@profile/name` is always a template, `name` only when it isn't a resource type)
    *
-   * All targets must be of the same kind: one file, one template, or any number of resource types. --resource and
+   * A file can't be combined with other targets. Templates and resource types can (any number of each, applied in the
+   * order they were passed: the templates are merged like the templates of a file). --resource and
    * --template (`kind`) skip the detection. A resource type that is also the name of a template is returned in
    * `templateNameClashes` so that a hint can be shown.
    */
@@ -139,23 +140,29 @@ export const CodifyResolver = {
     return CodifyResolver.resolveResourcesOrTemplate(targets, args.getResourceTypes, browser);
   },
 
-  /** The target is a template name (--template). With `browser`, the user can pick another one if it isn't found. */
+  /**
+   * Every target is a template name (--template). With `browser` (a single target), the user can pick another one if it
+   * isn't found.
+   */
   async resolveTemplateName(targets: string[], browser?: Reporter): Promise<CodifySource> {
-    if (targets.length > 1) {
-      throw new InvalidTargetsError(`Only one template can be applied at a time. Received: ${quoteList(targets)}.`);
+    const templates = await Promise.all(targets.map((name) => DashboardApiClient.getTemplate(name)));
+    const missing = targets.filter((_, i) => !templates[i]);
+    if (missing.length > 0) {
+      const error = new InvalidTargetsError(missing.length === 1
+        ? `No template named "${missing[0]}" was found in the Codify registry.`
+        : `No templates named ${quoteList(missing)} were found in the Codify registry.`);
+      return browser ? CodifyResolver.offerTemplate(browser, error, missing[0]) : Promise.reject(error);
     }
 
-    const template = await DashboardApiClient.getTemplate(targets[0]);
-    if (!template) {
-      const error = new InvalidTargetsError(`No template named "${targets[0]}" was found in the Codify registry.`);
-      return browser ? CodifyResolver.offerTemplate(browser, error, targets[0]) : Promise.reject(error);
-    }
-
-    return { type: CodifySourceType.TEMPLATE, template, location: targets[0] };
+    return {
+      type: CodifySourceType.TEMPLATE,
+      targets: targets.map((location, i) => ({ location, template: templates[i]! })),
+      templateNameClashes: [],
+    };
   },
 
   /**
-   * Targets that are not files: resource types (any number) or a single template. With `browser`, the user can pick a
+   * Targets that are not files: resource types and templates (any number of each). With `browser`, the user can pick a
    * template when the (single) target isn't found.
    */
   async resolveResourcesOrTemplate(
@@ -177,7 +184,7 @@ export const CodifyResolver = {
     const resources = targets.filter((t) => resourceTypes.includes(t));
     const templateCandidates = targets.filter((t) => !resourceTypes.includes(t));
 
-    const templates: Array<{ name: string; template: RegistryTemplate }> = [];
+    const templates = new Map<string, RegistryTemplate>();
     for (const name of templateCandidates) {
       const lookup = await lookups.get(name)!;
       if ('error' in lookup) {
@@ -193,20 +200,7 @@ export const CodifyResolver = {
         throw error;
       }
 
-      templates.push({ name, template: lookup.template });
-    }
-
-    if (resources.length > 0 && templates.length > 0) {
-      const names = templates.map((t) => t.name);
-      throw new InvalidTargetsError(`Resources and templates can't be applied together: ${quoteList(resources)} ${resources.length === 1 ? 'is a resource type' : 'are resource types'} and ${quoteList(names)} ${names.length === 1 ? 'is a template' : 'are templates'}. Declare them in a codify file instead, or apply them separately.`);
-    }
-
-    if (templates.length > 1) {
-      throw new InvalidTargetsError(`Only one template can be applied at a time. Received: ${quoteList(templates.map((t) => t.name))}.`);
-    }
-
-    if (templates.length === 1) {
-      return { type: CodifySourceType.TEMPLATE, template: templates[0].template, location: templates[0].name };
+      templates.set(name, lookup.template);
     }
 
     const templateNameClashes: string[] = [];
@@ -217,7 +211,16 @@ export const CodifyResolver = {
       }
     }
 
-    return { type: CodifySourceType.RESOURCES, resourceTypes: resources, templateNameClashes };
+    if (templates.size === 0) {
+      return { type: CodifySourceType.RESOURCES, resourceTypes: resources, templateNameClashes };
+    }
+
+    // In the order they were passed: the order decides which template wins a conflict when they are merged
+    const ordered: TemplateSourceTarget[] = targets.map((target) => {
+      const template = templates.get(target);
+      return template ? { location: target, template } : { resourceType: target };
+    });
+    return { type: CodifySourceType.TEMPLATE, targets: ordered, templateNameClashes };
   },
 
   /** Every target must be a resource type of the plugins (--resource) */
@@ -327,7 +330,7 @@ export const CodifyResolver = {
       throw new InvalidTargetsError(`The template "${selected.fullName}" is no longer available.`);
     }
 
-    return { type: CodifySourceType.TEMPLATE, template, location: selected.fullName };
+    return templateSource(template, selected.fullName);
   },
 };
 

@@ -200,6 +200,10 @@ export class DefaultReporter implements Reporter {
     return answers;
   }
 
+  asksUserInTerminal(): boolean {
+    return !this.embedded && Boolean(process.stdin.isTTY);
+  }
+
   async promptVariable(request: VariablePromptRequest): Promise<unknown> {
     const previousRenderState = this.getRenderState();
     const value = await this.updateStateAndAwaitEvent<unknown>(

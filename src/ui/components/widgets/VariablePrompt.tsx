@@ -25,7 +25,7 @@ export function VariablePrompt({ request, onSubmit }: {
         <Text bold>{formatVariableQuestion(request)}</Text>
         {/* With a label, the name is shown as well: it's what --var and the config use */}
         {request.label && request.label !== request.name && <Text dimColor>  {formatVariableLabel(request)}</Text>}
-        <Text dimColor> ({formatVariableHint(request)}{defaultText === undefined ? '' : `, default: ${defaultText}`})</Text>
+        <Text dimColor> ({formatVariableHint(request)}{defaultText === undefined ? '' : `, ${request.remembered ? 'last used' : 'default'}: ${defaultText}`})</Text>
       </Text>
       { request.description && <Text dimColor>{request.description}</Text> }
       { request.implicit && <Text dimColor>Used in the config but not declared as a variable</Text> }
