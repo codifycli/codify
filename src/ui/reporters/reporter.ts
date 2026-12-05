@@ -10,6 +10,7 @@ import { ResourceInfo } from '../../entities/resource-info.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
 import type { TemplateSummary } from '../../api/dashboard/types.js';
+import type { DestroyItemsRequest, DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
 import type { TemplateBrowserRequest } from '../../templates/template-browser.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
@@ -128,6 +129,13 @@ export interface Reporter {
    * Reporters without it (not interactive) keep the error.
    */
   promptTemplateSelection?(request: TemplateBrowserRequest): Promise<null | TemplateSummary>;
+
+  /**
+   * Optional: before destroying a resource that manages a list of items (ex: homebrew formulae), asks which items to
+   * remove or whether to remove the resource itself. Resolves null to destroy the resource as before (ex: can't ask
+   * here). Reporters without it (not interactive) destroy the resource.
+   */
+  promptDestroyItems?(request: DestroyItemsRequest): Promise<DestroyItemsSelection | null>;
 
   displayImportResult(importResult: ImportResult, showConfigs: boolean): Promise<void>;
 

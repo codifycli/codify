@@ -182,7 +182,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
               isStateful: this.isStateful(),
               core: r.toJson().core,
               desired: r.toJson().parameters,
-              state: stateConfigs?.find((r) => r.id)?.parameters
+              state: stateConfigs?.find((s) => s.id === r.id)?.toJson().parameters,
             }
           ] as const),
         ...(stateOnlyConfigs?.map((s) => [
@@ -213,9 +213,47 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     uninstallProject.source = this.source;
     uninstallProject.stateConfigs = uninstallProject.resourceConfigs;
     uninstallProject.resourceConfigs = [];
-    this.isDestroyProject = true;
+    uninstallProject.isDestroyProject = true;
 
     return uninstallProject;
+  }
+
+  /**
+   * Destroy projects only: remove some items of a resource (ex: a few homebrew formulae) instead of destroying it. The
+   * resource is planned in stateful mode with `state` (the items to remove are in it) and `desired` (they aren't), so
+   * the plugin plans a modify that removes only those items. Parameters that aren't in `state` aren't managed.
+   */
+  setItemRemoval(id: string, state: Record<string, unknown>, desired: Record<string, unknown>): void {
+    const stateConfig = this.stateConfigs?.find((s) => s.id === id);
+    if (!this.isDestroyProject || !stateConfig) {
+      throw new Error(`Internal error: ${id} is not a resource being destroyed`);
+    }
+
+    const core = stateConfig.core();
+    stateConfig.parameters = { ...state };
+    stateConfig.raw = { ...core, ...state };
+
+    this.resourceConfigs = [
+      ...this.resourceConfigs.filter((r) => r.id !== id),
+      new ResourceConfig({ ...core, ...desired }),
+    ];
+    this.planRequestsCache = undefined;
+  }
+
+  /** Destroy projects only: leave a resource out of the destroy (the user chose to remove nothing). */
+  removeFromDestroy(id: string): void {
+    this.stateConfigs = this.stateConfigs?.filter((s) => s.id !== id) ?? null;
+    this.resourceConfigs = this.resourceConfigs.filter((r) => r.id !== id);
+    this.evaluationOrder = this.evaluationOrder?.filter((e) => e !== id) ?? null;
+    this.planRequestsCache = undefined;
+  }
+
+  /**
+   * The resources whose dependencies decide the evaluation order. A destroy project keeps every resource in the state
+   * (resources that only remove some items also have a desired config).
+   */
+  get dependencyConfigs(): ResourceConfig[] {
+    return this.isDestroyProject ? (this.stateConfigs ?? []) : this.resourceConfigs;
   }
 
   findAll(type: string, name?: string): ResourceConfig[] {
@@ -423,9 +461,10 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
   }
 
   private resolveResourceDependencies(resourceDefinitions?: ResourceDefinitionMap) {
-    const resourceMap = new Map(this.resourceConfigs.map((r) => [r.id, r] as const));
+    const configs = this.dependencyConfigs;
+    const resourceMap = new Map(configs.map((r) => [r.id, r] as const));
 
-    for (const r of this.resourceConfigs) {
+    for (const r of configs) {
       // User specified dependencies are hard dependencies. They must be present.
       r.addDependenciesFromDependsOn((idOrType) => this.getMatchingResourceIds(resourceMap, idOrType));
       r.addDependenciesBasedOnParameters((id) => resourceMap.has(id));
@@ -444,6 +483,18 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
   }
 
   private calculateEvaluationOrder() {
+    // Destroy in the opposite order: a resource is removed before the resources it depends on (ex: uv before homebrew)
+    if (this.isDestroyProject) {
+      this.evaluationOrder = DependencyGraphResolver.calculateDependencyList(
+        this.dependencyConfigs,
+        (r) => r.id,
+        (r) => r.dependencyIds
+      ).reverse();
+
+      ctx.debug(`Resource Evaluation Order (destroy):\n${this.evaluationOrder.join(',\n')}`);
+      return;
+    }
+
     const resourceOrder = DependencyGraphResolver.calculateDependencyList(
       this.resourceConfigs,
       (r) => r.id,
