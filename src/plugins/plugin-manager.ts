@@ -175,9 +175,13 @@ export class PluginManager {
   }
 
   async plan(project: Project): Promise<Plan> {
-    const result = new Array<ResourcePlan>();
-    await Promise.all(
-      project.evaluationOrder!.map(async (id) => {
+    return new Plan(await this.planResources(project, project.evaluationOrder!), project);
+  }
+
+  /** Plans some resources of the project (ex: again, after their config changed) */
+  async planResources(project: Project, ids: string[]): Promise<ResourcePlan[]> {
+    return Promise.all(
+      ids.map(async (id) => {
         const planRequest = project.getPlanRequest(id)!;
 
         const pluginName = this.resourceToPluginMapping.get(planRequest.core.type);
@@ -185,13 +189,9 @@ export class PluginManager {
           throw new InternalError(`Unable to determine plugin for validated resource: ${planRequest.core.type}`);
         }
 
-        const planResult = await this.plugins.get(pluginName)!.plan(planRequest);
-
-        result.push(planResult);
+        return this.plugins.get(pluginName)!.plan(planRequest);
       })
     )
-
-    return new Plan(result, project);
   }
 
   async apply(project: Project, plan: Plan): Promise<ApplyResult> {

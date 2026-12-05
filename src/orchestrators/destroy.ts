@@ -7,6 +7,7 @@ import { ResourceInfo } from '../entities/resource-info.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import { DestroyItemSelector } from './destroy-items.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { PromptType, Reporter } from '../ui/reporters/reporter.js';
@@ -57,16 +58,23 @@ export class DestroyOrchestrator {
       throw new Error('At least one resource [type] or template must be specified. Ex: "codify destroy homebrew". Or the destroy command must be run in a directory with a valid codify file')
     }
 
-    const { plan, destroyProject } = (typeIds.length === 0)
+    const { plan: fullPlan, destroyProject } = (typeIds.length === 0)
       ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, args.autoApproveAll)
       : (templateNames.size > 0
         ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, args.autoApproveAll,
           await DestroyOrchestrator.specificResources(typeIds, reporter, initializationResult))
         : await DestroyOrchestrator.destroySpecificResources(typeIds, reporter, initializationResult))
 
+    fullPlan.sortByEvalOrder(destroyProject.evaluationOrder);
+
+    // Package managers and version managers: which of their items to remove, or the resource itself. Runs that don't
+    // ask (-y, Json) destroy the resource as before.
+    const plan = (args.autoApprove || args.autoApproveAll)
+      ? fullPlan
+      : await DestroyItemSelector.select(fullPlan, destroyProject, pluginManager, initializationResult.resourceDefinitions, reporter);
+
     ctx.processFinished(ProcessName.DESTROY)
 
-    plan.sortByEvalOrder(project.evaluationOrder);
     destroyProject.removeNoopFromEvaluationOrder(plan);
     RunStats.recordPlan(plan, pluginManager, project.source?.type);
 

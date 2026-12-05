@@ -15,6 +15,13 @@ import { ResourceInfo } from '../../entities/resource-info.js';
 import { Event, ctx } from '../../events/context.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
+import {
+  describeDestroySelection,
+  destroyResourceLabel,
+  type DestroyItemsRequest,
+  type DestroyItemsSelection,
+  parseDestroySelection,
+} from '../../orchestrators/destroy-items.js';
 import { prettyFormatPlan } from '../plan-pretty-printer.js';
 import { PromptType, Reporter } from './reporter.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
@@ -116,6 +123,45 @@ export class PlainReporter implements Reporter {
 
   async promptTemplateCommandApproval(requests: TemplateCommandApprovalRequest[]): Promise<boolean> {
     return this.promptConfirmation(formatTemplateCommandApproval(requests) + ' ');
+  }
+
+  async promptDestroyItems(request: DestroyItemsRequest): Promise<DestroyItemsSelection | null> {
+    if (!process.stdin.isTTY) {
+      return null;
+    }
+
+    ctx.log(`${request.resourceId}: what do you want to remove?`);
+    for (const [idx, item] of request.items.entries()) {
+      ctx.log(`  [${idx + 1}] ${item.label} (${item.parameter})${item.declared ? ' *' : ''}`);
+    }
+
+    if (request.canDestroyResource) {
+      ctx.log(`  [${request.items.length + 1}] ${destroyResourceLabel(request)}`);
+    }
+    const hint = request.items.some((i) => i.declared)
+      ? 'Enter the numbers to remove, separated by commas. Empty: the items in your config (*). "none": keep everything.'
+      : 'Enter the numbers to remove, separated by commas. Empty or "none": keep everything.';
+
+    let error: string | undefined;
+    for (;;) {
+      if (error) {
+        ctx.log(chalk.red(error));
+      }
+
+      // eslint-disable-next-line no-await-in-loop
+      const answer = await new Promise<string>((resolve) => {
+        this.rl.question(`${hint}\n`, (value) => resolve(value));
+      });
+
+      const selection = parseDestroySelection(request, answer);
+      if (typeof selection === 'string') {
+        error = selection;
+        continue;
+      }
+
+      ctx.log(`${request.resourceId}: remove -> ${describeDestroySelection(request, selection)}`);
+      return selection;
+    }
   }
 
   async promptOptions(message: string, options: string[]): Promise<number> {
