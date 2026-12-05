@@ -15,6 +15,7 @@ import {
 const definitions = new Map([
   ['homebrew', { type: 'homebrew', dependencies: [], destroyItemParameters: ['formulae', 'casks'], requires: [] }],
   ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
+  ['apt', { type: 'apt', dependencies: [], destroyItemParameters: ['install'], destroyItemsOnly: true, requires: [] }],
 ]) as any;
 
 function destroyPlan(type: string, parameters: Record<string, unknown> = {}): ResourcePlan {
@@ -139,12 +140,74 @@ describe('DestroyItemSelector', () => {
   });
 });
 
+describe('DestroyItemSelector (resources that cannot be destroyed themselves)', () => {
+  function setupApt(apt: Record<string, unknown>, planOperation: ResourceOperation, installed: Record<string, unknown>) {
+    const project = new Project(null, [new ResourceConfig({ type: 'apt', ...apt })], []).toDestroyProject();
+    project.resolveDependenciesAndCalculateEvalOrder(definitions);
+
+    // Their destroy plan removes the declared items (modify), or nothing (noop)
+    const plan = new Plan([new ResourcePlan({
+      isStateful: true,
+      operation: planOperation,
+      parameters: apt.install ? [{ name: 'install', newValue: null, operation: ParameterOperation.REMOVE, previousValue: apt.install }] : [],
+      planId: 'apt',
+      resourceType: 'apt',
+    } as PlanResponseData)], project);
+
+    const pluginManager = {
+      importResource: vi.fn(async (config: any) => ({ request: config, result: [{ core: config.core, parameters: installed }] })),
+      planResources: vi.fn(async (_project: Project, ids: string[]) => ids.map((id) => new ResourcePlan({
+        isStateful: true, operation: ResourceOperation.MODIFY, parameters: [], planId: `replanned-${id}`, resourceType: id,
+      } as PlanResponseData))),
+    };
+
+    return { plan, pluginManager, project };
+  }
+
+  it('offers only the items (codify destroy apt): one package can be removed', async () => {
+    const { plan, pluginManager, project } = setupApt({}, ResourceOperation.NOOP, { install: ['curl', 'git', 'vim'] });
+    const { reporter, requests } = reporterAnswering((request) => ({ destroyResource: false, items: [request.items[1]] }));
+
+    const result = await DestroyItemSelector.select(plan, project, pluginManager as any, definitions, reporter);
+
+    expect(requests[0]).toMatchObject({ canDestroyResource: false, otherItemCount: 0 });
+    expect(requests[0].items.map((i) => i.value)).toEqual(['curl', 'git', 'vim']);
+    expect(project.getPlanRequest('apt')).toMatchObject({
+      desired: { install: ['curl', 'vim'] },
+      state: { install: ['curl', 'git', 'vim'] },
+    });
+    expect(result.resources.map((r) => r.planId)).toEqual(['replanned-apt']);
+  });
+
+  it('lists the declared items of a file and ignores a request to destroy the resource itself', async () => {
+    const { plan, pluginManager, project } = setupApt({ install: ['curl', 'git'] }, ResourceOperation.MODIFY, { install: ['curl', 'git', 'vim'] });
+    const { reporter, requests } = reporterAnswering(() => ({ destroyResource: true, items: [] }));
+
+    const result = await DestroyItemSelector.select(plan, project, pluginManager as any, definitions, reporter);
+
+    expect(requests[0].items.map((i) => [i.value, i.declared])).toEqual([['curl', true], ['git', true]]);
+    // Can't destroy apt itself: nothing selected leaves it out
+    expect(result.resources).toEqual([]);
+  });
+
+  it('does not ask when there is nothing to choose from', async () => {
+    const { plan, pluginManager, project } = setupApt({}, ResourceOperation.NOOP, {});
+    const { reporter, requests } = reporterAnswering(() => null);
+
+    const result = await DestroyItemSelector.select(plan, project, pluginManager as any, definitions, reporter);
+
+    expect(requests).toHaveLength(0);
+    expect(result).toBe(plan);
+  });
+});
+
 describe('parseDestroySelection', () => {
   const request: DestroyItemsRequest = {
     items: [
       { declared: true, label: 'git-lfs', parameter: 'formulae', value: 'git-lfs' },
       { declared: false, label: 'jq', parameter: 'formulae', value: 'jq' },
     ],
+    canDestroyResource: true,
     otherItemCount: 3,
     resourceId: 'homebrew',
     type: 'homebrew',
@@ -157,6 +220,11 @@ describe('parseDestroySelection', () => {
     expect(parseDestroySelection(request, '3')).toMatchObject({ destroyResource: true });
     expect(parseDestroySelection(request, '4')).toMatch(/between 1 and 3/);
     expect(parseDestroySelection(request, 'abc')).toMatch(/between 1 and 3/);
+
+    // Resources that can't be destroyed themselves have no extra number
+    const itemsOnly = { ...request, canDestroyResource: false };
+    expect(parseDestroySelection(itemsOnly, '2')).toEqual({ destroyResource: false, items: [request.items[1]] });
+    expect(parseDestroySelection(itemsOnly, '3')).toMatch(/between 1 and 2/);
   });
 
   it('labels the resource itself with the other items', () => {

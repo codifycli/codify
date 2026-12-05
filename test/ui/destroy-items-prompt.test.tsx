@@ -17,6 +17,7 @@ const request: DestroyItemsRequest = {
     { declared: true, label: 'git-lfs', parameter: 'formulae', value: 'git-lfs' },
     { declared: true, label: 'jq', parameter: 'formulae', value: 'jq' },
   ],
+  canDestroyResource: true,
   otherItemCount: 43,
   resourceId: 'homebrew',
   type: 'homebrew',
@@ -43,6 +44,14 @@ describe('DestroyItemsPrompt', () => {
     await tick();
 
     expect(onSubmit).toHaveBeenCalledWith({ destroyResource: false, items: request.items });
+  });
+
+  it('has no row for the resource itself when it cannot be destroyed (apt)', () => {
+    const { lastFrame } = render(<DestroyItemsPrompt onSubmit={vi.fn()} request={{ ...request, canDestroyResource: false, type: 'apt', resourceId: 'apt' }} />);
+    const frame = stripVTControlCharacters(lastFrame()!);
+
+    expect(frame).toContain('git-lfs (formulae)');
+    expect(frame).not.toContain('itself');
   });
 
   it('can select the resource itself', async () => {
