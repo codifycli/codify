@@ -5,6 +5,8 @@ import { type DestroyItemsRequest, type DestroyItemsSelection, destroyResourceLa
 import { MultiSelect } from '../multi-select/MultiSelect.js';
 
 const RESOURCE_ITSELF = '__resource__';
+/** Title, help text, blank line, the "more" line and the key hints */
+const CHROME_LINES = 6;
 
 /** Which items of a resource to remove before a destroy (ex: homebrew formulae), or the resource itself */
 export function DestroyItemsPrompt(props: {
@@ -13,25 +15,29 @@ export function DestroyItemsPrompt(props: {
 }) {
   const { request, onSubmit } = props;
 
+  // The parameter only tells items apart when there are several (formulae and casks)
+  const showParameter = new Set(request.items.map((i) => i.parameter)).size > 1;
   const items = request.items.map((item, idx) => ({
-    label: `${item.label} (${item.parameter})`,
+    description: showParameter ? item.parameter : undefined,
+    label: item.label,
     value: String(idx),
   }));
   const resourceItself = { label: destroyResourceLabel(request), value: RESOURCE_ITSELF };
+  const allItems = request.canDestroyResource ? [...items, resourceItself] : items;
 
   return (
     <Box flexDirection="column">
       <Text bold>{request.resourceId}: what do you want to remove?</Text>
-      <Text color="gray" dimColor>
+      <Text>
         {request.items.some((i) => i.declared)
-          ? 'The items in your config are selected. Nothing selected keeps everything.'
-          : 'Nothing selected keeps everything.'}
+          ? 'The items in your config are selected. Selecting nothing keeps everything.'
+          : 'Selecting nothing keeps everything.'}
       </Text>
       <Text> </Text>
       <MultiSelect
         defaultSelected={items.filter((_, idx) => request.items[idx].declared)}
-        items={request.canDestroyResource ? [...items, resourceItself] : items}
-        limit={10}
+        items={allItems}
+        limit={Math.max(5, (process.stdout.rows ?? 24) - CHROME_LINES)}
         onSubmit={(result) => {
           const values = new Set(result.map((r) => r.value));
           onSubmit({

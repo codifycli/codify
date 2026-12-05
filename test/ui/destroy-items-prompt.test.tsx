@@ -36,7 +36,8 @@ describe('DestroyItemsPrompt', () => {
     const frame = stripVTControlCharacters(lastFrame()!);
 
     expect(frame).toContain('homebrew: what do you want to remove?');
-    expect(frame).toContain('git-lfs (formulae)');
+    expect(frame).toContain('git-lfs');
+    expect(frame).not.toContain('formulae');
     expect(frame).toContain('homebrew itself: also removes 43 other items');
 
     await tick();
@@ -50,7 +51,8 @@ describe('DestroyItemsPrompt', () => {
     const { lastFrame } = render(<DestroyItemsPrompt onSubmit={vi.fn()} request={{ ...request, canDestroyResource: false, type: 'apt', resourceId: 'apt' }} />);
     const frame = stripVTControlCharacters(lastFrame()!);
 
-    expect(frame).toContain('git-lfs (formulae)');
+    expect(frame).toContain('git-lfs');
+    expect(frame).not.toContain('formulae');
     expect(frame).not.toContain('itself');
   });
 
@@ -67,5 +69,24 @@ describe('DestroyItemsPrompt', () => {
     await tick();
 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ destroyResource: true }));
+  });
+
+  it('names the parameter only when the items come from several', () => {
+    const mixed = { ...request, items: [...request.items, { declared: false, label: 'firefox', parameter: 'casks', value: 'firefox' }] };
+    const frame = stripVTControlCharacters(render(<DestroyItemsPrompt onSubmit={vi.fn()} request={mixed} />).lastFrame()!);
+
+    expect(frame).toContain('git-lfs formulae');
+    expect(frame).toContain('firefox casks');
+  });
+
+  it('says how many rows are hidden in a long list', () => {
+    const many = {
+      ...request,
+      items: Array.from({ length: 30 }, (_, i) => ({ declared: false, label: `formula-${i}`, parameter: 'formulae', value: `formula-${i}` })),
+    };
+    const frame = stripVTControlCharacters(render(<DestroyItemsPrompt onSubmit={vi.fn()} request={many} />).lastFrame()!);
+
+    expect(frame).toMatch(/… \d+ more \(↑↓ to scroll\)/);
+    expect(frame).toContain('space select · a all · d none · enter confirm');
   });
 });

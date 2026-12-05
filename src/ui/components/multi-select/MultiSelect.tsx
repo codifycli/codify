@@ -10,6 +10,8 @@ interface Item {
 	key?: string;
 	value: string;
 	label: string;
+	/** Shown dim after the label */
+	description?: string;
 }
 
 interface Props {
@@ -145,8 +147,8 @@ export function MultiSelect(props: Props) {
 					);
 				})}
 			</Box>
-			<Text color='gray' dimColor>{'Use <space> to select and <return> to submit.'}</Text>
-			<Text color='gray' dimColor>{'Use <a> to select all items and <d> to de-select all items.'}</Text>
+			{hasLimit() && <Text dimColor>{`  … ${props.items.length - limit()} more (↑↓ to scroll)`}</Text>}
+			<Text dimColor>{'space select · a all · d none · enter confirm'}</Text>
 		</Box>
 
 	);
