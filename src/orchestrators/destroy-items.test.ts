@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Plan, ResourcePlan } from '../entities/plan.js';
 import { Project } from '../entities/project.js';
 import { ResourceConfig } from '../entities/resource-config.js';
+import type { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import {
   DestroyItemsRequest,
   DestroyItemsSelection,
@@ -12,11 +13,11 @@ import {
   parseDestroySelection,
 } from './destroy-items.js';
 
-const definitions = new Map([
+const definitions: ResourceDefinitionMap = new Map([
   ['homebrew', { type: 'homebrew', dependencies: [], destroyItemParameters: ['formulae', 'casks'], requires: [] }],
   ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
   ['apt', { type: 'apt', dependencies: [], destroyItemParameters: ['install'], destroyItemsOnly: true, requires: [] }],
-]) as any;
+]);
 
 function destroyPlan(type: string, parameters: Record<string, unknown> = {}): ResourcePlan {
   return new ResourcePlan({
