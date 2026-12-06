@@ -4,8 +4,11 @@ import { PLACEHOLDER_VALUE as P } from '../entities/missing-parameter.js';
 import {
   coerceParameterValue,
   findMissingParameters,
+  formatListItem,
   formatParameterPath,
+  lastListItem,
   setValueAtPath,
+  splitListInput,
 } from './missing-parameters.js';
 
 // Schemas below are taken from @codifycli/default-plugin (trimmed down)
@@ -292,6 +295,29 @@ describe('coerceParameterValue', () => {
     expect(coerceParameterValue(5, 'number')).toBe(5);
     expect(coerceParameterValue(true, 'boolean')).toBe(true);
     expect(coerceParameterValue(['1'], 'array', 'number')).toEqual([1]);
+  });
+});
+
+describe('lists typed as text', () => {
+  it('splits items on spaces and commas, with quotes for items containing spaces', () => {
+    expect(splitListInput('git jq  ripgrep')).toEqual(['git', 'jq', 'ripgrep']);
+    expect(splitListInput('a, b,c')).toEqual(['a', 'b', 'c']);
+    expect(splitListInput('code "My App" \'Other App\'')).toEqual(['code', 'My App', 'Other App']);
+    expect(splitListInput('  ')).toEqual([]);
+    expect(coerceParameterValue('git jq "My App"', 'array', 'string')).toEqual(['git', 'jq', 'My App']);
+    expect(coerceParameterValue('20 22', 'array', 'number')).toEqual([20, 22]);
+  });
+
+  it('finds the item being typed', () => {
+    expect(lastListItem('git jq rip')).toEqual({ before: 'git jq ', current: 'rip' });
+    expect(lastListItem('git ')).toEqual({ before: 'git ', current: '' });
+    expect(lastListItem('git "My A')).toEqual({ before: 'git ', current: '"My A' });
+  });
+
+  it('quotes items that would be split', () => {
+    expect(formatListItem('ripgrep')).toBe('ripgrep');
+    expect(formatListItem('My App')).toBe('"My App"');
+    expect(splitListInput(['git', 'My App'].map(formatListItem).join(' '))).toEqual(['git', 'My App']);
   });
 });
 

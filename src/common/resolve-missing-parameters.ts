@@ -13,7 +13,8 @@ import {
 import { Project } from '../entities/project.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { Reporter } from '../ui/reporters/reporter.js';
-import { coerceParameterValue, formatParameterPath, getValueAtPath, setValueAtPath } from '../utils/missing-parameters.js';
+import { parameterLabel } from '../ui/parameter-label.js';
+import { coerceParameterValue, describePath, formatParameterPath, getValueAtPath, setValueAtPath } from '../utils/missing-parameters.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 import { InitializationResult } from './initialize-plugins.js';
 
@@ -94,6 +95,16 @@ export const MissingParametersResolver = {
         reporter,
       );
 
+      // `codify apply homebrew` also asks for the items to install (formulae, casks). Only when someone can answer.
+      if (resource.namedOnCommandLine && reporter.asksUserInTerminal?.()) {
+        missing.push(...MissingParametersResolver.optionalParameters(
+          resource,
+          resourceDefinitions.get(resource.type)?.primaryParameters ?? [],
+          resourceInfo.schema,
+          missing,
+        ));
+      }
+
       // Values known from the schema (ex: discriminators of the chosen option) are filled without asking
       for (const parameter of missing.filter((p) => p.knownValue !== undefined)) {
         fill(resource, parameter, parameter.knownValue);
@@ -104,8 +115,11 @@ export const MissingParametersResolver = {
         .filter((p) => p.knownValue === undefined)
         .map((p) => ({
           ...p,
-          label: formatParameterPath(p.path),
+          label: MissingParametersResolver.label(p),
           sensitive: sensitiveParameters.includes('*') || sensitiveParameters.includes(String(p.path[0])),
+          completions: p.path.length === 1 && typeof p.path[0] === 'string'
+            ? { resourceType: resource.type, parameter: p.path[0] }
+            : undefined,
         }));
 
       if (prompts.length > 0) {
@@ -120,11 +134,49 @@ export const MissingParametersResolver = {
     const answers = await reporter.promptMissingParameters(requests);
     for (const [idx, { resource, parameters }] of requests.entries()) {
       for (const [parameterIdx, parameter] of parameters.entries()) {
-        fill(resource, parameter, coerceParameterValue(answers[idx]?.[parameterIdx], parameter.type, parameter.itemsType));
+        const answer = answers[idx]?.[parameterIdx];
+        // Optional values left empty stay out of the config
+        if (parameter.reason === 'optional' && MissingParametersResolver.isEmptyAnswer(answer)) {
+          continue;
+        }
+
+        const value = coerceParameterValue(answer, parameter.type, parameter.itemsType);
+        if (parameter.reason === 'optional' && Array.isArray(value) && value.length === 0) {
+          continue;
+        }
+
+        fill(resource, parameter, value);
       }
     }
 
     return resolved;
+  },
+
+  /**
+   * The optional parameters asked when the resource is applied by name (ResourceDefinition.primaryParameters)
+   * that have no value yet and aren't already asked.
+   */
+  optionalParameters(
+    resource: ResourceConfig,
+    names: string[],
+    schema: Record<string, unknown> | undefined,
+    alreadyAsked: MissingParameter[],
+  ): MissingParameter[] {
+    return names
+      .filter((name) => resource.parameters[name] === undefined)
+      .filter((name) => !alreadyAsked.some((p) => p.path[0] === name))
+      .map((name) => ({ path: [name], reason: 'optional', ...describePath(schema, [name]) }));
+  },
+
+  /** Ex: Node versions, Hosts › #1 › Host name. The last part uses the schema's title when it has one. */
+  label(parameter: MissingParameter): string {
+    return parameter.path
+      .map((key, idx) => parameterLabel(key, idx === parameter.path.length - 1 ? parameter.title : undefined))
+      .join(' › ');
+  },
+
+  isEmptyAnswer(answer: unknown): boolean {
+    return answer === undefined || answer === null || (typeof answer === 'string' && answer.trim() === '');
   },
 
   applyPresetValues(project: Project, presetValues: ResolvedParameter[]): ResolvedParameter[] {

@@ -254,6 +254,14 @@ Parse → TemplateExpander.expand() → PluginManager.initialize() → os/distro
 - Resource types need the plugins before the project exists: `PluginInitOrchestrator.run` initializes them once, lazily, through the `getResourceTypes` callback (with a null project; only files can declare plugins).
 - `--path` can't be combined with targets. `codify test` still takes a single path.
 
+## Missing Values Prompt (`codify apply <type>` parameters)
+
+`MissingParametersResolver` (`src/common/resolve-missing-parameters.ts`) asks for required values, dashboard placeholders and, for resources named on the command line (`ResourceConfig.namedOnCommandLine`), the optional parameters of `ResourceDefinition.primaryParameters` (`@codifycli/schemas` 1.10.0, plugin-core `primaryParameters`: `codify apply homebrew` asks for formulae and casks). Optional values are only asked when `reporter.asksUserInTerminal()`, may be left empty (nothing is set), and are skipped when the resource already has a value (ex: merged from a template).
+
+- **Form** (`ui/components/parameter-list/parameter-list.tsx`): each resource shows its values as `Label  value` lines (no JSON) and the missing ones as fields. ↑/↓ move between fields, ←/→ (Home/End, Ctrl+A/E) in the text, Enter goes to the next field. Labels come from `parameterLabel` (`src/ui/parameter-label.ts`: the schema's `title`, else the name split into words with known capitals like SSH/URL/ID, units in parentheses); values from `readableValue` (`src/ui/readable-value.ts`).
+- **Lists** are typed with spaces between items, quotes for items with spaces (`splitListInput`, commas also separate; `[...]` JSON still works). The plain reporter asks the same way.
+- **Suggestions**: fields of top level parameters get `completions`; the form shows up to 8 on one row under the focused field (the item being typed is the query, items already in the list are left out). Tab puts the next one in the field, Shift+Tab the previous one. They come from `GET /v1/resources/:type/completions` (API worker, `search_parameter_completions`) through `ParameterSuggestions` (`src/common/parameter-suggestions.ts`, cached per run, failures mean no suggestions).
+
 ## Template Browser (`codify template`)
 
 `codify template [query]` (alias `templates`) browses the marketplace's templates in the terminal and applies the one picked; `codify apply` / `codify plan` open the same browser instead of failing when their target isn't found.
