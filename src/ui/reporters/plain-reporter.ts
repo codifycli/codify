@@ -23,6 +23,7 @@ import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js
 import { VariableValueType } from '@codifycli/schemas';
 import type { VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableDefault, formatVariableHint, formatVariableLabel, formatVariableQuestion } from '../variable-prompt-formatter.js';
+import { AUTO_ADDED_COLOR, formatRequiredBy } from '../required-by.js';
 
 export class PlainReporter implements Reporter {
   private readonly rl = readline.createInterface(process.stdin, process.stdout);
@@ -141,6 +142,9 @@ export class PlainReporter implements Reporter {
     const answers: unknown[][] = [];
     for (const { resource, parameters } of requests) {
       ctx.log(`Resource: "${resource.id}"`);
+      if (resource.requiredBy.length > 0) {
+        ctx.log(chalk.hex(AUTO_ADDED_COLOR)(`✦ Added automatically · ${formatRequiredBy(resource.requiredBy)}`));
+      }
 
       const resourceAnswers: unknown[] = [];
       for (const parameter of parameters) {

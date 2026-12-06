@@ -5,6 +5,7 @@ import { MockOs } from '../mocks/system.js';
 import { Plan } from '../../../src/entities/plan.js';
 import { ResourceOperation } from '@codifycli/schemas';
 import { MockReporter } from '../mocks/reporter.js';
+import { MockPlugin } from '../mocks/plugin.js';
 import { PlanOrchestrator } from '../../../src/orchestrators/plan';
 import {OsUtils} from "../../../src/utils/os-utils.js";
 import fs from 'node:fs/promises';
@@ -33,7 +34,7 @@ describe('Plan orchestrator tests', () => {
   it('Can plan a resource (create) including xcode-tools', { skip: !OsUtils.isMacOS() }, async () => {
     const reporter = new MockReporter({
       validatePlan(plan: Plan) {
-        // Xcode-tools will always show up in the plan
+        // Added because mock requires xcode-tools on macOS
         expect(plan.getResourcePlan('xcode-tools')).toMatchObject({
           operation: ResourceOperation.CREATE
         })
@@ -71,7 +72,7 @@ describe('Plan orchestrator tests', () => {
     const reporter = new MockReporter({
       validatePlan(plan: Plan) {
         if (OsUtils.isMacOS()) {
-          // Xcode-tools will always show up in the plan
+          // Added because the mock resources require xcode-tools on macOS
           expect(plan.getResourcePlan('xcode-tools')).toMatchObject({
             operation: ResourceOperation.CREATE
           })
@@ -212,6 +213,43 @@ describe('Plan orchestrator tests', () => {
     expect(await fs.readFile(configPath, 'utf8')).to.eq(originalFile);
   });
 
+  it('Prompts for the missing values of resources added because another resource requires them', async () => {
+    // action requires mock, which has required parameters (propA, propB)
+    MockPlugin.requiresOverride = { action: ['mock'] };
+
+    const reporter = new MockReporter({
+      promptMissingParameters(requests) {
+        expect(requests).toHaveLength(1);
+        expect(requests[0].resource.id).to.eq('mock');
+        expect(requests[0].resource.requiredBy).toEqual(['action']);
+        expect(requests[0].parameters.map((p) => [p.label, p.reason])).toEqual([
+          ['propA', 'missing'],
+          ['propB', 'missing'],
+        ]);
+
+        return [['abc', '123']];
+      },
+      validatePlan(plan: Plan) {
+        expect(plan.getResourcePlan('mock')).toMatchObject({
+          operation: ResourceOperation.CREATE,
+          parameters: expect.arrayContaining([
+            expect.objectContaining({ name: 'propA', newValue: 'abc' }),
+            expect.objectContaining({ name: 'propB', newValue: 123 }),
+          ]),
+        });
+      },
+      promptConfirmation(): boolean {
+        return true;
+      },
+    });
+
+    const { project } = await PlanOrchestrator.run({ path: path.join(__dirname, 'requires-mock.codify.json') }, reporter);
+
+    // Applied before the resource that requires it
+    const order = project.evaluationOrder!;
+    expect(order.indexOf('mock')).toBeLessThan(order.indexOf('action'));
+  });
+
   it('Throws a validation error if a prompted value is invalid', async () => {
     const reporter = new MockReporter({
       promptMissingParameters: () => [['abc', 'b', 'not-a-number']],
@@ -234,6 +272,7 @@ describe('Plan orchestrator tests', () => {
   afterEach(() => {
     vi.resetAllMocks();
     MockOs.reset();
+    MockPlugin.requiresOverride = {};
   })
 
 })

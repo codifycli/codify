@@ -2,6 +2,7 @@ import { Box, Text, useInput } from 'ink';
 import React, { useMemo, useState } from 'react';
 
 import { setValueAtPath } from '../../../utils/missing-parameters.js';
+import { AUTO_ADDED_COLOR, formatRequiredBy } from '../../required-by.js';
 
 export interface ParameterListField {
   /** Location of the value inside the resource. Strings are object keys, numbers are array indices. */
@@ -25,6 +26,8 @@ export interface ParameterListResource {
   config: Record<string, unknown>;
   /** Top level keys whose existing values are masked. '*' masks every value. */
   sensitiveKeys?: string[];
+  /** Set when the CLI added the resource because these resources require it. Shown under the header. */
+  requiredBy?: string[];
   fields: ParameterListField[];
 }
 
@@ -216,6 +219,16 @@ function layoutResources(resources: ParameterListResource[]): Line[] {
       bold: true,
       isHeader: true,
     });
+
+    if (resource.requiredBy && resource.requiredBy.length > 0) {
+      lines.push({
+        kind: 'text',
+        key: `${resource.id}-${resourceIdx}-required-by`,
+        indent: 0,
+        text: `✦ Added automatically · ${formatRequiredBy(resource.requiredBy)}`,
+        color: AUTO_ADDED_COLOR,
+      });
+    }
 
     // Insert a marker at every field path so missing keys show up in the right place
     const fieldIdxByPath = new Map(resource.fields.map((f, idx) => [pathKey(f.path), fieldOffset + idx]));
