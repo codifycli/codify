@@ -427,7 +427,7 @@ export class DefaultReporter implements Reporter {
   }
 
   async promptSudo(pluginName: string, data: CommandRequestData): Promise<string | undefined> {
-    ctx.log(`Plugin: "${pluginName}" requires root access to run command: "sudo ${data.command}"`);
+    // The prompt names the command, and `Running command: sudo ...` is printed when it runs
     const title = `Plugin: "${pluginName}" requires root access to run command: "sudo ${data.command}"`;
 
     // Saving is only offered when a cache is registered (i.e. not in secure mode)
@@ -684,7 +684,6 @@ export class DefaultReporter implements Reporter {
   }
 
   private async handleInlineSudoPassword(): Promise<void> {
-    ctx.log('Prompting sudo to save password for rest of requests');
     const result = await this.promptSudoPassword({ cancellable: true, savable: false });
 
     if (result != null) {
@@ -727,7 +726,6 @@ export class DefaultReporter implements Reporter {
       const isValid = await SudoUtils.validate(password);
 
       if (isValid) {
-        ctx.log('Sudo password successful!');
         await SudoUtils.invalidate();
         return { password, save };
       }
