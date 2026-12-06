@@ -2,6 +2,7 @@ import { ApplyNoteRequestData, CommandRequestData, CommandRequestResponseData } 
 import { EventEmitter } from 'node:events';
 import { formatRunningCommand, type RunningCommand } from '../plugins/running-command.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
+import { VerbosityLevel } from '../utils/verbosity-level.js';
 
 export enum Event {
   DEBUG = 'debug',
@@ -100,9 +101,15 @@ export const ctx = new class {
     this.emitPluginOutput(Event.PLUGIN_STDERR, name, args);
   }
 
-  /** A command run for a plugin started. Prints `Running command: ...` */
+  /**
+   * A command run for a plugin started. Prints `Running command: ...` in verbose runs (the progress view, the slow
+   * resource preview and the logs of a failed resource already name it).
+   */
   commandStarted(command: RunningCommand) {
-    this.log(formatRunningCommand(command));
+    if (VerbosityLevel.get() > 0) {
+      this.log(formatRunningCommand(command));
+    }
+
     this.emitter.emit(Event.COMMAND_STARTED, command);
   }
 

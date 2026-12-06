@@ -81,8 +81,12 @@ describe('CommandOutputMonitor', () => {
     expect(shown).toEqual(['\u001B[1G⠙\u001B[0K']);
   });
 
-  it('Always prints the commands that run', () => {
+  it('Prints the commands that run only in verbose mode', () => {
     start('brew install git', { cwd: '/tmp' });
+    expect(shown).toEqual([]);
+
+    VerbosityLevel.set(3);
+    start('brew install git', { cwd: '/tmp', key: 'cli:2' });
     start('apt-get install -y curl', { key: 'cli:1', requiresRoot: true });
 
     expect(shown).toEqual(['Running command: brew install git (/tmp)\n', 'Running command: sudo apt-get install -y curl\n']);
