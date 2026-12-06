@@ -69,6 +69,9 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   }
 
   const { label, status, subProgresses } = progress;
+  // Only the apply (or destroy) is in the accent: the steps before it (planning, initializing plugins) are dim, so they
+  // don't compete with the plan
+  const muted = !isApplyOrDestroy;
   // Resources applied so far, out of the plan's changes
   const done = subProgresses?.filter((s) => s.startedAt !== undefined && s.status !== ProgressStatus.IN_PROGRESS).length ?? 0;
   const count = isApplyOrDestroy && planChanges > 0 ? <Text dimColor>{`  ${Math.min(done, planChanges)} of ${planChanges}`}</Text> : null;
@@ -76,11 +79,11 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   return <Box flexDirection="column">
     {
       status === ProgressStatus.IN_PROGRESS
-        ? <Box><Spinner bold label={label} type="dots" />{count}</Box>
-        : <Text><Text color="green">✔</Text> <Text bold>{label}</Text>{count}</Text>
+        ? <Box><Spinner bold={!muted} dim={muted} label={label} type="dots" />{count}</Box>
+        : <Done muted={muted}><Text bold={!muted}>{label}</Text>{count}</Done>
     }
     <Box flexDirection="column" marginLeft={2}>
-      <SubProgressDisplay subProgresses={subProgresses}/>
+      <SubProgressDisplay muted={muted} subProgresses={subProgresses}/>
       {isApplyOrDestroy && slowResource && !isVerbose && <SlowResourcePreview state={slowResource} />}
     </Box>
     {isApplyOrDestroy && (
@@ -101,9 +104,10 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
 export function SubProgressDisplay(
   props: {
     subProgresses: ProgressState['subProgresses'],
+    muted?: boolean,
   }
 ) {
-  const { subProgresses } = props;
+  const { subProgresses, muted = false } = props;
   const isTiming = Boolean(subProgresses?.some((s) => s.status === ProgressStatus.IN_PROGRESS && s.startedAt !== undefined));
   const [, setTick] = useState(0);
 
@@ -128,7 +132,7 @@ export function SubProgressDisplay(
 
   return <>
     {hiddenCount > 0 && (
-      <Text><Text color="green">✔</Text><Text dimColor> and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Text>
+      <Done muted={muted}><Text dimColor>and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Done>
     )}
     {sorted.map((s, idx) => {
       const duration = s.durationMs ?? (s.status === ProgressStatus.IN_PROGRESS && s.startedAt !== undefined ? Date.now() - s.startedAt : undefined);
@@ -137,13 +141,20 @@ export function SubProgressDisplay(
 
       if (s.status === ProgressStatus.IN_PROGRESS) {
         const runningTime = duration === undefined ? null : <Text color={ACCENT}>{formatDuration(duration)}</Text>;
-        return <Box key={idx}><Spinner bold label={label} type="dots" />{runningTime}</Box>;
+        return <Box key={idx}><Spinner bold={!muted} dim={muted} label={label} type="dots" />{runningTime}</Box>;
       }
       if (s.status === ProgressStatus.FAILED) return <Text key={idx}><Text color="red">✘</Text> {label}{time}</Text>;
       if (s.status === ProgressStatus.SKIPPED) return <Text key={idx} dimColor>~ {s.label}</Text>;
-      return <Text key={idx}><Text color="green">✔</Text> {label}{time}</Text>;
+      return <Done key={idx} muted={muted}>{label}{time}</Done>;
     })}
   </>
+}
+
+/** A finished step: a green check, or everything dim for background steps */
+function Done(props: { children: React.ReactNode; muted?: boolean }) {
+  return props.muted
+    ? <Text dimColor>✔ {props.children}</Text>
+    : <Text><Text color="green">✔</Text> {props.children}</Text>;
 }
 
 /**
