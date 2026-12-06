@@ -20,7 +20,7 @@ vi.mock('../mocks/get-mock-resources.js', async () => {
           return {
             ...orgSettings,
             // Destroy discovery uses findInstances, so resources that can't be imported (ex: alias) still list instances
-            importAndDestroy: { ...orgSettings.importAndDestroy, preventImport: true },
+            import: { disabled: true },
             allowMultiple: {
               ...(orgSettings.allowMultiple as object),
               identifyingParameters: ['propA'],
@@ -62,7 +62,7 @@ describe('Destroy orchestrator tests', () => {
         expect(info.length).to.eq(1);
         expect(info[0]).toMatchObject({
           type: 'mock',
-          importAndDestroy: {
+          refreshInput: {
             requiredParameters: expect.arrayContaining(['propB']),
           }
         })
@@ -103,7 +103,7 @@ describe('Destroy orchestrator tests', () => {
         expect(info.length).to.eq(1);
         expect(info[0]).toMatchObject({
           type: 'mock',
-          importAndDestroy: {
+          refreshInput: {
             requiredParameters: expect.arrayContaining(['propB']),
           }
         })
@@ -135,7 +135,7 @@ describe('Destroy orchestrator tests', () => {
         expect(info.length).to.eq(1);
         expect(info[0]).toMatchObject({
           type: 'mock',
-          importAndDestroy: {
+          refreshInput: {
             requiredParameters: expect.arrayContaining(['propB']),
           }
         })

@@ -22,9 +22,9 @@ export class MockResource extends Resource<MockResourceConfig> {
         directory: { type: 'directory' },
         array: { type: 'array', canModify: true }
       },
-      importAndDestroy: {
+      refreshInput: {
         requiredParameters: ['propB'],
-        refreshKeys: ['propB', 'directory'],
+        keys: ['propB', 'directory'],
       },
       allowMultiple: {
         identifyingParameters: ['propA'],

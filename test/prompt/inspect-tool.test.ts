@@ -14,7 +14,7 @@ const definitions: ResourceDefinitionMap = new Map([
   ['broken', { type: 'broken', dependencies: [] }],
   ['other-os', { type: 'other-os', dependencies: [], operatingSystems: [otherOs] }],
   ['git-credentials', { type: 'git-credentials', dependencies: [], sensitiveParameters: ['token'] }],
-  ['alias', { type: 'alias', dependencies: [], supersededBy: 'aliases' }],
+  ['alias', { type: 'alias', dependencies: [], import: { supersededBy: 'aliases' } }],
   ['aliases', { type: 'aliases', dependencies: [] }],
 ] as any);
 

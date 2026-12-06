@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { removeSupersededTypes } from '../../src/utils/superseded-types.js';
 
 const definitions = new Map<string, ResourceDefinition>([
-  ['alias', { type: 'alias', dependencies: [], supersededBy: 'aliases' }],
+  ['alias', { type: 'alias', dependencies: [], import: { supersededBy: 'aliases' } }],
   ['aliases', { type: 'aliases', dependencies: [] }],
-  ['git-repository', { type: 'git-repository', dependencies: [], supersededBy: 'git-repositories' }],
+  ['git-repository', { type: 'git-repository', dependencies: [], import: { supersededBy: 'git-repositories' } }],
   ['homebrew', { type: 'homebrew', dependencies: [] }],
 ]);
 
