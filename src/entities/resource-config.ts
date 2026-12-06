@@ -75,7 +75,7 @@ export class ResourceConfig implements ConfigBlock {
   // those resources, in the order they were found. Empty for resources declared in a file or a template.
   requiredBy: string[] = [];
   // Set for resources named on the command line (`codify apply homebrew`). Only they are asked for the optional
-  // parameters of ResourceDefinition.promptOnApplyParameters.
+  // parameters of ResourceDefinition.primaryParameters.
   namedOnCommandLine = false;
 
   constructor(config: SchemaResourceConfig, sourceMapKey?: string) {

@@ -16,7 +16,7 @@ export interface MissingParameter {
   path: ParameterPath;
   /**
    * 'missing' if the key is absent but required by the schema. 'placeholder' if the value is {@link PLACEHOLDER_VALUE}.
-   * 'optional' for the optional parameters asked when a resource is applied by name (promptOnApplyParameters): the
+   * 'optional' for the optional parameters asked when a resource is applied by name (primaryParameters): the
    * user can leave them empty.
    */
   reason: 'missing' | 'optional' | 'placeholder';

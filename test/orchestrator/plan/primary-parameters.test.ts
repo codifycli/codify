@@ -17,10 +17,10 @@ const schema = {
   },
 };
 
-function initializationResult(resources: ResourceConfig[], promptOnApplyParameters?: string[]): InitializationResult {
+function initializationResult(resources: ResourceConfig[], primaryParameters?: string[]): InitializationResult {
   return {
     project: new Project(null, resources, []),
-    resourceDefinitions: new Map([['homebrew', { type: 'homebrew', dependencies: [], promptOnApplyParameters }]]),
+    resourceDefinitions: new Map([['homebrew', { type: 'homebrew', dependencies: [], primaryParameters }]]),
     pluginManager: {
       getMultipleResourceInfo: async (types: string[]) => types.map((type) => ResourceInfo.fromResponseData({
         plugin: 'default', type, schema, allowMultiple: false,
@@ -35,7 +35,7 @@ function terminalReporter(promptMissingParameters: (requests: ResourceMissingPar
   return reporter;
 }
 
-describe('Optional parameters of resources applied by name (promptOnApply)', () => {
+describe('Optional parameters of resources applied by name (primaryParameters)', () => {
   it('asks for them with readable labels and suggestions, and keeps what was typed', async () => {
     const resource = ResourceConfig.namedOnCommandLine('homebrew');
     let requests: ResourceMissingParameters[] = [];
