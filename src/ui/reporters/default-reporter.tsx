@@ -533,7 +533,8 @@ export class DefaultReporter implements Reporter {
       // rely on for terminal capability probing.
       process.stdout.write(log);
     } else {
-      this.inkWrite?.(chalk.cyan(stripAnsi(log)));
+      // Dim: progress messages and command output are background detail, the accent is for what needs attention
+      this.inkWrite?.(chalk.dim(stripAnsi(log)));
     }
   }
 
