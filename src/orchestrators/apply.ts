@@ -9,6 +9,7 @@ import { Reporter } from '../ui/reporters/reporter.js';
 import { SleepInhibitor } from '../utils/sleep-inhibitor.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { PlanOrchestrator } from './plan.js';
+import { RunStats } from '../telemetry/run-stats.js';
 import { templateUsage } from '../templates/template-usage.js';
 import type { TargetKind } from '../parser/resolver.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
@@ -101,6 +102,7 @@ export const ApplyOrchestrator = {
 
       if (!args.noProgress) ctx.processFinished(ProcessName.APPLY);
 
+      RunStats.recordApplyResult(filteredPlan, applyResult, pluginManager);
       applyResult.notices = NoticeEvaluator.forApply(project, applyResult);
       await reporter.displayApplyComplete(applyResult);
 

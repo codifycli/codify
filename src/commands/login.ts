@@ -31,6 +31,7 @@ For more information, visit: https://codifycli.com/docs/commands/login
     await LoginOrchestrator.run({ username: flags.username, password: flags.password });
     console.log(chalk.green('\nSuccessfully logged in!'))
 
+    await this.trackCompleted('success');
     process.exit(0);
   }
 }

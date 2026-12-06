@@ -46,6 +46,8 @@ export class ToolHost {
   readonly artifacts = new Store<ReadonlyMap<null | string, readonly ReactNode[]>>(new Map());
 
   threadId: null | string = null;
+  /** Counts for the session's telemetry (prompt_session_completed): never the prompts or configs */
+  readonly stats = { applies: 0, appliesFailed: 0, plans: 0, turns: 0 };
   private artifactTarget: null | string = null;
 
   readonly reporter: DefaultReporter;
@@ -104,6 +106,7 @@ export class ToolHost {
   codifyPlan = async (args: { config: string }) => {
     this.reporter.silent = true;
     try {
+      this.stats.plans++;
       return await codifyPlanTool(args, { threadId: this.requireThread() });
     } finally {
       this.reporter.silent = false;
@@ -115,7 +118,13 @@ export class ToolHost {
     this.artifactTarget = toolCallId;
     this.reporter.silent = true;
     try {
-      return await codifyApplyTool(args, { reporter: this.reporter, threadId: this.requireThread() });
+      this.stats.applies++;
+      const result = await codifyApplyTool(args, { reporter: this.reporter, threadId: this.requireThread() });
+      if (result.status === 'error' || result.resources?.some((r) => r.error)) {
+        this.stats.appliesFailed++;
+      }
+
+      return result;
     } finally {
       // The machine may have changed
       this.inspectTool.invalidate();

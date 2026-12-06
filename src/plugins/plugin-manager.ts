@@ -39,6 +39,8 @@ export class PluginManager {
   private plugins = new Map<PluginName, Plugin>()
   private resourceToPluginMapping = new Map<string, string>()
   private pluginToResourceMapping = new Map<string, string[]>()
+  // Plugins loaded from a file path (local development or a private plugin) instead of the registry
+  private localPluginNames = new Set<string>()
   private unregisterKillListeners: (() => void) | null = null;
 
   async initialize(project: Project | null, secureMode = false, verbosityLevel = 0): Promise<ResourceDefinitionMap> {
@@ -70,6 +72,21 @@ export class PluginManager {
     this.plugins.clear();
     this.unregisterKillListeners?.();
     this.unregisterKillListeners = null;
+  }
+
+  /**
+   * Whether the type comes from the official registry plugin (`default`). Telemetry only reports these type names:
+   * types of other plugins could reveal private tooling.
+   */
+  isOfficialResourceType(type: string): boolean {
+    const pluginName = this.resourceToPluginMapping.get(type);
+    return pluginName === 'default' && !this.localPluginNames.has(pluginName);
+  }
+
+  /** The version of the plugin that owns the type */
+  getPluginVersion(type: string): string | undefined {
+    const pluginName = this.resourceToPluginMapping.get(type);
+    return pluginName ? this.plugins.get(pluginName)?.version : undefined;
   }
 
   async validate(project: Project): Promise<ValidateResponseData[]> {
@@ -258,6 +275,12 @@ export class PluginManager {
       ...isBeta ? BETA_DEFAULT_PLUGINS : DEFAULT_PLUGINS,
       ...project?.projectConfig?.plugins,
     };
+
+    for (const [name, version] of Object.entries(pluginDefinitions)) {
+      if (version.endsWith('.js') || version.endsWith('.ts')) {
+        this.localPluginNames.add(name);
+      }
+    }
 
     return PluginResolver.resolveAll(pluginDefinitions);
   }

@@ -59,7 +59,7 @@ For more information, visit: https://codifycli.com/docs/commands/destory`
       .filter((r) => r.type === 'arg')
       .map((r) => r.input);
 
-    await DestroyOrchestrator.run({
+    const status = await DestroyOrchestrator.run({
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
@@ -70,6 +70,9 @@ For more information, visit: https://codifycli.com/docs/commands/destory`
       allowSleep: flags['allow-sleep'],
     }, this.reporter)
 
-    process.exit(0);
+    await this.trackCompleted(
+      status === 'failed' ? 'failed' : status === 'declined' ? 'cancelled' : status === 'no-changes' ? 'no_changes' : 'success'
+    );
+    process.exit(status === 'failed' ? 1 : 0);
   }
 }

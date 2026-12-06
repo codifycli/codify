@@ -12,6 +12,8 @@ export const config = {
 
   dashboardUrl: 'https://dashboard.codifycli.com',
   apiUrl: 'https://api.codifycli.com',
+  // Anonymous usage stats (src/telemetry). The API forwards them to Mixpanel.
+  telemetryUrl: process.env.CODIFY_TELEMETRY_URL ?? 'https://api.codifycli.com',
   supabaseUrl: process.env.CODIFY_SUPABASE_URL ?? 'https://kdctbvqvqjfquplxhqrm.supabase.co',
   // Public (publishable) key: used only to create and refresh anonymous sessions for `codify prompt`
   supabasePublishableKey: process.env.CODIFY_SUPABASE_PUBLISHABLE_KEY ?? 'sb_publishable_vxI27FvatSnyEhCenFvUOQ_JNQuay14',
