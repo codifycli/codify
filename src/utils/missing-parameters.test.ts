@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { PLACEHOLDER_VALUE as P } from '../entities/missing-parameter.js';
 import {
   coerceParameterValue,
+  describeForm,
   findMissingParameters,
   formatListItem,
   formatParameterPath,
   lastListItem,
+  parameterForm,
   setValueAtPath,
+  singular,
   splitListInput,
 } from './missing-parameters.js';
 
@@ -333,5 +336,71 @@ describe('setValueAtPath', () => {
   it('Creates missing intermediates', () => {
     expect(setValueAtPath(undefined, [0, 'name'], 'x')).toEqual([{ name: 'x' }]);
     expect(setValueAtPath(undefined, ['a', 'b'], 1)).toEqual({ a: { b: 1 } });
+  });
+});
+
+describe('parameterForm', () => {
+  it('asks lists of objects item by item, with the keys that fit on one line', () => {
+    const { form } = describeForm({
+      properties: {
+        aliases: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { alias: { type: 'string' }, value: { type: 'string' }, nested: { type: 'object', properties: {} } },
+            required: ['alias', 'value'],
+          },
+        },
+      },
+    }, ['aliases']);
+
+    expect(form).toEqual({
+      kind: 'list',
+      itemLabel: 'Alias',
+      fields: [
+        { key: 'alias', label: 'Alias', type: 'string', itemsType: undefined, description: undefined, enum: undefined, required: true },
+        { key: 'value', label: 'Value', type: 'string', itemsType: undefined, description: undefined, enum: undefined, required: true },
+      ],
+    });
+  });
+
+  it('asks objects with known keys as a group and keeps their allowed values', () => {
+    const { form } = parameterForm({
+      type: 'object',
+      properties: { position: { type: 'string', enum: ['left', 'bottom'] }, iconSize: { type: 'integer', title: 'Icon size (px)' } },
+    });
+
+    expect(form).toMatchObject({
+      kind: 'object',
+      fields: [
+        { key: 'position', label: 'Position', enum: ['left', 'bottom'], required: false },
+        { key: 'iconSize', label: 'Icon size (px)', type: 'integer' },
+      ],
+    });
+  });
+
+  it('asks objects of free keys with simple values as KEY=value', () => {
+    expect(parameterForm({ type: 'object', additionalProperties: { type: 'string' } }).form).toEqual({ kind: 'keyValue', valueType: 'string' });
+  });
+
+  it('skips free-form settings, documents and objects without simple keys', () => {
+    expect(parameterForm({ type: 'object', propertyNames: { type: 'string' }, additionalProperties: {} }).skip).toBe(true);
+    expect(parameterForm({ type: 'string', contentMediaType: 'text/markdown' }).skip).toBe(true);
+    expect(parameterForm({ type: 'object', properties: { gateway: { type: 'object', properties: {} } } }).skip).toBe(true);
+    expect(parameterForm({ type: 'array', items: { type: 'object', additionalProperties: {} } }).skip).toBe(true);
+    expect(parameterForm({ type: 'array', items: { type: 'string' } })).toEqual({});
+  });
+
+  it('makes item labels singular', () => {
+    expect(['Aliases', 'Symlinks', 'Entries', 'Clone', 'Vars'].map(singular)).toEqual(['Alias', 'Symlink', 'Entry', 'Clone', 'Var']);
+  });
+});
+
+describe('coerceParameterValue key=value', () => {
+  it('reads KEY=value pairs into an object of the value type', () => {
+    expect(coerceParameterValue('A=1 B="two words" C=x=y', 'object', 'string')).toEqual({ A: '1', B: 'two words', C: 'x=y' });
+    expect(coerceParameterValue('PORT=8080', 'object', 'number')).toEqual({ PORT: 8080 });
+    expect(coerceParameterValue('{"A": 1}', 'object')).toEqual({ A: 1 });
+    expect(coerceParameterValue('not pairs', 'object')).toBe('not pairs');
   });
 });

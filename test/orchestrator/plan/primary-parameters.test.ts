@@ -17,13 +17,13 @@ const schema = {
   },
 };
 
-function initializationResult(resources: ResourceConfig[], primaryParameters?: string[]): InitializationResult {
+function initializationResult(resources: ResourceConfig[], primaryParameters?: string[], resourceSchema: Record<string, unknown> = schema): InitializationResult {
   return {
     project: new Project(null, resources, []),
     resourceDefinitions: new Map([['homebrew', { type: 'homebrew', dependencies: [], primaryParameters }]]),
     pluginManager: {
       getMultipleResourceInfo: async (types: string[]) => types.map((type) => ResourceInfo.fromResponseData({
-        plugin: 'default', type, schema, allowMultiple: false,
+        plugin: 'default', type, schema: resourceSchema, allowMultiple: false,
       })),
     },
   } as unknown as InitializationResult;
@@ -93,5 +93,36 @@ describe('Optional parameters of resources applied by name (primaryParameters)',
 
     expect(requests[0].parameters.map((p) => p.path)).toEqual([['casks']]);
     expect(resource.parameters).toEqual({ formulae: ['git'] });
+  });
+
+  it('asks objects and lists of objects as groups and skips settings files and documents', async () => {
+    const groupSchema = {
+      type: 'object',
+      properties: {
+        aliases: {
+          type: 'array',
+          items: { type: 'object', properties: { alias: { type: 'string' }, value: { type: 'string' } }, required: ['alias', 'value'] },
+        },
+        env: { type: 'object', additionalProperties: { type: 'string' } },
+        settings: { type: 'object', additionalProperties: {} },
+        claudeMd: { type: 'string', contentMediaType: 'text/markdown' },
+      },
+    };
+    const resource = ResourceConfig.namedOnCommandLine('homebrew');
+    let requests: ResourceMissingParameters[] = [];
+
+    await MissingParametersResolver.run(
+      initializationResult([resource], ['aliases', 'env', 'settings', 'claudeMd'], groupSchema),
+      terminalReporter((r) => {
+        requests = r;
+        return [[JSON.stringify([{ alias: 'll', value: 'ls -l' }]), 'EDITOR=vim PAGER="less -R"']];
+      }),
+    );
+
+    expect(requests[0].parameters.map((p) => [p.path[0], p.form?.kind])).toEqual([['aliases', 'list'], ['env', 'keyValue']]);
+    expect(resource.parameters).toEqual({
+      aliases: [{ alias: 'll', value: 'ls -l' }],
+      env: { EDITOR: 'vim', PAGER: 'less -R' },
+    });
   });
 });
