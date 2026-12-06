@@ -247,6 +247,16 @@ Parse → TemplateExpander.expand() → PluginManager.initialize() → os/distro
 - Resource types need the plugins before the project exists: `PluginInitOrchestrator.run` initializes them once, lazily, through the `getResourceTypes` callback (with a null project; only files can declare plugins).
 - `--path` can't be combined with targets. `codify test` still takes a single path.
 
+## Template Browser (`codify template`)
+
+`codify template [query]` (alias `templates`) browses the marketplace's templates in the terminal and applies the one picked; `codify apply` / `codify plan` open the same browser instead of failing when their target isn't found.
+
+- **Data**: `GET /v1/templates?q=&sort=&os=&limit=` of the API worker (`codify-infrastructure`, wraps the marketplace's `search_marketplace_templates`), through `DashboardApiClient.listTemplates`. Summaries only; the picked template is fetched with `getTemplate`. `TemplateBrowser.search` (`src/templates/template-browser.ts`): without a query the 5 most applied templates (with at least one apply) are `popular` and the rest are alphabetical; with a query the matches by relevance, or every template when nothing matches (`searched: false`, ex: a misspelled name). Filtered by the machine's OS.
+- **UI**: `ui/components/template-browser/template-browser.tsx` (`RenderStatus.PROMPT_TEMPLATE_BROWSER`): type to search (debounced), arrows / page keys move, enter picks, esc cancels. The list is windowed to the terminal's height.
+- **Reporter**: `Reporter.promptTemplateSelection` is optional. Only `DefaultReporter` has it, and it resolves null when embedded in the chat or without a TTY, so Plain / Json / the agent's tools keep the error. `codify template` without a TTY (or `-o json` / `-o plain`) lists the templates instead.
+- **Fallback** (`offerTemplateBrowser`, set only by the `apply` and `plan` commands): `CodifyResolver.offerTemplate` runs for a single target that isn't a file, resource type or template (`--template` names as well), with the name as the search, and for a bare `codify apply` in a directory without codify files (after the logged-in default document). Never for path-like targets or `--path`: those are most likely a mistyped file name. Cancelling throws the original error. The picked template continues the same run (the plugins are already initialized).
+- `ApplyCommand` (`src/common/apply-command.ts`) holds the apply step shared by `apply` and `template`. `CODIFY_API_URL` overrides the API (tests, local workers).
+
 ## Variables and Conditions Architecture
 
 `{ "type": "variable", "name": "siteType", "valueType": "enum", "options": [...], "default"?, "label"?, "description"?, "sensitive"?, "when"? }` is a core config block (`ConfigType.VARIABLE`, `src/entities/variable-config.ts`, validated against `VariableSchema`). It is never sent to a plugin. `valueType` is `text` (default), `number`, `boolean`, `enum` or `multiEnum`. Values are asked on every run and never saved. `name` is the identifier (`[\w-]+`) used by references, conditions and `--var`; `label` (any text, defaults to the name) is the question shown when asking and `description` the help text under it, so wording can change without breaking references.

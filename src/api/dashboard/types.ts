@@ -21,3 +21,34 @@ export interface RegistryTemplate {
   versionId?: null | string;
   latestVersion?: null | string;
 }
+
+/** A template in a list (GET /v1/templates): no contents, fetch the template itself (getTemplate) for those. */
+export interface TemplateSummary {
+  id: string;
+  name: string;
+  profileName: string;
+  // `@profile/name`: what `codify apply` takes
+  fullName: string;
+  displayName: null | string;
+  description: null | string;
+  category: null | string;
+  tags: string[];
+  // The marketplace's names: macOS, linux. Empty means every OS.
+  os: string[];
+  applyCount: number;
+  weeklyApplies: number;
+  ratingAvg: null | number;
+  ratingCount: number;
+  // Resources of the latest version that run scripts (actions, ...)
+  scriptCount: number;
+  resourceTypes: string[];
+  version: null | string;
+}
+
+export type TemplateSort = 'most_used' | 'newest' | 'relevance' | 'top_rated' | 'trending';
+
+export interface TemplateList {
+  templates: TemplateSummary[];
+  // Number of matches (can be more than `templates`)
+  total: number;
+}
