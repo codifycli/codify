@@ -407,7 +407,7 @@ ${JSON.stringify(unsupportedTypeIds)}`);
     }
 
     const details = explicitlyRequested.map((info) => {
-      const supersededBy = resourceDefinitions.get(info.type)?.supersededBy;
+      const supersededBy = resourceDefinitions.get(info.type)?.import?.supersededBy;
       return supersededBy
         ? `'${info.type}' cannot be imported. Import '${supersededBy}' instead (ex: codify import ${supersededBy})`
         : `'${info.type}' cannot be imported`;

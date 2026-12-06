@@ -39,6 +39,7 @@ export class PluginManager {
   private plugins = new Map<PluginName, Plugin>()
   private resourceToPluginMapping = new Map<string, string>()
   private pluginToResourceMapping = new Map<string, string[]>()
+  private resourceDefinitions = new Map<string, ResourceDefinition>()
   // Plugins loaded from a file path (local development or a private plugin) instead of the registry
   private localPluginNames = new Set<string>()
   private unregisterKillListeners: (() => void) | null = null;
@@ -119,7 +120,7 @@ export class PluginManager {
     }
 
     const result = await plugin.getResourceInfo(type);
-    return ResourceInfo.fromResponseData(result);
+    return ResourceInfo.fromResponseData(result, this.resourceDefinitions.get(type));
   }
 
   async match(resource: ResourceConfig, array: ResourceConfig[]): Promise<ResourceConfig | null> {
@@ -317,6 +318,7 @@ export class PluginManager {
         }
 
         resourceMap.set(definition.type, definition)
+        this.resourceDefinitions.set(definition.type, definition)
       }
     }
 

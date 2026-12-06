@@ -37,7 +37,7 @@ export interface DestroyItemsSelection {
 }
 
 /**
- * Resources that manage a list of items (package managers, version managers: `destroyItemParameters` in their
+ * Resources that manage a list of items (package managers, version managers: `destroy.itemParameters` in their
  * definition) take every item with them when they are destroyed. Before a destroy, the user chooses which items to
  * remove, or to remove the resource itself.
  *
@@ -45,7 +45,7 @@ export interface DestroyItemsSelection {
  *   installed on the system are listed, none selected.
  * - Removing items is planned as a modify in stateful mode (state: the listed items, desired: without the selected
  *   ones), so the plugin only removes those. Selecting nothing leaves the resource out of the destroy.
- * - Resources that can't be removed themselves (`destroyItemsOnly`: apt, npm) only offer their items. Their destroy plan
+ * - Resources that can't be removed themselves (`destroy.mode: 'itemsOnly'`: apt, npm) only offer their items. Their destroy plan
  *   is already a removal of the declared items (or nothing when none are declared).
  * - Runs that can't prompt (reporters without promptDestroyItems, -y) keep the destroy plan as before.
  */
@@ -63,8 +63,8 @@ export const DestroyItemSelector = {
 
     const candidates = plan.resources.filter((r) => {
       const definition = resourceDefinitions.get(r.resourceType);
-      return (definition?.destroyItemParameters?.length ?? 0) > 0
-        && (r.operation === ResourceOperation.DESTROY || Boolean(definition?.destroyItemsOnly));
+      return (definition?.destroy?.itemParameters?.length ?? 0) > 0
+        && (r.operation === ResourceOperation.DESTROY || definition?.destroy?.mode === 'itemsOnly');
     });
     if (candidates.length === 0) {
       return plan;
@@ -127,7 +127,7 @@ async function buildRequest(
   definition: ResourceDefinition,
   pluginManager: PluginManager,
 ): Promise<DestroyItemsRequest> {
-  const itemParameters = definition.destroyItemParameters!;
+  const itemParameters = definition.destroy!.itemParameters!;
   const state = stateConfig?.parameters ?? {};
   const installed = await findInstalledItems(stateConfig ?? new ResourceConfig({ type: resourcePlan.resourceType }), itemParameters, pluginManager);
   const declaresItems = itemParameters.some((p) => Array.isArray(state[p]) && (state[p] as unknown[]).length > 0);
@@ -146,7 +146,7 @@ async function buildRequest(
     : null;
 
   return {
-    canDestroyResource: !definition.destroyItemsOnly,
+    canDestroyResource: definition.destroy?.mode !== 'itemsOnly',
     items,
     otherItemCount: installedCount === null ? null : Math.max(0, installedCount - items.length),
     resourceId: resourcePlan.id,

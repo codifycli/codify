@@ -602,7 +602,8 @@ function generateResourceInfo(type: string, requiredParameters?: string[]): Reso
   return ResourceInfo.fromResponseData({
     plugin: 'plugin',
     type,
-    importAndDestroy: { requiredParameters }
+    allowMultiple: false,
+    refreshInput: { requiredParameters: requiredParameters ?? null }
   })
 }
 
