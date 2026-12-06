@@ -13,6 +13,7 @@ import { TemplateExpander, templateExpander, templateLoader } from '../templates
 import { MergeWarning, TemplateResourceMerger } from '../templates/template-resource-merger.js';
 import { ShellUtils } from '../utils/shell.js';
 import { SavedValuesLoader } from '../variables/saved-values.js';
+import { RememberedAnswers } from '../variables/remembered-answers.js';
 import { ResolvedVariable, VariableResolver } from '../variables/variable-resolver.js';
 
 export interface InitializeArgs {
@@ -35,6 +36,12 @@ export interface InitializeArgs {
   resolveVariables?: boolean;
   // Values for variables (--var flags, values forwarded by the dashboard or by codify test). Used instead of asking.
   variableValues?: ResolvedVariable[];
+  // Offer the answers of previous runs as defaults and remember the answers (apply, plan, destroy; interactive only)
+  rememberAnswers?: boolean;
+  // codify destroy <template>: picks the arguments that are templates, given the resource types of the plugins. When
+  // there are any, the project is made of these templates instead of the resources of the file (which still declares
+  // the plugins).
+  templateTargets?: (resourceTypes: string[]) => string[];
   // Saved variables and secrets (${{ secrets.user.NAME }}) can be used. False for configs written by the Codify agent.
   allowSavedValues?: boolean;
   // The dashboard document being run (for secrets.file.*). Defaults to the document of a remote project.
@@ -83,7 +90,7 @@ export class PluginInitOrchestrator {
     const { project, resolvedVariables } = await PluginInitOrchestrator.parseProject(
       args,
       reporter,
-      async () => [...(await initializePlugins(null)).keys()],
+      async (project) => [...(await initializePlugins(project)).keys()],
     );
 
     const definitions = await initializePlugins(project);
@@ -103,7 +110,7 @@ export class PluginInitOrchestrator {
   private static async parseProject(
     args: InitializeArgs,
     reporter: Reporter,
-    getResourceTypes: () => Promise<string[]>,
+    getResourceTypes: (project: Project | null) => Promise<string[]>,
   ): Promise<{ project: Project; resolvedVariables: ResolvedVariable[] }> {
     if (args.forceEmptyProject) {
       return { project: Project.empty(), resolvedVariables: [] };
@@ -119,7 +126,7 @@ export class PluginInitOrchestrator {
       ? await CodifyResolver.resolveTargets({
         targets: args.targets,
         kind: args.targetKind,
-        getResourceTypes,
+        getResourceTypes: () => getResourceTypes(null),
         offerTemplateBrowser: args.offerTemplateBrowser,
       }, reporter)
       : await CodifyResolver.resolve({
@@ -130,9 +137,28 @@ export class PluginInitOrchestrator {
       }, reporter);
 
     ctx.subprocessStarted(SubProcessName.PARSE);
-    const project = await PluginInitOrchestrator.parseSource(source);
+    let project = await PluginInitOrchestrator.parseSource(source);
     project.source = source;
     ctx.subprocessFinished(SubProcessName.PARSE);
+
+    const templateNames = args.templateTargets?.(await getResourceTypes(project)) ?? [];
+    if (templateNames.length > 0) {
+      const templates = await CodifyResolver.resolveTargets({
+        targets: templateNames,
+        kind: 'template',
+        getResourceTypes: () => getResourceTypes(project),
+      }, reporter);
+      if (templates?.type !== CodifySourceType.TEMPLATE) {
+        throw new Error(`Expected templates: ${templateNames.join(', ')}`);
+      }
+
+      const fileProject = project;
+      project = PluginInitOrchestrator.projectOf(templates);
+      // The plugins declared by the file are still used (templates can't declare plugins)
+      project.projectConfig = fileProject.projectConfig;
+      project.source = templates;
+    }
+
     const resolvedVariables = await PluginInitOrchestrator.resolveVariables(project, args, reporter);
 
     return {
@@ -161,19 +187,44 @@ export class PluginInitOrchestrator {
       reporter,
     });
 
+    // Scripts (json output, no terminal) always get the same defaults
+    const memory = args.rememberAnswers && reporter.asksUserInTerminal?.()
+      ? await RememberedAnswers.load()
+      : undefined;
+
     // Reporters that can show a form ask for the variables of a file on one screen
     const variables = new VariableResolver(
       (request) => reporter.promptVariable(request),
       [...presets, ...saved.presets],
       reporter.promptVariableForm ? (form) => reporter.promptVariableForm!(form) : undefined,
       { sensitiveKeys: saved.sensitiveKeys, hints: saved.hints },
+      memory,
     );
 
     await (args.expandTemplates
       ? templateExpander.expand(project, variables)
       : TemplateExpander.resolveProjectVariables(project, variables));
+    await memory?.save();
 
     return variables.resolved;
+  }
+
+  /**
+   * `codify apply <template> [<template>|<type>...]` is a project with a template declaration per template and a
+   * resource per resource type, in the order they were passed (like a file declaring them). The templates were already
+   * fetched by the resolver. A pinned version (`@codify/nvm@1.2.0`) becomes the declaration's `version`.
+   */
+  private static projectOf(source: Extract<CodifySource, { type: CodifySourceType.TEMPLATE }>): Project {
+    return Project.create(source.targets.map((target) => {
+      if ('resourceType' in target) {
+        return new ResourceConfig({ type: target.resourceType });
+      }
+
+      const ref = parseTemplateRef(target.location);
+      const declaration = new TemplateConfig({ type: 'template', source: ref.source, version: ref.version });
+      templateLoader.seed(declaration.sourceKey, target.template);
+      return declaration;
+    }), []);
   }
 
   private static async parseSource(source: CodifySource | null): Promise<Project> {
@@ -187,13 +238,7 @@ export class PluginInitOrchestrator {
       }
 
       case CodifySourceType.TEMPLATE: {
-        // `codify apply <template>` is a project with a single template declaration. The template was already fetched
-        // by the resolver.
-        // A pinned version (`@codify/nvm@1.2.0`) becomes the declaration's `version`.
-        const ref = parseTemplateRef(source.location);
-        const declaration = new TemplateConfig({ type: 'template', source: ref.source, version: ref.version });
-        templateLoader.seed(declaration.sourceKey, source.template);
-        return Project.create([declaration], []);
+        return PluginInitOrchestrator.projectOf(source);
       }
 
       case CodifySourceType.RESOURCES: {

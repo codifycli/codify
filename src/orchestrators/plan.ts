@@ -32,6 +32,8 @@ export interface PlanArgs {
   presetParameterValues?: ResolvedParameter[];
   // Values for variables (--var). Used instead of asking.
   variableValues?: ResolvedVariable[];
+  // Offer the answers of previous runs as defaults and remember the answers (interactive only)
+  rememberAnswers?: boolean;
   // The dashboard document being run and the saved secrets approved on the dashboard (codify connect)
   documentId?: string;
   approvedSecrets?: string[];
@@ -101,7 +103,7 @@ export class PlanOrchestrator {
 
   /** `codify apply nvm` applies the resource when a template has the same name */
   static templateNameClashWarnings(project: Project): string[] {
-    if (project.source?.type !== CodifySourceType.RESOURCES) {
+    if (project.source?.type !== CodifySourceType.RESOURCES && project.source?.type !== CodifySourceType.TEMPLATE) {
       return [];
     }
 

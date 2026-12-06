@@ -265,7 +265,7 @@ function FieldInput({ field, answers, cursor }: { field: VariableFormField; answ
     return (
       <Text>
         <Text inverse> </Text>
-        {field.default !== undefined && <Text dimColor>{displayValue(field, field.default)}</Text>}
+        {field.default !== undefined && <Text dimColor>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>}
       </Text>
     );
   }
@@ -290,7 +290,7 @@ function summary(field: VariableFormField, answer: unknown): React.ReactNode {
   }
 
   if (field.default !== undefined) {
-    return <Text dimColor>{displayValue(field, field.default)}</Text>;
+    return <Text dimColor>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>;
   }
 
   return <Text dimColor>—</Text>;

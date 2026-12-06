@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { TemplateError } from '../common/errors.js';
 import { ConfigBlock, ConfigType } from '../entities/config.js';
 import { NoticeConfig } from '../entities/notice-config.js';
@@ -10,6 +12,7 @@ import { ctx } from '../events/context.js';
 import { InMemoryFile } from '../parser/entities.js';
 import { CodifyParser } from '../parser/index.js';
 import { SourceMapCache } from '../parser/source-maps.js';
+import { isUuid } from '../utils/uuid.js';
 import { VariableResolver, VariableScope } from '../variables/variable-resolver.js';
 import { ApiTemplateLoader, TemplateLoader } from './template-loader.js';
 
@@ -108,7 +111,13 @@ export class TemplateExpander {
   }
 
   private static projectScope(project: Project): VariableScope {
-    return { labels: [], location: project.codifyFiles[0] ?? 'config' };
+    const file = project.codifyFiles[0];
+    return {
+      labels: [],
+      location: file ?? 'config',
+      // A file (absolute path) or a dashboard document (id). Configs passed inline aren't remembered.
+      rememberKey: file === undefined ? undefined : `file:${isUuid(file) ? file : path.resolve(file)}`,
+    };
   }
 
   private async flatten(
@@ -156,6 +165,8 @@ export class TemplateExpander {
       const childScope: VariableScope = {
         labels: [...scope.labels, labels.get(declaration)!],
         location: `template ${declaration.source}`,
+        // Without the version: answers carry over to newer versions of the template
+        rememberKey: `template:${declaration.source}`,
         passed: declaration.resolvedVariables,
         passedSensitive: declaration.resolvedSensitiveVariables,
       };

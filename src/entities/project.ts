@@ -9,7 +9,7 @@ import {
   TypeNotFoundError
 } from '../common/errors.js';
 import { ctx } from '../events/context.js';
-import { type CodifySource, CodifySourceType } from '../parser/entities.js';
+import { type CodifySource, CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { SourceMapCache } from '../parser/source-maps.js';
 import { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { DependencyGraphResolver } from '../utils/dependency-graph-resolver.js';
@@ -148,8 +148,10 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     return this.source?.type === CodifySourceType.TEMPLATE;
   }
 
+  /** The templates passed on the command line (`codify apply a b`), comma separated. Undefined for files. */
   get templateName(): string | undefined {
-    return this.source?.type === CodifySourceType.TEMPLATE ? this.source.template.name : undefined;
+    const templates = sourceTemplates(this.source);
+    return templates.length > 0 ? templates.map((t) => t.template.name).join(', ') : undefined;
   }
 
   filterInPlace(ids: string[]): Project {

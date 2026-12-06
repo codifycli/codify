@@ -5,6 +5,7 @@ import { Project } from '../entities/project.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { ResourceInfo } from '../entities/resource-info.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
+import { CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
@@ -24,6 +25,8 @@ export interface DestroyArgs {
   allowSleep?: boolean;
   // Values for variables (--var). Used instead of asking.
   variableValues?: ResolvedVariable[];
+  // Offer the answers of previous runs as defaults and remember the answers (interactive only)
+  rememberAnswers?: boolean;
   // The dashboard document being run and the saved secrets approved on the dashboard (codify connect)
   documentId?: string;
   approvedSecrets?: string[];
@@ -33,22 +36,33 @@ export class DestroyOrchestrator {
 
   /** Returns how the destroy ended. The command maps it to the exit code. */
   static async run(args: DestroyArgs, reporter: Reporter): Promise<'declined' | 'destroyed' | 'failed' | 'no-changes'> {
-    const typeIds = args.typeIds?.filter(Boolean)
+    const allIds = args.typeIds?.filter(Boolean) ?? [];
     ctx.processStarted(ProcessName.PLAN)
 
-    const initializationResult = await PluginInitOrchestrator.run(
-      { ...args, allowEmptyProject: true, expandTemplates: true },
-      reporter
-    );
+    const initializationResult = await PluginInitOrchestrator.run({
+      ...args,
+      allowEmptyProject: true,
+      expandTemplates: true,
+      // codify destroy <template>: the resources of the template (with the same variable values as the apply)
+      templateTargets: (resourceTypes) => allIds.filter((id) => DestroyOrchestrator.isTemplateName(id, resourceTypes)),
+    }, reporter);
     const { pluginManager, project } = initializationResult;
 
-    if ((!typeIds || typeIds.length === 0) && project.isEmpty()) {
-      throw new Error('At least one resource [type] must be specified. Ex: "codify destroy homebrew". Or the destroy command must be run in a directory with a valid codify file')
+    const templateNames = new Set(project.source?.type === CodifySourceType.TEMPLATE
+      ? sourceTemplates(project.source).map((t) => t.location)
+      : []);
+    const typeIds = allIds.filter((id) => !templateNames.has(id));
+
+    if (typeIds.length === 0 && templateNames.size === 0 && project.isEmpty()) {
+      throw new Error('At least one resource [type] or template must be specified. Ex: "codify destroy homebrew". Or the destroy command must be run in a directory with a valid codify file')
     }
 
-    const { plan, destroyProject } = (!typeIds || typeIds.length === 0)
+    const { plan, destroyProject } = (typeIds.length === 0)
       ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, args.autoApproveAll)
-      : await DestroyOrchestrator.destroySpecificResources(typeIds, reporter, initializationResult)
+      : (templateNames.size > 0
+        ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, args.autoApproveAll,
+          await DestroyOrchestrator.specificResources(typeIds, reporter, initializationResult))
+        : await DestroyOrchestrator.destroySpecificResources(typeIds, reporter, initializationResult))
 
     ctx.processFinished(ProcessName.DESTROY)
 
@@ -103,6 +117,22 @@ export class DestroyOrchestrator {
     }
   }
 
+  /**
+   * A template (not a resource type): `@profile/name` always, a bare name when it isn't a resource type, a wildcard or
+   * `type.name`. Resource types win over templates with the same name, like for apply.
+   */
+  static isTemplateName(id: string, resourceTypes: string[]): boolean {
+    if (id.startsWith('@')) {
+      return true;
+    }
+
+    if (id.includes('*') || id.includes('?')) {
+      return false;
+    }
+
+    return !resourceTypes.includes(id.split('.').at(0) ?? '');
+  }
+
   /** This method is responsible for generating a plan for specific resources specified by the user */
   private static async destroySpecificResources(
     typeIds: string[],
@@ -110,13 +140,7 @@ export class DestroyOrchestrator {
     initializeResult: InitializationResult
   ): Promise<{ plan: Plan, destroyProject: Project }> {
     const { project, pluginManager, resourceDefinitions } = initializeResult;
-
-    // TODO: In the future if a user supplies resourceId.name (naming a specific resource) destroy that resource instead of stripping the name out.
-    const matchedTypes = this.matchTypeIds(typeIds.map((id) => id.split('.').at(0) ?? ''), [...resourceDefinitions.keys()])
-    await DestroyOrchestrator.validateTypeIds(matchedTypes, project, pluginManager, resourceDefinitions);
-
-    const resourceInfoList = (await pluginManager.getMultipleResourceInfo(matchedTypes));
-    const resourcesToDestroy = await DestroyOrchestrator.getDestroyParameters(reporter, initializeResult, resourceInfoList);
+    const resourcesToDestroy = await DestroyOrchestrator.specificResources(typeIds, reporter, initializeResult);
 
     const destroyProject = new Project(
       null,
@@ -132,11 +156,31 @@ export class DestroyOrchestrator {
     return { plan, destroyProject };
   }
 
-  /** This method is responsible for generating the plan when no args are specified (ie: destroy all resources inside a codify.json file) **/
+  /** The resources of the resource types specified by the user, with the values that identify them */
+  private static async specificResources(
+    typeIds: string[],
+    reporter: Reporter,
+    initializeResult: InitializationResult
+  ): Promise<ResourceConfig[]> {
+    const { project, pluginManager, resourceDefinitions } = initializeResult;
+
+    // TODO: In the future if a user supplies resourceId.name (naming a specific resource) destroy that resource instead of stripping the name out.
+    const matchedTypes = this.matchTypeIds(typeIds.map((id) => id.split('.').at(0) ?? ''), [...resourceDefinitions.keys()])
+    await DestroyOrchestrator.validateTypeIds(matchedTypes, project, pluginManager, resourceDefinitions);
+
+    const resourceInfoList = (await pluginManager.getMultipleResourceInfo(matchedTypes));
+    return DestroyOrchestrator.getDestroyParameters(reporter, initializeResult, resourceInfoList);
+  }
+
+  /**
+   * This method is responsible for generating the plan when no args are specified (ie: destroy all resources inside a
+   * codify.json file), or for templates (every resource of the templates, plus the resource types also specified).
+   */
   private static async destroyExistingProject(
     reporter: Reporter,
     initializeResult: InitializationResult,
     autoApproveAll?: boolean,
+    additionalResources: ResourceConfig[] = [],
   ): Promise<{ plan: Plan, destroyProject: Project }> {
     const { pluginManager, project, resourceDefinitions } = initializeResult;
 
@@ -149,7 +193,10 @@ export class DestroyOrchestrator {
     // Must happen before planning: the condition of an action from a template runs during the plan
     await TemplateCommandApproval.ensureApproved(project, reporter, { autoApproveAll });
 
-    const destroyProject = project.toDestroyProject();
+    const toDestroy = additionalResources.length > 0
+      ? Object.assign(new Project(project.projectConfig, [...project.resourceConfigs, ...additionalResources], project.codifyFiles, project.sourceMaps), { source: project.source })
+      : project;
+    const destroyProject = toDestroy.toDestroyProject();
     destroyProject.resolveDependenciesAndCalculateEvalOrder(resourceDefinitions);
 
     const plan = await ctx.subprocess(ProcessName.PLAN, () =>
