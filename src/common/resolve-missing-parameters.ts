@@ -99,7 +99,7 @@ export const MissingParametersResolver = {
       if (resource.namedOnCommandLine && reporter.asksUserInTerminal?.()) {
         missing.push(...MissingParametersResolver.optionalParameters(
           resource,
-          resourceDefinitions.get(resource.type)?.promptOnApplyParameters ?? [],
+          resourceDefinitions.get(resource.type)?.primaryParameters ?? [],
           resourceInfo.schema,
           missing,
         ));
@@ -153,7 +153,7 @@ export const MissingParametersResolver = {
   },
 
   /**
-   * The optional parameters asked when the resource is applied by name (ResourceDefinition.promptOnApplyParameters)
+   * The optional parameters asked when the resource is applied by name (ResourceDefinition.primaryParameters)
    * that have no value yet and aren't already asked.
    */
   optionalParameters(
