@@ -451,6 +451,7 @@ export class DefaultReporter implements Reporter {
   }
 
   async displayPlan(plan: Plan): Promise<void> {
+    store.set(store.planChanges, plan.filterNoopResources().resources.length);
     await this.updateRenderState(RenderStatus.DISPLAY_PLAN, plan);
   }
 

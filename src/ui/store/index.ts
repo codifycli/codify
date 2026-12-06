@@ -70,6 +70,8 @@ export const store = new class {
   isSleepPrevented = new Atom(false)
   /** A resource apply that is taking a while: shown as a live window of its last lines (CommandOutputMonitor) */
   slowResource = new Atom<SlowResourceState | null>(null)
+  /** Resources the plan changes: the progress view shows how many of them are done */
+  planChanges = new Atom(0)
 
   get<Value>(atom: Atom<Value>): Value {
     return atom.get();

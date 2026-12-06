@@ -1,3 +1,4 @@
+import { ResourceOperation } from '@codifycli/schemas';
 import { Box, Text } from 'ink';
 import React from 'react';
 
@@ -5,6 +6,7 @@ import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
 import { templateOriginLabel } from '../../template-origin.js';
+import { Badge } from '../../theme.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
 import { ResourceText } from './resource-text.js';
@@ -15,14 +17,26 @@ export function PlanComponent(props: {
   const filteredPlan = props.plan.filterNoopResources();
   const hasAutoAdded = filteredPlan.resources.some((p) => requiredByOf(props.plan, p).length > 0);
 
+  const count = (...operations: ResourceOperation[]) =>
+    filteredPlan.resources.filter((p) => operations.includes(p.operation)).length;
+  const changes = filteredPlan.resources.length;
+  const created = count(ResourceOperation.CREATE);
+  const modified = count(ResourceOperation.MODIFY, ResourceOperation.RECREATE);
+  const destroyed = count(ResourceOperation.DESTROY);
+  const templateName = props.plan.project.templateName;
+
   return <Box flexDirection="column">
-    <Box borderColor="green" borderStyle="round">
-      <Text>Codify Plan</Text>
+    <Box marginBottom={1}>
+      <Text>
+        <Badge>Plan</Badge>
+        {templateName && <Text bold>{`  ${templateName}`}</Text>}
+        <Text dimColor>{`  ${changes} ${changes === 1 ? 'change' : 'changes'}`}</Text>
+        {created > 0 && <Text color="green">{`  +${created}`}</Text>}
+        {modified > 0 && <Text color="yellow">{`  ~${modified}`}</Text>}
+        {destroyed > 0 && <Text color="red">{`  -${destroyed}`}</Text>}
+      </Text>
     </Box>
-    <Text>{props.plan.project.templateName ? `Template: ${props.plan.project.templateName}` : `Path: ${props.plan.project.codifyFiles}`}</Text>
-    <Text>The following actions will be performed: </Text>
-    <Text> </Text>
-    <Box flexDirection="column" marginLeft={1}>{
+    <Box flexDirection="column">{
         filteredPlan.resources.map((p, idx) =>
           <Box flexDirection="column" key={idx} marginBottom={1}>
             <Box gap={1}>
@@ -38,10 +52,10 @@ export function PlanComponent(props: {
           </Box>
         )
     }</Box>
-    {hasAutoAdded && <Box marginBottom={1} marginLeft={1}>
+    {hasAutoAdded && <Box marginBottom={1}>
       <Text><Text color={AUTO_ADDED_COLOR}>*</Text><Text dimColor> {AUTO_ADDED_HINT}</Text></Text>
     </Box>}
-    {props.plan.warnings.length > 0 && <Box flexDirection="column" marginLeft={1}>
+    {props.plan.warnings.length > 0 && <Box flexDirection="column">
       <Text bold color="yellow">Warnings</Text>
       {props.plan.warnings.map((w, idx) => <Text color="yellow" key={idx}>- {w}</Text>)}
     </Box>}
