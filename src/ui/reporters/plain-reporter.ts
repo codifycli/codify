@@ -6,7 +6,8 @@ import { PluginError } from '../../common/errors.js';
 import { ApplyResult } from '../../entities/apply-result.js';
 import { type Notice } from '../../notices/notice-evaluator.js';
 import { formatNotices } from '../notice-formatter.js';
-import { MissingParameterPrompt, ResourceMissingParameters } from '../../entities/missing-parameter.js';
+import { MissingParameterPrompt, ParameterForm, ResourceMissingParameters, SubParameter } from '../../entities/missing-parameter.js';
+import { coerceParameterValue } from '../../utils/missing-parameters.js';
 import { Plan } from '../../entities/plan.js';
 import { applyEntryChalkColor, applyEntryLabel } from '../apply-result-formatter.js';
 import { formatApplyOutput, formatApplyValidationError } from '../plugin-error-formatter.js';
@@ -243,6 +244,11 @@ export class PlainReporter implements Reporter {
           ctx.log(chalk.dim(parameter.description));
         }
 
+        if (parameter.form?.kind === 'object' || parameter.form?.kind === 'list') {
+          resourceAnswers.push(await this.askGroup(parameter));
+          continue;
+        }
+
         const question = `${parameter.label}${plainInputHint(parameter)}: `;
         resourceAnswers.push(await (parameter.sensitive ? this.questionHidden(question) : this.question(question)));
       }
@@ -251,6 +257,62 @@ export class PlainReporter implements Reporter {
     }
 
     return answers;
+  }
+
+  /**
+   * Objects are asked key by key, lists of objects item by item (Enter on the first key of an item ends the list).
+   * Returns JSON, or '' when nothing was entered.
+   */
+  private async askGroup(parameter: MissingParameterPrompt): Promise<string> {
+    const form = parameter.form as Extract<ParameterForm, { fields: SubParameter[] }>;
+    const askItem = async (prefix: string, isFirstOptional: boolean): Promise<Record<string, unknown>> => {
+      const item: Record<string, unknown> = {};
+      for (const [idx, sub] of form.fields.entries()) {
+        const optional = !sub.required || (idx === 0 && isFirstOptional);
+        let answer = '';
+        do {
+          const hints = [
+            ...(sub.enum && sub.type !== 'boolean' ? [`one of ${sub.enum.join(', ')}`] : []),
+            ...(sub.type === 'boolean' ? ['yes or no'] : []),
+            ...(sub.type === 'array' ? ['separate items with spaces'] : []),
+            ...(optional ? ['optional'] : []),
+          ];
+          // eslint-disable-next-line no-await-in-loop
+          answer = (await this.question(`${prefix}${sub.label}${hints.length > 0 ? ` (${hints.join(', ')})` : ''}: `)).trim();
+        } while (answer === '' && !optional);
+
+        // An empty first key ends the list
+        if (answer === '' && idx === 0 && isFirstOptional && Object.keys(item).length === 0) {
+          return {};
+        }
+
+        if (answer !== '') {
+          item[sub.key] = coerceParameterValue(answer, sub.type, sub.itemsType);
+        }
+      }
+
+      return item;
+    };
+
+    if (form.kind === 'object') {
+      ctx.log(`${parameter.label}${parameter.reason === 'optional' ? chalk.dim(' (optional: press Enter to skip each setting)') : ''}`);
+      const object = await askItem('  ', false);
+      return Object.keys(object).length > 0 ? JSON.stringify(object) : '';
+    }
+
+    ctx.log(`${parameter.label}${chalk.dim(` (add one ${form.itemLabel.toLowerCase() || 'item'} at a time, press Enter on an empty ${form.fields[0]?.label ?? 'value'} to finish)`)}`);
+    const items: Array<Record<string, unknown>> = [];
+    for (;;) {
+      // eslint-disable-next-line no-await-in-loop
+      const item = await askItem(`  ${form.itemLabel || 'Item'} ${items.length + 1} › `, parameter.reason === 'optional' || items.length > 0);
+      if (Object.keys(item).length === 0) {
+        break;
+      }
+
+      items.push(item);
+    }
+
+    return items.length > 0 ? JSON.stringify(items) : '';
   }
 
   asksUserInTerminal(): boolean {
@@ -445,7 +507,9 @@ function plainInputHint(parameter: MissingParameterPrompt): string {
     ...(parameter.type === 'array' ? ['separate items with spaces'] : []),
     ...(parameter.type === 'number' || parameter.type === 'integer' ? ['a number'] : []),
     ...(parameter.type === 'boolean' ? ['yes or no'] : []),
-    ...(parameter.type === 'object' ? ['a JSON object'] : []),
+    ...(parameter.form?.kind === 'keyValue' ? ['KEY=value pairs separated by spaces'] : []),
+    ...(parameter.type === 'object' && parameter.form?.kind !== 'keyValue' ? ['a JSON object'] : []),
+    ...(parameter.enum && parameter.type !== 'boolean' ? [`one of ${parameter.enum.join(', ')}`] : []),
     ...(parameter.reason === 'optional' ? ['optional: press Enter to skip'] : []),
   ];
 

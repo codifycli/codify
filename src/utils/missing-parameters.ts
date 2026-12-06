@@ -3,8 +3,11 @@ import {
   MissingParameterChoice,
   MissingParametersResult,
   PLACEHOLDER_VALUE,
+  ParameterForm,
   ParameterPath,
+  SubParameter,
 } from '../entities/missing-parameter.js';
+import { parameterLabel } from '../ui/parameter-label.js';
 
 type Schema = Record<string, any>;
 
@@ -74,7 +77,17 @@ export function coerceParameterValue(value: unknown, type?: string, itemsType?: 
     }
 
     case 'object': {
-      return tryParseJson(trimmed) ?? value;
+      if (trimmed.startsWith('{')) {
+        return tryParseJson(trimmed) ?? value;
+      }
+
+      // KEY=value pairs (see ParameterForm keyValue). Values are converted to the type of the object's values.
+      const pairs = splitListInput(trimmed).map((pair) => pair.split(/=(.*)/s));
+      if (pairs.length > 0 && pairs.every(([key, rest]) => key && rest !== undefined)) {
+        return Object.fromEntries(pairs.map(([key, rest]) => [key, coerceParameterValue(rest, itemsType)]));
+      }
+
+      return value;
     }
 
     default: {
@@ -380,6 +393,96 @@ function findPlaceholderPaths(value: unknown, path: ParameterPath): ParameterPat
   }
 
   return [];
+}
+
+/**
+ * How a parameter is asked (see {@link ParameterForm}). `skip` when it can't be typed in a terminal: objects with free
+ * nested values (settings files), objects and lists without a key that fits on one line, and documents
+ * (contentMediaType, ex: a CLAUDE.md). Undefined for values typed on one line.
+ */
+export function parameterForm(schema: Schema | undefined): { form?: ParameterForm; skip?: boolean } {
+  if (!isObject(schema)) {
+    return {};
+  }
+
+  if (schema.contentMediaType !== undefined) {
+    return { skip: true };
+  }
+
+  const type = firstType(schema);
+  if (type === 'object') {
+    if (isObject(schema.properties) && Object.keys(schema.properties).length > 0) {
+      const fields = subParameters(schema);
+      return fields.length > 0 ? { form: { kind: 'object', fields } } : { skip: true };
+    }
+
+    const valueType = isObject(schema.additionalProperties) ? firstType(schema.additionalProperties) : undefined;
+    return valueType && SIMPLE_TYPES.has(valueType)
+      ? { form: { kind: 'keyValue', valueType } }
+      : { skip: true };
+  }
+
+  if (type === 'array' && isObject(schema.items) && firstType(schema.items) === 'object') {
+    const fields = isObject(schema.items.properties) ? subParameters(schema.items) : [];
+    return fields.length > 0 ? { form: { kind: 'list', fields, itemLabel: '' } } : { skip: true };
+  }
+
+  return {};
+}
+
+const SIMPLE_TYPES = new Set(['boolean', 'integer', 'number', 'string']);
+
+/** The keys of an object schema that can be typed on one line (text, numbers, yes / no, lists of those) */
+function subParameters(schema: Schema): SubParameter[] {
+  const required = new Set((schema.required ?? []) as string[]);
+  return Object.entries(schema.properties as Record<string, Schema>)
+    .filter(([, property]) => isObject(property) && property.contentMediaType === undefined && property.const === undefined)
+    .map(([key, property]) => ({ key, property, ...describeSchema(property) }))
+    .filter(({ type, itemsType }) => (type !== undefined && SIMPLE_TYPES.has(type))
+      || (type === 'array' && (itemsType === undefined || SIMPLE_TYPES.has(itemsType))))
+    .map(({ key, property, type, itemsType, description, title }) => ({
+      key,
+      label: parameterLabel(key, title),
+      type,
+      itemsType,
+      description,
+      enum: enumValues(property),
+      required: required.has(key),
+    }));
+}
+
+/** The values allowed by a schema (enum, or one const per oneOf / anyOf branch) */
+export function enumValues(schema: Schema | undefined): string[] | undefined {
+  if (!isObject(schema)) {
+    return undefined;
+  }
+
+  const values = flattenCompositions(schema).flatMap((s) => [
+    ...(Array.isArray(s.enum) ? s.enum : []),
+    ...(s.const === undefined ? [] : [s.const]),
+  ]).filter((v) => typeof v === 'string' || typeof v === 'number');
+
+  return values.length > 0 ? [...new Set(values.map(String))] : undefined;
+}
+
+/** Ex: aliases => alias, symlinks => symlink, entries => entry */
+export function singular(word: string): string {
+  if (/ies$/i.test(word)) return word.replace(/ies$/i, 'y');
+  if (/(ss|x|ch|sh|s)es$/i.test(word)) return word.replace(/es$/i, '');
+  if (/[^s]s$/i.test(word)) return word.replace(/s$/i, '');
+  return word;
+}
+
+/** The form of the value at a path, with the label of a list's items */
+export function describeForm(schema: Schema | undefined, path: ParameterPath): { enum?: string[]; form?: ParameterForm; skip?: boolean } {
+  const atPath = schemaAtPath(schema, path);
+  const { form, skip } = parameterForm(atPath);
+  const label = parameterLabel(path.at(-1) ?? '', typeof atPath?.title === 'string' ? atPath.title : undefined);
+  return {
+    enum: enumValues(atPath),
+    form: form?.kind === 'list' ? { ...form, itemLabel: singular(label) } : form,
+    skip,
+  };
 }
 
 /** Best effort lookup of the schema at a path. Compositions are searched for the first branch declaring the key. */
