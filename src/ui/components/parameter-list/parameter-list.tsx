@@ -1,4 +1,4 @@
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput, useStdout } from 'ink';
 import React, { useEffect, useMemo, useState } from 'react';
 
 import type { ParameterForm, SubParameter } from '../../../entities/missing-parameter.js';
@@ -58,7 +58,7 @@ export type ParameterListProps = {
   maxVisibleLines?: number;
   /** Values to suggest for a field with completions, best first. Failures show no suggestions. */
   suggest?: (field: ParameterListField, query: string, signal: AbortSignal) => Promise<string[]>;
-  /** Width available for the suggestions. Defaults to the terminal's width. */
+  /** Width of the form. Defaults to the terminal's width. Wide terminals show the help in a panel on the right. */
   columns?: number;
 }
 
@@ -81,7 +81,8 @@ type Input = {
 }
 
 type Line =
-  | { bold?: boolean; color?: string; dim?: boolean; indent: number; isHeader?: boolean; key: string; kind: 'text'; text: string }
+  | { bold?: boolean; color?: string; dim?: boolean; indent: number; key: string; kind: 'text'; text: string }
+  | { indent: number; key: string; kind: 'header'; label: string; needed: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'add'; label: string }
   | { fieldIdx: number; indent: number; key: string; kind: 'group'; label: string; labelWidth: number }
   | { indent: number; input: Input; key: string; kind: 'input'; labelWidth: number }
@@ -116,6 +117,9 @@ const MAX_SUGGESTIONS = 8;
 const HIDDEN_KEYS = new Set(['name', 'type']);
 // The keys of an object group (list items have ids from 0)
 const OBJECT_ITEM = -1;
+// Terminals at least this wide show the focused field's description and what to type in a panel on the right.
+// Narrower ones show descriptions in place of empty values and what to type in the footer.
+export const PANEL_MIN_COLUMNS = 100;
 
 /**
  * A form for the values a run still needs. Each resource is shown with its existing values (as `Label  value` lines)
@@ -125,13 +129,21 @@ const OBJECT_ITEM = -1;
  * Fields with completions or allowed values show suggestions on one row under the field: Tab puts the next one in the
  * field (in place of the item being typed), Shift+Tab the previous one.
  *
+ * Terminals of {@link PANEL_MIN_COLUMNS} columns or more show the focused field's description and what to type in a
+ * panel on the right. Narrower ones show each empty field's description in place of its value, and what to type in the
+ * footer. Resource names are badges; the one being filled in is highlighted.
+ *
  * Objects with known keys are groups that open with Enter. Lists of objects show each item as a group of fields and a
  * "+ Add" row. An item left empty is removed, so Enter on the first field of an empty item finishes the list.
  */
 export function ParameterList(props: ParameterListProps) {
   const { title, subtitle, resources, onSubmit, onCancel, suggest } = props;
   const maxVisibleLines = props.maxVisibleLines ?? Math.max(8, (process.stdout.rows ?? 24) - 8);
-  const columns = props.columns ?? process.stdout.columns ?? 80;
+  const { stdout } = useStdout();
+  const columns = props.columns ?? (stdout as NodeJS.WriteStream | undefined)?.columns ?? process.stdout.columns ?? 80;
+  const isWide = columns >= PANEL_MIN_COLUMNS;
+  const panelWidth = isWide ? Math.min(48, Math.max(32, Math.floor(columns * 0.34))) : 0;
+  const formWidth = columns - panelWidth;
 
   const fields = useMemo(() => resources.flatMap((r) => r.fields), [resources]);
   const [state, setState] = useState<FormState>(() => initialState(fields));
@@ -377,7 +389,8 @@ export function ParameterList(props: ParameterListProps) {
     }
   });
 
-  // The focused line shows its suggestions, description and what to enter (or its error) right below it
+  // The focused line shows its suggestions (and the keys to pick one) and its error right below it
+  const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
   const shownLines = lines.flatMap((line): Line[] => {
     if (!focused || line.key !== focused.key) {
       return [line];
@@ -385,55 +398,169 @@ export function ParameterList(props: ParameterListProps) {
 
     const indent = line.indent + 1;
     const error = errors[errorKey(focused)];
-    const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
-    const description = focused.kind === 'input' ? focused.input.description : fields[focused.fieldIdx]?.description;
     return [
       line,
-      ...(shown ? [{ kind: 'text', key: `${line.key}-suggestions`, indent, text: '' } as Line] : []),
-      ...(description ? [{ kind: 'text', key: `${line.key}-description`, indent, text: description, dim: true } as Line] : []),
-      error
-        ? { kind: 'text', key: `${line.key}-error`, indent, text: error, color: 'red' }
-        : { kind: 'text', key: `${line.key}-hint`, indent, text: focusedHint(focused, fields, state, shown), dim: true },
+      ...(shown
+        ? [
+          { kind: 'text', key: `${line.key}-suggestions`, indent, text: '' } as Line,
+          { kind: 'text', key: `${line.key}-suggestion-keys`, indent, text: '' } as Line,
+        ]
+        : []),
+      ...(error ? [{ kind: 'text', key: `${line.key}-error`, indent, text: error, color: 'red' } as Line] : []),
     ];
   });
 
   const focusedLine = shownLines.findIndex((l) => l.key === focused?.key);
   const { start, end } = visibleWindow(shownLines, Math.max(0, focusedLine), maxVisibleLines);
+  const activeHeader = headerOf(shownLines, Math.max(0, focusedLine));
+  const help = focused ? focusedHelp(focused, fields, state) : undefined;
+
+  const form = (
+    <Box flexDirection="column" width={formWidth}>
+      {start > 0 && <Text dimColor>  ↑ {start} more lines</Text>}
+      {shownLines.slice(start, end).map((line) => {
+        if (line.key.endsWith('-suggestions') && shown) {
+          return <SuggestionRow columns={formWidth} indent={line.indent} key={line.key} suggestions={shown} />;
+        }
+
+        if (line.key.endsWith('-suggestion-keys')) {
+          return <SuggestionKeys indent={line.indent} key={line.key} />;
+        }
+
+        return (
+          <LineView
+            cursor={cursor}
+            error={line.kind === 'text' || line.kind === 'entry' || line.kind === 'header' ? undefined : errors[errorKey(line)]}
+            fields={fields}
+            isActive={line.key === activeHeader}
+            isFocused={line.key === focused?.key}
+            isWide={isWide}
+            key={line.key}
+            line={line}
+            state={state}
+          />
+        );
+      })}
+      {end < shownLines.length && <Text dimColor>  ↓ {shownLines.length - end} more lines</Text>}
+    </Box>
+  );
 
   return (
     <Box flexDirection="column">
       {title && <Text bold>{title}</Text>}
       {subtitle && <Text dimColor>{subtitle}</Text>}
 
-      <Box flexDirection="column" marginTop={title || subtitle ? 1 : 0}>
-        {start > 0 && <Text dimColor>  ↑ {start} more lines</Text>}
-        {shownLines.slice(start, end).map((line) => line.key.endsWith('-suggestions') && suggestions
-          ? <SuggestionRow columns={columns} indent={line.indent} key={line.key} suggestions={suggestions} />
-          : (
-            <LineView
-              cursor={cursor}
-              error={line.kind === 'text' || line.kind === 'entry' ? undefined : errors[errorKey(line)]}
-              fields={fields}
-              isFocused={line.key === focused?.key}
-              key={line.key}
-              line={line}
-              state={state}
-            />
-          ))}
-        {end < shownLines.length && <Text dimColor>  ↓ {shownLines.length - end} more lines</Text>}
+      <Box marginTop={title || subtitle ? 1 : 0}>
+        {form}
+        {isWide && (
+          <Box
+            borderBottom={false}
+            borderColor="gray"
+            borderRight={false}
+            borderStyle="single"
+            borderTop={false}
+            flexDirection="column"
+            flexShrink={0}
+            gap={1}
+            paddingLeft={1}
+            width={panelWidth}
+          >
+            {help && <HelpPanel help={help} width={panelWidth - 2} />}
+          </Box>
+        )}
       </Box>
 
       <Box marginTop={1}>
-        <Text dimColor>↑/↓ to move between values · Enter for the next value (submits on the last one) · Esc to cancel</Text>
+        {isWide || !help
+          ? <Text dimColor>↑/↓ move · Enter next (submits on the last one) · Esc cancel</Text>
+          : <Text dimColor>{help.hint} · ↑/↓ move · Enter next · Esc cancel</Text>}
       </Box>
     </Box>
   );
 }
 
-function LineView(props: { cursor: number; error?: string; fields: ParameterListField[]; isFocused: boolean; line: Line; state: FormState }) {
-  const { line, isFocused, error, cursor, fields, state } = props;
+/** The focused field's name, description and what to type, wrapped to the panel */
+function HelpPanel(props: { help: FocusedHelp; width: number }) {
+  const { help, width } = props;
+  return (
+    <>
+      <Box flexDirection="column">
+        <Text bold>{help.label}</Text>
+        {help.description && <Text dimColor>{wrapWords(help.description, width).join('\n')}</Text>}
+      </Box>
+      <Text>{wrapWords(help.hint, width).join('\n')}</Text>
+    </>
+  );
+}
+
+/**
+ * Wraps text at spaces, so lines don't start with one (Ink's own wrapping keeps them). Words longer than the width are
+ * cut.
+ */
+export function wrapWords(text: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (let word of paragraph.split(/\s+/).filter(Boolean)) {
+      while ([...word].length > width) {
+        if (line) {
+          lines.push(line);
+          line = '';
+        }
+
+        lines.push([...word].slice(0, width).join(''));
+        word = [...word].slice(width).join('');
+      }
+
+      if (line && [...line].length + 1 + [...word].length > width) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = line ? `${line} ${word}` : word;
+      }
+    }
+
+    lines.push(line);
+  }
+
+  return lines;
+}
+
+/** The keys to pick a suggestion, under the suggestions */
+function SuggestionKeys(props: { indent: number }) {
+  return (
+    <Text>
+      {' '.repeat(2 + (props.indent * INDENT.length))}
+      <Text color="cyan">Tab</Text><Text dimColor> next · </Text><Text color="cyan">Shift+Tab</Text><Text dimColor> previous</Text>
+    </Text>
+  );
+}
+
+function LineView(props: {
+  cursor: number;
+  error?: string;
+  fields: ParameterListField[];
+  /** A header: its resource is the one being filled in */
+  isActive: boolean;
+  isFocused: boolean;
+  isWide: boolean;
+  line: Line;
+  state: FormState;
+}) {
+  const { line, isActive, isFocused, isWide, error, cursor, fields, state } = props;
   const indent = INDENT.repeat(line.indent);
   const pointer = <Text color="cyan">{isFocused ? '❯ ' : '  '}</Text>;
+
+  if (line.kind === 'header') {
+    return (
+      <Text>
+        {isActive
+          ? <Text bold color="cyan" inverse>{` ${line.label} `}</Text>
+          : <Text backgroundColor="gray" bold color="white">{` ${line.label} `}</Text>}
+        {line.needed > 0 && <Text color="yellow">{`  ${line.needed} ${line.needed === 1 ? 'value' : 'values'} needed`}</Text>}
+      </Text>
+    );
+  }
 
   if (line.kind === 'text') {
     return (
@@ -463,7 +590,7 @@ function LineView(props: { cursor: number; error?: string; fields: ParameterList
     const summary = groupSummary(field, line.fieldIdx, state);
     const closedText = summary
       ? <Text>{summary}</Text>
-      : (field.optional ? <Text dimColor>(optional)</Text> : <Text color={error ? 'red' : 'yellow'}>___</Text>);
+      : <EmptyValue description={field.description} error={error} isWide={isWide} optional={field.optional} />;
     return (
       <Box>
         {pointer}
@@ -478,23 +605,49 @@ function LineView(props: { cursor: number; error?: string; fields: ParameterList
   const { input } = line;
   const value = state.values[input.key] ?? '';
   const chars = [...(input.sensitive ? '*'.repeat([...value].length) : value)];
-  const emptyText = input.optional ? <Text dimColor>(optional)</Text> : <Text color={error ? 'red' : 'yellow'}>___</Text>;
+  const emptyText = <EmptyValue description={input.description} error={error} isWide={isWide} optional={input.optional} />;
   return (
     <Box>
       {pointer}
       <Text>{indent}</Text>
-      <Text bold={isFocused} color={error ? 'red' : undefined}>{input.label.padEnd(line.labelWidth)}  </Text>
+      <Box flexShrink={0}>
+        <Text bold={isFocused} color={error ? 'red' : undefined}>{input.label.padEnd(line.labelWidth)}  </Text>
+      </Box>
       {isFocused
         ? (
-          <Text color="cyan">
-            {chars.slice(0, cursor).join('')}
-            <Text inverse>{chars[cursor] ?? ' '}</Text>
-            {chars.slice(cursor + 1).join('')}
-          </Text>
+          <>
+            <Text color="cyan">
+              {chars.slice(0, cursor).join('')}
+              <Text inverse>{chars[cursor] ?? ' '}</Text>
+              {chars.slice(cursor + 1).join('')}
+            </Text>
+            {chars.length === 0 && !isWide && input.description && (
+              <Text dimColor italic wrap="truncate-end">{input.description}</Text>
+            )}
+          </>
         )
         : (chars.length > 0 ? <Text>{chars.join('')}</Text> : emptyText)}
     </Box>
   );
+}
+
+/**
+ * An empty value: required ones are marked. Wide terminals show the description in the panel, narrower ones in place
+ * of the value (cut to the line).
+ */
+function EmptyValue(props: { description?: string; error?: string; isWide: boolean; optional?: boolean }) {
+  const { description, error, isWide, optional } = props;
+  const marker = optional ? undefined : <Text color={error ? 'red' : 'yellow'}>___</Text>;
+  if (!isWide && description) {
+    return (
+      <Text wrap="truncate-end">
+        {marker && <>{marker} </>}
+        <Text dimColor italic>{description}</Text>
+      </Text>
+    );
+  }
+
+  return marker ?? <Text dimColor>·</Text>;
 }
 
 /** The suggestions on one row, as many as fit. The highlighted one (picked with Tab) is shown inverted. */
@@ -755,18 +908,29 @@ function groupSummary(field: ParameterListField, fieldIdx: number, state: FormSt
     .join(' · ');
 }
 
-/** What to do on the focused line */
-function focusedHint(line: FocusableLine, fields: ParameterListField[], state: FormState, suggestions: Suggestions | undefined): string {
+type FocusedHelp = { description?: string; hint: string; label: string };
+
+/** What the focused line is and what to do there */
+function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: FormState): FocusedHelp {
   if (line.kind === 'group') {
     const field = fields[line.fieldIdx];
     const count = (field.form as GroupForm | undefined)?.fields.length ?? 0;
-    return state.open.has(line.fieldIdx)
-      ? 'Enter to close'
-      : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})${field.optional ? ' · optional' : ''}`;
+    return {
+      label: line.label,
+      description: field.description,
+      hint: state.open.has(line.fieldIdx)
+        ? 'Enter to close'
+        : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})${field.optional ? ' · optional' : ''}`,
+    };
   }
 
   if (line.kind === 'add') {
-    return `Enter to add ${line.label} · an item left empty is removed`;
+    const field = fields[line.fieldIdx];
+    return {
+      label: fieldLabel(field),
+      description: field.description,
+      hint: `Enter to add ${line.label} · an item left empty is removed`,
+    };
   }
 
   const { input } = line;
@@ -781,11 +945,18 @@ function focusedHint(line: FocusableLine, fields: ParameterListField[], state: F
     hint.push('hidden as you type');
   }
 
-  if (suggestions) {
-    hint.push(suggestions.index === -1 ? 'Tab for a suggestion' : 'Tab / Shift+Tab to switch suggestions');
+  return { label: input.label, description: input.description, hint: hint.join(' · ') };
+}
+
+/** The key of the header of the resource a line is in */
+function headerOf(lines: Line[], idx: number): string | undefined {
+  for (let i = Math.min(idx, lines.length - 1); i >= 0; i--) {
+    if (lines[i].kind === 'header') {
+      return lines[i].key;
+    }
   }
 
-  return hint.join(' · ');
+  return undefined;
 }
 
 function expectedInput(input: Input): string {
@@ -819,12 +990,11 @@ function layoutResources(resources: ParameterListResource[], state: FormState): 
     }
 
     lines.push({
-      kind: 'text',
+      kind: 'header',
       key: `${keyPrefix}-header`,
       indent: 0,
-      text: `${resource.id} · ${countText(resource.fields)}`,
-      bold: true,
-      isHeader: true,
+      label: resource.id,
+      needed: resource.fields.filter((f) => !f.optional).length,
     });
 
     if (resource.requiredBy && resource.requiredBy.length > 0) {
@@ -965,17 +1135,6 @@ function lowerFirst(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
 }
 
-function countText(fields: ParameterListField[]): string {
-  const required = fields.filter((f) => !f.optional).length;
-  const optional = fields.length - required;
-  const parts = [
-    ...(required > 0 ? [`${required} ${required === 1 ? 'value' : 'values'} needed`] : []),
-    ...(optional > 0 ? [`${optional} optional`] : []),
-  ];
-
-  return parts.join(', ');
-}
-
 function pathKey(path: Array<number | string>): string {
   return JSON.stringify(path);
 }
@@ -991,13 +1150,13 @@ function visibleWindow(lines: Line[], focused: number, size: number): { end: num
   }
 
   let header = focused;
-  while (header >= 0 && !(lines[header].kind === 'text' && (lines[header] as { isHeader?: boolean }).isHeader)) {
+  while (header >= 0 && lines[header].kind !== 'header') {
     header--;
   }
 
-  const nextHeader = lines.findIndex((l, idx) => idx > focused && l.kind === 'text' && l.isHeader);
+  const nextHeader = lines.findIndex((l, idx) => idx > focused && l.kind === 'header');
   const blockEnd = nextHeader === -1 ? total : nextHeader;
-  // The suggestions, description and hint lines come right after the focused field
+  // The suggestions, their keys and an error come right after the focused field
   const focusedEnd = Math.min(total, focused + 4);
 
   let start: number;

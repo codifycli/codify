@@ -3,6 +3,7 @@ import type * as Ink from 'ink';
 import { Text } from 'ink';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 import { EventEmitter } from 'node:events';
+import { stripVTControlCharacters } from 'node:util';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Console } from 'node:console';
@@ -114,7 +115,7 @@ Visit the documentation for more info: https://codifycli.com/docs.
     emitter.on(RenderEvent.PROMPT_PARAMETER_LIST_RESULT, onResult);
 
     const { lastFrame, stdin } = render(<DefaultComponent emitter={emitter} />);
-    expect(lastFrame()).toContain('git-repository · 1 value needed');
+    expect(stripVTControlCharacters(lastFrame() ?? '')).toMatch(/git-repository\s+1 value needed/);
     expect(lastFrame()).toMatch(/Repository\s+git@github\.com:org\/repo\.git/);
     expect(lastFrame()).toMatch(/❯\s+Directory/);
 
