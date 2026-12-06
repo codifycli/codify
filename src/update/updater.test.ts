@@ -1,5 +1,5 @@
 import { Config } from '@oclif/core';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { Server, createServer } from 'node:http';
@@ -25,10 +25,11 @@ describe('Updater', () => {
   const env = { ...process.env };
 
   /** Builds the tarball of a fake codify release whose bin prints its version */
-  function release(version: string, sha: string, { badSha = false } = {}) {
+  function release(version: string, sha: string, { badSha = false, waitForFile = '' } = {}) {
     const dir = path.join(tmp, 'build', `${version}-${sha}`);
     mkdirSync(path.join(dir, 'codify', 'bin'), { recursive: true });
-    writeFileSync(path.join(dir, 'codify', 'bin', 'codify'), `#!/bin/sh\necho "codify ${version}"\n`, { mode: 0o755 });
+    const wait = waitForFile ? `while [ ! -f "${waitForFile}" ]; do sleep 0.05; done\n` : '';
+    writeFileSync(path.join(dir, 'codify', 'bin', 'codify'), `#!/bin/sh\n${wait}echo "codify ${version}"\n`, { mode: 0o755 });
     writeFileSync(path.join(dir, 'codify', 'package.json'), JSON.stringify({ name: 'codify', oclif: { bin: 'codify' }, version }));
     const tarball = execFileSync('tar', ['-czf', '-', '-C', dir, 'codify']);
 
@@ -97,6 +98,38 @@ describe('Updater', () => {
     requests.length = 0;
     await new Updater(config).runUpdate({});
     expect(requests.filter((r) => r.endsWith('.tar.gz'))).toEqual([]);
+  });
+
+  it('does not break the running bin script when the update rewrites it', async () => {
+    // `codify update` runs from the bin script, and bash reads a script as it runs it: rewriting it in place (with a
+    // longer version) made bash fail with "unexpected EOF while looking for matching `\"'" once the update exited
+    const waitForFile = path.join(tmp, 'update-done');
+    rmSync(waitForFile, { force: true });
+    const { manifest } = release('9.0.0', 'abc1234', { waitForFile });
+    files.set(`/channels/stable/codify-${config.platform}-${config.arch}-buildmanifest`, Buffer.from(manifest));
+    await new Updater(config).runUpdate({});
+
+    // A bin script written by an older CLI (no exec)
+    const bin = path.join(clientRoot, 'bin', 'codify');
+    writeFileSync(bin, readFileSync(bin, 'utf8').replace(' exec ', ' '), { mode: 0o755 });
+
+    const running = spawn(bin, [], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stderr = '';
+    running.stderr.on('data', (data) => {
+      stderr += data;
+    });
+    const exited = new Promise<null | number>((resolve) => {
+      running.on('exit', resolve);
+    });
+
+    const beta = release('10.0.0-beta.12', 'def5678');
+    files.set(`/channels/beta/codify-${config.platform}-${config.arch}-buildmanifest`, Buffer.from(beta.manifest));
+    await new Updater(config).runUpdate({ channel: 'beta' });
+    writeFileSync(waitForFile, '');
+
+    expect(await exited).toBe(0);
+    expect(stderr).toBe('');
+    expect(readFileSync(bin, 'utf8')).toContain('exec "$DIR/../10.0.0-beta.12-def5678/bin/codify"');
   });
 
   it('installs a specific version from the version index', async () => {

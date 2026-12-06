@@ -1,5 +1,6 @@
 import * as pty from 'node-pty';
 import { SpawnStatus } from '@codifycli/schemas';
+import { randomUUID } from 'node:crypto';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,9 +49,8 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
     throw new Error(`Command must not include sudo. Plugin (${pluginName})`)
   }
 
-  if (pluginName) {
-    ctx.pluginStdout(pluginName, `Running command: ${options?.requiresRoot ? 'sudo' : options?.requiresSudoAskpass ? 'sudo (askpass)' : ''} ${cmd}` + (options?.cwd ? `(${options?.cwd})` : '') + '\n')
-  } else {
+  // Commands run for a plugin print `Running command: ...` through ctx.commandStarted (below)
+  if (!pluginName) {
     ctx.log(`Running command: ${cmd}` + (options?.cwd ? `(${options?.cwd})` : '') + '\n');
   }
 
@@ -97,12 +97,30 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
         env
       });
 
+      // The user can type into the command or stop it when it is taking a while (CommandOutputMonitor)
+      let exited = false;
+      const commandKey = pluginName ? `cli:${randomUUID()}` : undefined;
+      if (pluginName && commandKey) {
+        ctx.commandStarted({
+          command: cmd,
+          cwd: options?.cwd,
+          hasTerminal: Boolean(options?.stdin),
+          key: commandKey,
+          pluginName,
+          requiresRoot: Boolean(options?.requiresRoot || options?.requiresSudoAskpass),
+          startedAt: Date.now(),
+          stop: () => stopPtyCommand(mPty, () => exited),
+          write: options?.stdin ? undefined : (input) => mPty.write(input),
+        });
+      }
+
       mPty.onData((data) => {
         if (options?.stdin) {
           // Write directly — ctx.log appends '\n' to every chunk which breaks
           // in-place spinner/cursor animations that rely on \r without \n.
           process.stdout.write(data);
         } else if (pluginName) {
+          // Command output: shown in verbose mode or when the resource is slow, like the plugin's own commands
           ctx.pluginStdout(pluginName, data)
         } else if (VerbosityLevel.get() > 0) {
           ctx.log(data);
@@ -127,7 +145,14 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
         process.stdin.on('data', stdinListener)
       }
 
-      mPty.onExit((result) => {
+      mPty.onExit((exit) => {
+        exited = true;
+        // node-pty reports exitCode 0 for a command killed by a signal (ex: stopped by the user): use the shell's 128 + n
+        const result = { exitCode: exit.signal ? 128 + exit.signal : exit.exitCode };
+        if (commandKey) {
+          ctx.commandFinished(commandKey, result.exitCode);
+        }
+
         process.stdout.off('resize', resizeListener);
         if (options?.stdin) {
           process.stdin.off('data', stdinListener);
@@ -156,4 +181,20 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
       try { unlinkSync(tmpFile); } catch { /* best effort */ }
     }
   }
+}
+
+/**
+ * Stops a command running in a pty like Ctrl+C would (SIGINT to its foreground process group), then hangs up and
+ * kills it if it is still running.
+ */
+export function stopPtyCommand(mPty: Pick<pty.IPty, 'kill' | 'write'>, hasExited: () => boolean): void {
+  mPty.write('\u0003');
+
+  setTimeout(() => {
+    if (!hasExited()) mPty.kill('SIGHUP');
+  }, 2000).unref();
+
+  setTimeout(() => {
+    if (!hasExited()) mPty.kill('SIGKILL');
+  }, 5000).unref();
 }

@@ -11,6 +11,7 @@ import { prettyFormatResourcePlan } from '../../ui/plan-pretty-printer.js';
 import { formatRequiredBy, requiredByOf } from '../../ui/required-by.js';
 import { Reporter } from '../../ui/reporters/reporter.js';
 import { StubReporter } from '../../ui/reporters/stub-reporter.js';
+import { formatDuration } from '../../utils/duration.js';
 import { SessionStore } from '../session-store.js';
 
 export interface PlannedResource {
@@ -33,7 +34,7 @@ export interface CodifyPlanResult {
 export interface CodifyApplyResult {
   status: 'applied' | 'declined' | 'error' | 'no-changes';
   configPath: string;
-  resources?: Array<{ error?: string; id: string; result: string; }>;
+  resources?: Array<{ error?: string; id: string; logs?: string; result: string; }>;
   // Notices of the config for the user (ex: how to get started). Shown in the card; worth repeating in the answer.
   notices?: Notice[];
   error?: string;
@@ -99,7 +100,9 @@ export async function codifyApplyTool(
       resources: outcome.result.entries.map((entry) => ({
         id: entry.id,
         result: applyEntryLabel(entry),
+        ...(entry.durationMs === undefined ? {} : { duration: formatDuration(entry.durationMs) }),
         ...(entry.error ? { error: errorMessage(entry.error) } : {}),
+        ...(entry.error?.logs.length ? { logs: errorMessage(entry.error.logs.join('\n')) } : {}),
       })),
       ...(outcome.result.notices.length > 0 ? { notices: outcome.result.notices } : {}),
     };

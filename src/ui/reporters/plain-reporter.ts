@@ -9,7 +9,7 @@ import { formatNotices } from '../notice-formatter.js';
 import { ResourceMissingParameters } from '../../entities/missing-parameter.js';
 import { Plan } from '../../entities/plan.js';
 import { applyEntryChalkColor, applyEntryLabel } from '../apply-result-formatter.js';
-import { formatApplyValidationError } from '../plugin-error-formatter.js';
+import { formatApplyOutput, formatApplyValidationError } from '../plugin-error-formatter.js';
 import { ResourceConfig } from '../../entities/resource-config.js';
 import { ResourceInfo } from '../../entities/resource-info.js';
 import { Event, ctx } from '../../events/context.js';
@@ -21,22 +21,66 @@ import type { TemplateCommandApprovalRequest } from '../../templates/template-co
 import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
 import { VariableValueType } from '@codifycli/schemas';
+import { PREVIEW_LINES, type SlowResourceState } from '../../plugins/command-output-monitor.js';
+import { formatDuration } from '../../utils/duration.js';
+import { VerbosityLevel } from '../../utils/verbosity-level.js';
 import type { VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableDefault, formatVariableHint, formatVariableLabel, formatVariableQuestion } from '../variable-prompt-formatter.js';
-import { AUTO_ADDED_COLOR, formatRequiredBy } from '../required-by.js';
+import { formatRequiredBy } from '../required-by.js';
+
+const SLOW_RESOURCE_HEARTBEAT_MS = 2 * 60_000;
 
 export class PlainReporter implements Reporter {
   private readonly rl = readline.createInterface(process.stdin, process.stdout);
   silent = false;
-  
+  private slowResource: undefined | { last: SlowResourceState; timer: NodeJS.Timeout };
+
   constructor(attachListeners = true) {
     if (attachListeners) {
       ctx.on(Event.OUTPUT, (args) => !this.silent && process.stdout.write(args))
+      ctx.on(Event.SLOW_RESOURCE, (state) => this.onSlowResource(state))
       ctx.on(Event.PROCESS_START, (name) => !this.silent && console.log(name))
       ctx.on(Event.PROCESS_FINISH, (name) => !this.silent && console.log(name))
       ctx.on(Event.SUB_PROCESS_START, (name) => !this.silent && console.log(name))
       ctx.on(Event.SUB_PROCESS_FINISH, (name) => !this.silent && console.log(name))
     }
+  }
+
+  /**
+   * No live preview without a terminal UI: the last lines of a slow resource are printed once, then a short heartbeat
+   * every SLOW_RESOURCE_HEARTBEAT_MS. Verbose mode already prints all output.
+   */
+  private onSlowResource(state: null | SlowResourceState): void {
+    if (!state) {
+      clearInterval(this.slowResource?.timer);
+      this.slowResource = undefined;
+      return;
+    }
+
+    if (this.slowResource?.last.resourceId === state.resourceId) {
+      this.slowResource.last = state;
+      return;
+    }
+
+    clearInterval(this.slowResource?.timer);
+    const quiet = () => this.silent || VerbosityLevel.get() > 0;
+    if (!quiet()) {
+      const command = state.command ? ` (${state.command.command})` : '';
+      const intro = state.waitingForInput
+        ? `${state.resourceId} looks like it's waiting for input${command}`
+        : `${state.resourceId} is taking a while${command}`;
+      const lines = state.lines.slice(-PREVIEW_LINES);
+      process.stdout.write(chalk.dim([`${intro}${lines.length > 0 ? ', latest output:' : ''}`, ...lines.map((line) => `  ${line}`)].join('\n')) + '\n');
+    }
+
+    const timer = setInterval(() => {
+      const last = this.slowResource?.last;
+      if (last && !quiet()) {
+        process.stdout.write(chalk.dim(`${last.resourceId} still running (${formatDuration(Date.now() - last.startedAt)})${last.lines.length > 0 ? `: ${last.lines.at(-1)}` : ''}`) + '\n');
+      }
+    }, SLOW_RESOURCE_HEARTBEAT_MS);
+    timer.unref();
+    this.slowResource = { last: state, timer };
   }
 
   promptPressKeyToContinue(message?: string | undefined): Promise<void> {
@@ -143,7 +187,7 @@ export class PlainReporter implements Reporter {
     for (const { resource, parameters } of requests) {
       ctx.log(`Resource: "${resource.id}"`);
       if (resource.requiredBy.length > 0) {
-        ctx.log(chalk.hex(AUTO_ADDED_COLOR)(`✦ Added automatically · ${formatRequiredBy(resource.requiredBy)}`));
+        ctx.log(chalk.dim(`Added automatically · ${formatRequiredBy(resource.requiredBy)}`));
       }
 
       const resourceAnswers: unknown[] = [];
@@ -278,19 +322,26 @@ Use this init flow to get started quickly with Codify.
     } else {
       ctx.log(chalk.red(error.message));
     }
+
+    const output = formatApplyOutput(error);
+    if (output) {
+      ctx.log(chalk.dim(output));
+    }
   }
 
   async displayApplyComplete(result: ApplyResult): Promise<void> {
+    const total = result.durationMs === undefined ? '' : chalk.dim(` in ${formatDuration(result.durationMs)}`);
     if (result.isPartialFailure()) {
-      ctx.log(chalk.red('⚠ Apply completed with errors'));
+      ctx.log(chalk.red('⚠ Apply completed with errors') + total);
     } else {
-      ctx.log('🎉 Finished applying 🎉');
+      ctx.log('🎉 Finished applying 🎉' + total);
     }
 
     if (result.entries.length > 0) {
       ctx.log('');
       for (const entry of result.entries) {
-        ctx.log(`  ${entry.id.padEnd(30)}${applyEntryChalkColor(entry)(applyEntryLabel(entry))}`);
+        const duration = entry.durationMs === undefined ? '' : chalk.dim(formatDuration(entry.durationMs));
+        ctx.log(`  ${entry.id.padEnd(30)}${applyEntryChalkColor(entry)(applyEntryLabel(entry).padEnd(12))}${duration}`.trimEnd());
       }
     }
 

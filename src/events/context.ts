@@ -1,5 +1,6 @@
 import { ApplyNoteRequestData, CommandRequestData, CommandRequestResponseData } from '@codifycli/schemas';
 import { EventEmitter } from 'node:events';
+import { formatRunningCommand, type RunningCommand } from '../plugins/running-command.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
 
 export enum Event {
@@ -20,6 +21,12 @@ export enum Event {
   CODIFY_LOGIN_CREDENTIALS_REQUEST = 'codify_login_credentials_request',
   CODIFY_LOGIN_CREDENTIALS_COMPLETED = 'codify_login_credentials_completed',
   APPLY_NOTE_REQUEST = 'apply_note_request',
+  /** A command run for a plugin started (RunningCommand) / finished (key, exitCode). See CommandOutputMonitor */
+  COMMAND_STARTED = 'command_started',
+  COMMAND_FINISHED = 'command_finished',
+  /** State of a resource apply that is taking a while (SlowResourceState), null when it finished */
+  SLOW_RESOURCE = 'slow_resource',
+  /** Short status warnings shown to the user (ex: a resource apply that is taking a while) */
 }
 
 export enum ProcessName {
@@ -91,6 +98,16 @@ export const ctx = new class {
 
   pluginStderr(name: string, ...args: unknown[]) {
     this.emitPluginOutput(Event.PLUGIN_STDERR, name, args);
+  }
+
+  /** A command run for a plugin started. Prints `Running command: ...` */
+  commandStarted(command: RunningCommand) {
+    this.log(formatRunningCommand(command));
+    this.emitter.emit(Event.COMMAND_STARTED, command);
+  }
+
+  commandFinished(key: string, exitCode: number) {
+    this.emitter.emit(Event.COMMAND_FINISHED, key, exitCode);
   }
 
   /** Plugin output with the values of secrets masked */
@@ -182,7 +199,7 @@ export const ctx = new class {
   attachOutputEmitters() {
     this.emitter.prependListener(Event.STDOUT, (...args) => this.onOutputEvent(...args));
     this.emitter.prependListener(Event.STDERR, (...args) => this.onOutputEvent(...args));
-    this.emitter.prependListener(Event.PLUGIN_STDOUT, (name, ...args) => this.onOutputEvent(...args));
+    // Plugin stdout is command output: CommandOutputMonitor decides when it is shown. Plugin stderr is always shown
     this.emitter.prependListener(Event.PLUGIN_STDERR, (name, ...args) => this.onOutputEvent(...args));
     this.emitter.prependListener(Event.DEBUG, (...args) => this.onOutputEvent(...args));
   }

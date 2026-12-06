@@ -61,16 +61,23 @@ describe('Output masking', () => {
   it('masks secrets in logs and plugin output', () => {
     SecretRedactor.register('tok_123456');
     const output: string[] = [];
+    const commandOutput: string[] = [];
     const listener = (text: string) => output.push(text);
+    // Plugin stdout (command output) is only shown when CommandOutputMonitor decides to: check the event itself
+    const stdoutListener = (_name: string, text: string) => commandOutput.push(text);
     ctx.on(Event.OUTPUT, listener);
+    ctx.on(Event.PLUGIN_STDOUT, stdoutListener);
 
     try {
       ctx.log('using tok_123456');
-      ctx.pluginStdout('default', 'cloning with tok_123456\n');
+      ctx.pluginStderr('default', 'cloning with tok_123456\n');
+      ctx.pluginStdout('default', 'fetching with tok_123456\n');
     } finally {
       ctx.off(Event.OUTPUT, listener);
+      ctx.off(Event.PLUGIN_STDOUT, stdoutListener);
     }
 
     expect(output.join('')).toBe('using ********\ncloning with ********\n');
+    expect(commandOutput.join('')).toBe('fetching with ********\n');
   });
 });
