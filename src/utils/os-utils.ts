@@ -30,6 +30,33 @@ export enum Shell {
   CSH = 'csh',
   FISH = 'fish',
 }
+const SHELLS_BY_NAME: Record<string, Shell> = {
+  ash: Shell.SH,
+  bash: Shell.BASH,
+  csh: Shell.CSH,
+  dash: Shell.SH,
+  fish: Shell.FISH,
+  ksh: Shell.KSH,
+  mksh: Shell.KSH,
+  pdksh: Shell.KSH,
+  sh: Shell.SH,
+  tcsh: Shell.CSH,
+  zsh: Shell.ZSH,
+};
+
+/**
+ * The shell of a path like /opt/homebrew/bin/fish. Matches the file name exactly: fish, csh and ksh all end with "sh".
+ */
+export function shellFromPath(shellPath: string | undefined): Shell | undefined {
+  if (!shellPath) {
+    return undefined;
+  }
+
+  // Login shells can show up as "-zsh"
+  const name = path.basename(shellPath.trim()).replace(/^-/, '');
+  return SHELLS_BY_NAME[name];
+}
+
 export const OsUtils = {
   getUser(): string {
     return os.userInfo().username;
@@ -71,103 +98,58 @@ export const OsUtils = {
   },
 
   getShell(): Shell | undefined {
-    const shell = process.env.SHELL || '';
-
-    if (shell.endsWith('bash')) {
-      return Shell.BASH
-    }
-
-    if (shell.endsWith('zsh')) {
-      return Shell.ZSH
-    }
-
-    if (shell.endsWith('sh')) {
-      return Shell.SH
-    }
-
-    if (shell.endsWith('csh')) {
-      return Shell.CSH
-    }
-
-    if (shell.endsWith('ksh')) {
-      return Shell.KSH
-    }
-
-    if (shell.endsWith('fish')) {
-      return Shell.FISH
-    }
-
-    return undefined;
+    return shellFromPath(process.env.SHELL);
   },
-
 
   getPrimaryShellRc(): string {
     return this.getShellRcFiles()[0];
   },
 
   getShellRcFiles(): string[] {
-    const shell = process.env.SHELL || '';
+    const shell = shellFromPath(process.env.SHELL || os.userInfo().shell || '');
     const homeDir = os.homedir();
 
-    if (shell.endsWith('bash')) {
-      // Linux typically uses .bashrc, macOS uses .bash_profile
-      if (OsUtils.isLinux()) {
+    switch (shell) {
+      case Shell.ZSH: {
         return [
-          path.join(homeDir, '.bashrc'),
-          path.join(homeDir, '.bash_profile'),
-          path.join(homeDir, '.profile'),
+          path.join(homeDir, '.zshrc'),
+          path.join(homeDir, '.zprofile'),
+          path.join(homeDir, '.zshenv'),
         ];
       }
 
-      return [
-        path.join(homeDir, '.bash_profile'),
-        path.join(homeDir, '.bashrc'),
-        path.join(homeDir, '.profile'),
-      ];
-    }
+      case Shell.SH: {
+        return [path.join(homeDir, '.profile')];
+      }
 
-    if (shell.endsWith('zsh')) {
-      return [
-        path.join(homeDir, '.zshrc'),
-        path.join(homeDir, '.zprofile'),
-        path.join(homeDir, '.zshenv'),
-      ];
-    }
+      case Shell.KSH: {
+        return [
+          path.join(homeDir, '.profile'),
+          path.join(homeDir, '.kshrc'),
+        ];
+      }
 
-    if (shell.endsWith('sh')) {
-      return [
-        path.join(homeDir, '.profile'),
-      ]
-    }
+      case Shell.CSH: {
+        return [
+          path.join(homeDir, '.cshrc'),
+          path.join(homeDir, '.login'),
+          path.join(homeDir, '.logout'),
+        ];
+      }
 
-    if (shell.endsWith('ksh')) {
-      return [
-        path.join(homeDir, '.profile'),
-        path.join(homeDir, '.kshrc'),
-      ]
-    }
+      case Shell.FISH: {
+        return [path.join(homeDir, '.config/fish/config.fish')];
+      }
 
-    if (shell.endsWith('csh')) {
-      return [
-        path.join(homeDir, '.cshrc'),
-        path.join(homeDir, '.login'),
-        path.join(homeDir, '.logout'),
-      ]
+      default: {
+        // bash, and bash-style files for unknown shells. Linux typically uses .bashrc, macOS uses .bash_profile
+        return OsUtils.isLinux()
+          ? [path.join(homeDir, '.bashrc'), path.join(homeDir, '.bash_profile'), path.join(homeDir, '.profile')]
+          : [path.join(homeDir, '.bash_profile'), path.join(homeDir, '.bashrc'), path.join(homeDir, '.profile')];
+      }
     }
-
-    if (shell.endsWith('fish')) {
-      return [
-        path.join(homeDir, '.config/fish/config.fish'),
-      ]
-    }
-
-    // Default to bash-style files
-    return [
-      path.join(homeDir, '.bashrc'),
-      path.join(homeDir, '.bash_profile'),
-      path.join(homeDir, '.profile'),
-    ];
   },
+
 
   async getLinuxDistro(): Promise<LinuxDistro | undefined> {
     for (const candidate of ['/etc/os-release', '/usr/lib/os-release']) {
