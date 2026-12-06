@@ -43,7 +43,8 @@ vi.mock('ink', async (importOriginal) => {
     render: (...args: Parameters<typeof Ink.render>) => {
       const instance = actual.render(...args);
       inkInstances.push(instance);
-      return instance;
+      // The reporter exits the process (Ctrl+C) when its app unmounts on its own. Here the tests unmount it.
+      return { ...instance, waitUntilExit: () => new Promise<void>(() => {}) };
     },
   };
 });
