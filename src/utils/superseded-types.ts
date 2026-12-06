@@ -9,7 +9,7 @@ export function removeSupersededTypes(typeIds: string[], resourceDefinitions: Re
   const typeIdSet = new Set(typeIds);
 
   return typeIds.filter((typeId) => {
-    const supersededBy = resourceDefinitions.get(typeId)?.supersededBy;
+    const supersededBy = resourceDefinitions.get(typeId)?.import?.supersededBy;
     return !supersededBy || !typeIdSet.has(supersededBy);
   });
 }

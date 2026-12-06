@@ -18,9 +18,9 @@ vi.mock('../mocks/get-mock-resources.js', async () => {
           const orgSettings = super.getSettings();
           return {
             ...orgSettings,
-            importAndDestroy: {
+            refreshInput: {
               requiredParameters: ['propA', 'propB'],
-              refreshKeys: ['propA', 'propB', 'directory'],
+              keys: ['propA', 'propB', 'directory'],
             }
           }
         }
@@ -59,9 +59,9 @@ vi.mock('../mocks/get-mock-resources.js', async () => {
             parameterSettings: {
               add: { type: 'array' },
             },
-            importAndDestroy: {
+            refreshInput: {
               requiredParameters: ['requiredProp'],
-              refreshKeys: ['add', 'global', 'requiredProp'],
+              keys: ['add', 'global', 'requiredProp'],
             }
           }
         }
@@ -84,9 +84,9 @@ vi.mock('../mocks/get-mock-resources.js', async () => {
               },
               'required': ['alias']
             },
-            importAndDestroy: {
+            refreshInput: {
               requiredParameters: ['alias'],
-              refreshKeys: ['alias', 'value'],
+              keys: ['alias', 'value'],
             },
             allowMultiple: true,
           }
@@ -96,8 +96,8 @@ vi.mock('../mocks/get-mock-resources.js', async () => {
         getSettings(): ResourceSettings<MockResourceConfig> {
           return {
             id: 'no-import',
-            importAndDestroy: {
-              preventImport: true,
+            import: {
+              disabled: true,
               supersededBy: 'mock2',
             },
           }

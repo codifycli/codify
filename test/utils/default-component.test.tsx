@@ -185,7 +185,7 @@ Visit the documentation for more info: https://codifycli.com/docs.
           token: { type: 'string' },
         },
       },
-      importAndDestroy: { requiredParameters: ['directory', 'depth', 'token'] },
+      refreshInput: { requiredParameters: ['directory', 'depth', 'token'] },
     });
     // Values from the existing config are pre-filled
     info.attachDefaultValues(new ResourceConfig({ type: 'git-repository', directory: '~/work' }));
@@ -221,7 +221,7 @@ Visit the documentation for more info: https://codifycli.com/docs.
       type: 'mock',
       allowMultiple: true,
       schema: { type: 'object', properties: { a: { type: 'string' } } },
-      importAndDestroy: { requiredParameters: ['a'] },
+      refreshInput: { requiredParameters: ['a'] },
     });
 
     const result = reporter.promptUserForValues([info], PromptType.IMPORT);

@@ -14,9 +14,9 @@ import {
 } from './destroy-items.js';
 
 const definitions: ResourceDefinitionMap = new Map([
-  ['homebrew', { type: 'homebrew', dependencies: [], destroyItemParameters: ['formulae', 'casks'], requires: [] }],
+  ['homebrew', { type: 'homebrew', dependencies: [], destroy: { itemParameters: ['formulae', 'casks'] }, requires: [] }],
   ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
-  ['apt', { type: 'apt', dependencies: [], destroyItemParameters: ['install'], destroyItemsOnly: true, requires: [] }],
+  ['apt', { type: 'apt', dependencies: [], destroy: { mode: 'itemsOnly', itemParameters: ['install'] }, requires: [] }],
 ]);
 
 function destroyPlan(type: string, parameters: Record<string, unknown> = {}): ResourcePlan {
