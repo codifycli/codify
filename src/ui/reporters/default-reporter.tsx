@@ -35,6 +35,7 @@ import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableLabel } from '../variable-prompt-formatter.js';
 import { SecretRedactor } from '../../utils/secret-redactor.js';
+import { VerbosityLevel } from '../../utils/verbosity-level.js';
 
 // Set when the process exits on its own (Ink unmounts the app then too)
 let exiting = false;
@@ -524,6 +525,11 @@ export class DefaultReporter implements Reporter {
     await this.updateRenderState(RenderStatus.PLUGIN_ERROR, [error.message]);
   }
 
+  /** Progress steps ("Parsing configs started") repeat what the spinners show, so only verbose runs print them. */
+  private logStep(message: string): void {
+    if (VerbosityLevel.get() > 0) ctx.log(message);
+  }
+
   private log(log: string): void {
     if (this.silent) return;
 
@@ -628,13 +634,13 @@ export class DefaultReporter implements Reporter {
       subProgresses: [],
     };
 
-    ctx.log(`${label} started`)
+    this.logStep(`${label} started`)
     store.set(store.progressState, this.progressState);
   }
 
   private onProcessFinishEvent(name: ProcessName): void {
     const label = ProgressLabelMapping[name];
-    ctx.log(`${label} finished successfully`)
+    this.logStep(`${label} finished successfully`)
 
     this.progressState!.status = ProgressStatus.FINISHED;
     store.set(store.progressState, structuredClone(this.progressState));
@@ -642,7 +648,7 @@ export class DefaultReporter implements Reporter {
 
   private onSubprocessStartEvent(name: SubProcessName, additionalName?: string): void {
     const label = ProgressLabelMapping[name] + (additionalName ? ' ' + additionalName : '');
-    ctx.log(`${label} started`)
+    this.logStep(`${label} started`)
 
     this.progressState?.subProgresses?.push({
       label,
@@ -671,13 +677,13 @@ export class DefaultReporter implements Reporter {
 
     if (status === SubprocessFinishStatus.FAILED) {
       subProgress.status = ProgressStatus.FAILED;
-      ctx.log(`${label} failed`);
+      this.logStep(`${label} failed`);
     } else if (status === SubprocessFinishStatus.SKIPPED) {
       subProgress.status = ProgressStatus.SKIPPED;
-      ctx.log(`${label} skipped`);
+      this.logStep(`${label} skipped`);
     } else {
       subProgress.status = ProgressStatus.FINISHED;
-      ctx.log(`${label} finished successfully`);
+      this.logStep(`${label} finished successfully`);
     }
 
     store.set(store.progressState, structuredClone(this.progressState));
