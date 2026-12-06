@@ -14,13 +14,19 @@ export type ParameterPath = Array<number | string>;
 export interface MissingParameter {
   /** Path from the root of the resource's parameters. Ex: ['hosts', 0, 'HostName'] */
   path: ParameterPath;
-  /** 'missing' if the key is absent but required by the schema. 'placeholder' if the value is {@link PLACEHOLDER_VALUE} */
-  reason: 'missing' | 'placeholder';
+  /**
+   * 'missing' if the key is absent but required by the schema. 'placeholder' if the value is {@link PLACEHOLDER_VALUE}.
+   * 'optional' for the optional parameters asked when a resource is applied by name (primaryParameters): the
+   * user can leave them empty.
+   */
+  reason: 'missing' | 'optional' | 'placeholder';
   /** JSON schema type of the value (if known). Used to convert the user's input. */
   type?: string;
   /** JSON schema type of the array items (if type is 'array'). */
   itemsType?: string;
   description?: string;
+  /** The schema's title, if any. Used for the label instead of the name. */
+  title?: string;
   /** Set when the value is known without asking the user (a schema const, ex: a discriminator). It is filled automatically. */
   knownValue?: unknown;
 }
@@ -44,8 +50,10 @@ export interface MissingParametersResult {
  * A missing parameter that is ready to be shown to the user.
  */
 export interface MissingParameterPrompt extends MissingParameter {
-  /** Human readable path. Ex: hosts[0].HostName */
+  /** Readable label. Ex: Node versions, Hosts › #1 › Host name */
   label: string;
+  /** Where to look up suggestions for the value (top level parameters of resources with completions) */
+  completions?: { parameter: string; resourceType: string };
   /** Input should be masked */
   sensitive: boolean;
 }

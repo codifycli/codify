@@ -89,6 +89,35 @@ export const DashboardApiClient = {
     return await res.json() as TemplateList;
   },
 
+  /**
+   * Values to suggest for a top level parameter of a resource (ex: homebrew formulae matching "rip"), best matches
+   * first. Collected daily from the tools' own sources (Homebrew, npm, Node releases...). Does not require login.
+   */
+  async searchCompletions(options: {
+    limit?: number;
+    parameter: string;
+    query: string;
+    resourceType: string;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
+    const params = new URLSearchParams({ parameter: options.parameter, q: options.query });
+    if (options.limit) params.set('limit', String(options.limit));
+    if (config.isBeta) params.set('prerelease', 'true');
+
+    const res = await fetch(`${config.apiUrl}/v1/resources/${encodeURIComponent(options.resourceType)}/completions?${params}`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      signal: options.signal,
+    });
+
+    if (!res.ok) {
+      throw new Error(`Unable to fetch suggestions: ${res.status}`);
+    }
+
+    const json = await res.json() as { values?: unknown };
+    return Array.isArray(json.values) ? json.values.filter((v): v is string => typeof v === 'string') : [];
+  },
+
   async getDefaultDocumentId(): Promise<null | string> {
     const login = LoginHelper.get()?.credentials;
     if (!login) {

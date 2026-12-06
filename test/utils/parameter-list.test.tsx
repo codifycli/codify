@@ -17,6 +17,9 @@ const KEYS = {
   enter: '\r',
   escape: '\u001B',
   backspace: '\u007F',
+  left: '\u001B[D',
+  tab: '\t',
+  shiftTab: '\u001B[Z',
 };
 
 const resources: ParameterListResource[] = [
@@ -72,15 +75,17 @@ describe('ParameterList', () => {
 
     expect(frame).toContain('Missing values');
     expect(frame).toContain('git-repositories.work · 1 value needed');
-    expect(frame).toContain('"parentDirectory": "~/work",');
-    expect(lineContaining(frame, '"repositories":')).toMatch(/❯/);
+    // Existing values are shown with readable labels, without JSON syntax
+    expect(lineContaining(frame, 'Parent directory')).toMatch(/Parent directory\s+~\/work$/);
+    expect(frame).not.toContain('"parentDirectory"');
+    expect(lineContaining(frame, 'Repositories')).toMatch(/❯/);
 
-    // Missing nested values are shown where they belong
-    expect(frame).toContain('"Host": "github.com",');
-    expect(lineContaining(frame, '"Port":')).toContain('___');
+    // Missing nested values are shown under their parent's label
+    expect(lineContaining(frame, 'Host ')).toMatch(/Host\s+github\.com/);
+    expect(lineContaining(frame, 'Port')).toContain('___');
 
     // Existing sensitive values are masked
-    expect(frame).toContain('"awsAccessKeyId": "********",');
+    expect(lineContaining(frame, 'AWS access key ID')).toContain('********');
     expect(frame).not.toContain('AKIA-existing');
   });
 
@@ -88,7 +93,7 @@ describe('ParameterList', () => {
     const { stdin, lastFrame } = await setup();
 
     expect(lastFrame()).toContain('Remote repository URLs to clone.');
-    expect(lastFrame()).toContain('Enter a comma-separated list, e.g. item1, item2, item3');
+    expect(lastFrame()).toContain('Separate items with spaces');
     expect(lastFrame()).not.toContain('Enter a number');
 
     await type(stdin, KEYS.down);
@@ -102,15 +107,15 @@ describe('ParameterList', () => {
   it('Moves with up / down, types into the focused field and submits from the last field', async () => {
     const { stdin, lastFrame, onSubmit } = await setup();
 
-    await type(stdin, 'a, b', KEYS.enter, '22', KEYS.enter, 'secret');
-    expect(lineContaining(lastFrame()!, '"repositories":')).toContain('a, b');
+    await type(stdin, 'a b', KEYS.enter, '22', KEYS.enter, 'secret');
+    expect(lineContaining(lastFrame()!, 'Repositories')).toContain('a b');
     // Sensitive values are masked
-    expect(lastFrame()).toContain('******');
-    expect(lastFrame()).not.toContain('secret');
+    expect(lineContaining(lastFrame()!, 'AWS secret access key')).toMatch(/key\s+\*{6}/);
+    expect(lineContaining(lastFrame()!, 'AWS secret access key')).not.toMatch(/key\s+secret/);
 
     await type(stdin, KEYS.up, KEYS.up, 'x', KEYS.backspace, KEYS.down, KEYS.down, KEYS.enter);
 
-    expect(onSubmit).toHaveBeenCalledWith(['a, b', '22', 'secret']);
+    expect(onSubmit).toHaveBeenCalledWith(['a b', '22', 'secret']);
   });
 
   it('Requires a value before moving on with Enter', async () => {
@@ -125,7 +130,7 @@ describe('ParameterList', () => {
     await type(stdin, KEYS.down, '1', KEYS.down, 's', KEYS.enter);
     expect(onSubmit).not.toHaveBeenCalled();
     // Jumped back to the first empty field
-    expect(lineContaining(lastFrame()!, '"repositories":')).toMatch(/❯/);
+    expect(lineContaining(lastFrame()!, 'Repositories')).toMatch(/❯/);
   });
 
   it('Validates numbers', async () => {
@@ -195,5 +200,86 @@ describe('ParameterList', () => {
   it('shows no reason for resources declared in the config', async () => {
     const { lastFrame } = await setup();
     expect(lastFrame()).not.toContain('Added automatically');
+  });
+
+  it('edits at the cursor', async () => {
+    const { stdin, onSubmit } = await setup({
+      resources: [{ id: 'alias', config: { type: 'alias' }, fields: [{ path: ['value'], type: 'string', initialValue: 'gt status' }] }],
+    });
+
+    await type(stdin, ...Array.from({ length: 8 }, () => KEYS.left), 'i', KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['git status']);
+  });
+
+  it('lets optional values be left empty', async () => {
+    const { stdin, lastFrame, onSubmit } = await setup({
+      resources: [{
+        id: 'homebrew',
+        config: { type: 'homebrew' },
+        fields: [
+          { path: ['formulae'], type: 'array', itemsType: 'string', optional: true },
+          { path: ['casks'], type: 'array', itemsType: 'string', optional: true },
+        ],
+      }],
+    });
+
+    expect(lastFrame()).toContain('homebrew · 2 optional');
+    expect(lastFrame()).toContain('optional, Enter to skip');
+    expect(lineContaining(lastFrame()!, 'Casks')).toContain('(optional)');
+
+    await type(stdin, KEYS.enter, KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['', '']);
+  });
+
+  describe('suggestions', () => {
+    const homebrew: ParameterListResource[] = [{
+      id: 'homebrew',
+      config: { type: 'homebrew' },
+      fields: [
+        { path: ['formulae'], type: 'array', itemsType: 'string', optional: true, completions: { resourceType: 'homebrew', parameter: 'formulae' } },
+        { path: ['taps'], type: 'array', itemsType: 'string', optional: true },
+      ],
+    }];
+    const values = ['ripgrep', 'ripgrep-all', 'ripsecrets', 'git', 'jq'];
+    const suggest = vi.fn(async (_field: unknown, query: string) => values.filter((v) => v.startsWith(query)));
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 250));
+
+    it('shows suggestions for the item being typed and puts them in the field with Tab', async () => {
+      const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew, suggest });
+
+      await type(stdin, 'git rip');
+      await wait();
+      const lines = lastFrame()!.split('\n');
+      const field = lines.findIndex((l) => l.includes('Formulae'));
+      expect(lines[field + 1]).toContain('ripgrep  ripgrep-all  ripsecrets');
+      // Items already in the list are not suggested again
+      expect(lines[field + 1]).not.toContain('git');
+      expect(lastFrame()).toContain('Tab for a suggestion');
+      expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything());
+
+      await type(stdin, KEYS.tab, KEYS.tab);
+      expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-all');
+      await type(stdin, KEYS.shiftTab);
+      expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep');
+      expect(lineContaining(lastFrame()!, 'Formulae')).not.toContain('ripgrep-all');
+
+      await type(stdin, KEYS.enter, KEYS.enter);
+      expect(onSubmit).toHaveBeenCalledWith(['git ripgrep', '']);
+    });
+
+    it('shows no suggestions for fields without completions or when the lookup fails', async () => {
+      const failing = vi.fn(async () => {
+        throw new Error('offline');
+      });
+      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: failing });
+
+      await type(stdin, 'rip');
+      await wait();
+      expect(lastFrame()).not.toContain('Tab for a suggestion');
+
+      await type(stdin, KEYS.down, 'x');
+      await wait();
+      expect(failing).toHaveBeenCalledTimes(1);
+    });
   });
 });

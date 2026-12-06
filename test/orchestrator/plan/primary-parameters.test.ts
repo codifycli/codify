@@ -1,0 +1,97 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { InitializationResult } from '../../../src/common/initialize-plugins.js';
+import { MissingParametersResolver } from '../../../src/common/resolve-missing-parameters.js';
+import { ResourceMissingParameters } from '../../../src/entities/missing-parameter.js';
+import { Project } from '../../../src/entities/project.js';
+import { ResourceConfig } from '../../../src/entities/resource-config.js';
+import { ResourceInfo } from '../../../src/entities/resource-info.js';
+import { MockReporter } from '../mocks/reporter.js';
+
+const schema = {
+  type: 'object',
+  properties: {
+    formulae: { type: 'array', items: { type: 'string' }, description: 'Formulae to install.' },
+    casks: { type: 'array', items: { type: 'string' }, title: 'Casks (apps)' },
+    directory: { type: 'string' },
+  },
+};
+
+function initializationResult(resources: ResourceConfig[], primaryParameters?: string[]): InitializationResult {
+  return {
+    project: new Project(null, resources, []),
+    resourceDefinitions: new Map([['homebrew', { type: 'homebrew', dependencies: [], primaryParameters }]]),
+    pluginManager: {
+      getMultipleResourceInfo: async (types: string[]) => types.map((type) => ResourceInfo.fromResponseData({
+        plugin: 'default', type, schema, allowMultiple: false,
+      })),
+    },
+  } as unknown as InitializationResult;
+}
+
+function terminalReporter(promptMissingParameters: (requests: ResourceMissingParameters[]) => unknown[][]) {
+  const reporter = new MockReporter({ promptMissingParameters });
+  reporter.asksUserInTerminal = () => true;
+  return reporter;
+}
+
+describe('Optional parameters of resources applied by name (primaryParameters)', () => {
+  it('asks for them with readable labels and suggestions, and keeps what was typed', async () => {
+    const resource = ResourceConfig.namedOnCommandLine('homebrew');
+    let requests: ResourceMissingParameters[] = [];
+    const reporter = terminalReporter((r) => {
+      requests = r;
+      return [['git jq', 'visual-studio-code']];
+    });
+
+    await MissingParametersResolver.run(initializationResult([resource], ['formulae', 'casks']), reporter);
+
+    expect(requests[0].parameters.map((p) => ({ label: p.label, reason: p.reason, completions: p.completions }))).toEqual([
+      { label: 'Formulae', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'formulae' } },
+      { label: 'Casks (apps)', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'casks' } },
+    ]);
+    expect(requests[0].parameters[0].description).toBe('Formulae to install.');
+    expect(resource.parameters).toEqual({ formulae: ['git', 'jq'], casks: ['visual-studio-code'] });
+  });
+
+  it('leaves out values left empty', async () => {
+    const resource = ResourceConfig.namedOnCommandLine('homebrew');
+    const reporter = terminalReporter(() => [['', '  ']]);
+
+    await MissingParametersResolver.run(initializationResult([resource], ['formulae', 'casks']), reporter);
+
+    expect(resource.parameters).toEqual({});
+  });
+
+  it('only asks for resources named on the command line, when someone can answer', async () => {
+    const promptMissingParameters = vi.fn(() => []);
+
+    // A resource from a config file
+    await MissingParametersResolver.run(
+      initializationResult([new ResourceConfig({ type: 'homebrew' })], ['formulae']),
+      terminalReporter(promptMissingParameters),
+    );
+
+    // No terminal (ex: -o json, the agent's tools)
+    await MissingParametersResolver.run(
+      initializationResult([ResourceConfig.namedOnCommandLine('homebrew')], ['formulae']),
+      new MockReporter({ promptMissingParameters }),
+    );
+
+    expect(promptMissingParameters).not.toHaveBeenCalled();
+  });
+
+  it('skips parameters that already have a value (ex: merged from a template)', async () => {
+    const resource = ResourceConfig.namedOnCommandLine('homebrew');
+    resource.setParameter('formulae', ['git']);
+    let requests: ResourceMissingParameters[] = [];
+
+    await MissingParametersResolver.run(initializationResult([resource], ['formulae', 'casks']), terminalReporter((r) => {
+      requests = r;
+      return [['']];
+    }));
+
+    expect(requests[0].parameters.map((p) => p.path)).toEqual([['casks']]);
+    expect(resource.parameters).toEqual({ formulae: ['git'] });
+  });
+});
