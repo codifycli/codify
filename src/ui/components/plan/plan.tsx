@@ -28,11 +28,11 @@ export function PlanComponent(props: {
 
   const title = <Text>
     <Text bold>Plan</Text>
-    {templateName && <Text bold>{`  ${templateName}`}</Text>}
     {summary.map(([n, text, color], idx) => <Text key={text}>
       {idx > 0 ? <Text dimColor>,</Text> : ' '}
       <Text color={color}>{` ${n} to ${text}`}</Text>
     </Text>)}
+    {templateName && <Text dimColor>{`  ${templateName}`}</Text>}
   </Text>;
   const columns = (process.stdout.columns ?? 100) - STEP_GUTTER_WIDTH;
 
