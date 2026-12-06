@@ -297,6 +297,24 @@ describe('ParameterList', () => {
       expect(onSubmit).toHaveBeenCalledWith(['git ripgrep', '']);
     });
 
+    it('shows a spinner while the suggestions are looked up', async () => {
+      let resolve!: (items: string[]) => void;
+      const slow = vi.fn(() => new Promise<string[]>((r) => { resolve = r; }));
+      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: slow });
+
+      await type(stdin, 'rip');
+      expect(lineAfter(lastFrame()!, 'Formulae')).toContain('Looking up suggestions…');
+      await wait();
+      resolve(['ripgrep']);
+      await wait();
+      expect(lineAfter(lastFrame()!, 'Formulae')).toContain('ripgrep');
+      expect(lastFrame()).not.toContain('Looking up suggestions…');
+
+      // Typing looks them up again
+      await type(stdin, 'g');
+      expect(lineAfter(lastFrame()!, 'Formulae')).toContain('Looking up suggestions…');
+    });
+
     it('shows no suggestions for fields without completions or when the lookup fails', async () => {
       const failing = vi.fn(async () => {
         throw new Error('offline');
@@ -306,6 +324,7 @@ describe('ParameterList', () => {
       await type(stdin, 'rip');
       await wait();
       expect(lastFrame()).not.toContain('Shift+Tab previous');
+      expect(lastFrame()).not.toContain('Looking up suggestions…');
 
       await type(stdin, KEYS.down, 'x');
       await wait();
@@ -321,7 +340,7 @@ describe('ParameterList', () => {
       expect(lines[lines.findIndex((l) => l.includes('Formulae')) + 1]).toContain('jq');
     });
 
-    it('wraps suggestions onto a second row and only cycles through the ones shown', async () => {
+    it('shows one row of suggestions and only cycles through the ones shown', async () => {
       const many = Array.from({ length: 20 }, (_, i) => `formula-${String(i).padStart(2, '0')}`);
       const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: async () => many });
 
@@ -330,10 +349,9 @@ describe('ParameterList', () => {
       const lines = lastFrame()!.split('\n');
       const field = lines.findIndex((l) => l.includes('Formulae'));
       expect(lines[field + 1]).toContain('formula-00');
-      expect(lines[field + 2]).toMatch(/^\s+formula-\d\d/);
-      expect(lines[field + 3]).toContain('Tab next');
+      expect(lines[field + 2]).toContain('Tab next');
 
-      const shown = (lines[field + 1] + lines[field + 2]).match(/formula-\d\d/g)!;
+      const shown = lines[field + 1].match(/formula-\d\d/g)!;
       expect(shown.length).toBeLessThan(many.length);
       // Shift+Tab from the start goes to the last suggestion shown, not the last one returned
       await type(stdin, KEYS.shiftTab);
@@ -341,14 +359,20 @@ describe('ParameterList', () => {
     });
   });
 
-  it('lays suggestions out on up to two rows', () => {
-    const rows = layoutSuggestions(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 12);
+  it('lays suggestions out on the given number of rows', () => {
+    expect(layoutSuggestions(['aaaa', 'bbbb', 'cccc'], 12).map((row) => row.map(({ item }) => item))).toEqual([['aaaa', 'bbbb']]);
+    const rows = layoutSuggestions(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 12, 2);
     expect(rows.map((row) => row.map(({ item }) => item))).toEqual([['aaaa', 'bbbb'], ['cccc', 'dddd']]);
     expect(rows[1][0].idx).toBe(2);
     // A suggestion longer than a row still shows
     expect(layoutSuggestions(['a-very-long-formula-name'], 12)).toEqual([[{ idx: 0, item: 'a-very-long-formula-name' }]]);
   });
 });
+
+function lineAfter(frame: string, text: string): string {
+  const lines = frame.split('\n');
+  return lines[lines.findIndex((l) => l.includes(text)) + 1] ?? '';
+}
 
 describe('ParameterList groups', () => {
   afterEach(() => {

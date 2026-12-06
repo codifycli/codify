@@ -6,6 +6,7 @@ import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, spl
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
+import Spinner from '../progress/spinner.js';
 
 export type ParameterListField = {
   /** Location of the value inside the resource. Strings are object keys, numbers are array indices. */
@@ -113,8 +114,8 @@ const INDENT = '  ';
 const MAX_LABEL_WIDTH = 24;
 const SUGGEST_DEBOUNCE_MS = 120;
 const MAX_SUGGESTIONS = 20;
-// Suggestions wrap onto at most this many rows under the field
-const SUGGESTION_ROWS = 2;
+// Suggestions are shown on this many rows under the field
+const SUGGESTION_ROWS = 1;
 // Keys that only identify the resource (shown in the header)
 const HIDDEN_KEYS = new Set(['name', 'type']);
 // The keys of an object group (list items have ids from 0)
@@ -166,12 +167,15 @@ export function ParameterList(props: ParameterListProps) {
   // What suggestions are looked up for. Changed by typing and moving, not by Tab (Tab cycles through the results).
   const [query, setQuery] = useState(() => suggestionQuery(input, value));
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
+  // The field whose suggestions are being looked up: a spinner is shown in their place
+  const [loadingKey, setLoadingKey] = useState<string | undefined>();
   // How many suggestions fit on the rows under the field (Tab cycles through those)
   const visibleSuggestions = useRef(0);
   const lookup = input && canHaveSuggestions(input, Boolean(suggest)) ? input : undefined;
 
   useEffect(() => {
     setSuggestions(undefined);
+    setLoadingKey(undefined);
     if (!lookup) {
       return;
     }
@@ -179,6 +183,7 @@ export function ParameterList(props: ParameterListProps) {
     const controller = new AbortController();
     const show = (items: string[]) => {
       if (controller.signal.aborted) return;
+      setLoadingKey(undefined);
       const taken = lookup.type === 'array' ? new Set(splitListInput(query.before)) : new Set<string>();
       const shown = items.filter((item) => !taken.has(item)).slice(0, MAX_SUGGESTIONS);
       setSuggestions(shown.length > 0 ? { inputKey: lookup.key, before: query.before, items: shown, index: -1 } : undefined);
@@ -191,11 +196,13 @@ export function ParameterList(props: ParameterListProps) {
       return () => controller.abort();
     }
 
+    setLoadingKey(lookup.key);
     const timer = setTimeout(() => {
       suggest!(lookup.field!, query.current, controller.signal)
         .then(show)
         .catch(() => {
           // Offline or the service is down: no suggestions
+          if (!controller.signal.aborted) setLoadingKey(undefined);
         });
     }, SUGGEST_DEBOUNCE_MS);
 
@@ -395,6 +402,7 @@ export function ParameterList(props: ParameterListProps) {
 
   // The focused line shows its suggestions (and the keys to pick one) and its error right below it
   const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
+  const isLoading = Boolean(input && loadingKey === input.key);
   const focusedIndent = (lines.find((l) => l.key === focused?.key)?.indent ?? 0) + 1;
   const suggestionRows = shown ? layoutSuggestions(shown.items, suggestionRowWidth(formWidth, focusedIndent)) : [];
   visibleSuggestions.current = suggestionRows.flat().length;
@@ -407,7 +415,8 @@ export function ParameterList(props: ParameterListProps) {
     const error = errors[errorKey(focused)];
     return [
       line,
-      ...(shown
+      ...(isLoading ? [{ kind: 'text', key: `${line.key}-suggestions-loading`, indent, text: '' } as Line] : []),
+      ...(shown && !isLoading
         ? [
           ...suggestionRows.map((_, row) => ({ kind: 'text', key: `${line.key}-suggestions-${row}`, indent, text: '' } as Line)),
           { kind: 'text', key: `${line.key}-suggestion-keys`, indent, text: '' } as Line,
@@ -426,6 +435,10 @@ export function ParameterList(props: ParameterListProps) {
     <Box flexDirection="column" width={formWidth}>
       {start > 0 && <Text dimColor>  ↑ {start} more lines</Text>}
       {shownLines.slice(start, end).map((line) => {
+        if (line.key.endsWith('-suggestions-loading')) {
+          return <SuggestionsLoading indent={line.indent} key={line.key} />;
+        }
+
         const row = /-suggestions-(\d+)$/.exec(line.key);
         if (row && shown) {
           return <SuggestionRow indent={line.indent} items={suggestionRows[Number(row[1])] ?? []} key={line.key} selected={shown.index} />;
@@ -656,6 +669,17 @@ function EmptyValue(props: { description?: string; error?: string; isWide: boole
   }
 
   return marker ?? <Text dimColor>·</Text>;
+}
+
+/** In place of the suggestions while they are looked up */
+function SuggestionsLoading(props: { indent: number }) {
+  return (
+    <Text>
+      {' '.repeat(suggestionPrefix(props.indent))}
+      <Spinner />
+      <Text dimColor>Looking up suggestions…</Text>
+    </Text>
+  );
 }
 
 /** The suggestions on one row, as many as fit. The highlighted one (picked with Tab) is shown inverted. */
@@ -1184,7 +1208,7 @@ function visibleWindow(lines: Line[], focused: number, size: number): { end: num
 
   const nextHeader = lines.findIndex((l, idx) => idx > focused && l.kind === 'header');
   const blockEnd = nextHeader === -1 ? total : nextHeader;
-  // The suggestions (up to 2 rows), their keys and an error come right after the focused field
+  // The suggestions, their keys and an error come right after the focused field
   const focusedEnd = Math.min(total, focused + 3 + SUGGESTION_ROWS);
 
   let start: number;
