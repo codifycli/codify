@@ -7,6 +7,7 @@ import { stripVTControlCharacters as stripAnsi } from 'node:util';
 import { PluginError } from '../../common/errors.js';
 import { ApplyResult } from '../../entities/apply-result.js';
 import { type Notice } from '../../notices/notice-evaluator.js';
+import { ParameterSuggestions } from '../../common/parameter-suggestions.js';
 import { ResourceMissingParameters } from '../../entities/missing-parameter.js';
 import { Plan, ResourcePlan } from '../../entities/plan.js';
 import { ResourceConfig } from '../../entities/resource-config.js';
@@ -70,6 +71,7 @@ export class DefaultReporter implements Reporter {
   private inkSuspendTerminal: SuspendTerminal | null = null;
   private terminalSuspension: TerminalSuspension | null = null;
   private ctxListeners: Array<[Event, (...args: any[]) => void]> = [];
+  private readonly suggestions = new ParameterSuggestions();
   silent = false;
   rawOutput = false;
   // Rendered inside another Ink app (the chat): prompts that need the whole screen are not available
@@ -361,12 +363,18 @@ export class DefaultReporter implements Reporter {
         requiredBy: resource.requiredBy,
         fields: parameters.map((parameter) => ({
           path: parameter.path,
+          label: parameter.label.split(' › ').at(-1),
           type: parameter.type,
           itemsType: parameter.itemsType,
           description: parameter.description,
           sensitive: parameter.sensitive,
+          optional: parameter.reason === 'optional',
+          completions: parameter.completions,
         })),
       })),
+      suggest: (field, query, signal) => field.completions
+        ? this.suggestions.get(field.completions.resourceType, field.completions.parameter, query, signal)
+        : Promise.resolve([]),
     });
 
     // Rows are flattened in request order. Reshape back into one list per resource.

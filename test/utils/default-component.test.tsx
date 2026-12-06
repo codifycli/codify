@@ -115,7 +115,8 @@ Visit the documentation for more info: https://codifycli.com/docs.
 
     const { lastFrame, stdin } = render(<DefaultComponent emitter={emitter} />);
     expect(lastFrame()).toContain('git-repository · 1 value needed');
-    expect(lastFrame()).toContain('"directory":');
+    expect(lastFrame()).toMatch(/Repository\s+git@github\.com:org\/repo\.git/);
+    expect(lastFrame()).toMatch(/❯\s+Directory/);
 
     const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
     await tick();
