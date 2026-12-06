@@ -1,7 +1,8 @@
 import { Box, Text, useInput } from 'ink';
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { formatListItem, lastListItem, setValueAtPath, splitListInput } from '../../../utils/missing-parameters.js';
+import type { ParameterForm, SubParameter } from '../../../entities/missing-parameter.js';
+import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, splitListInput } from '../../../utils/missing-parameters.js';
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
@@ -25,6 +26,13 @@ export type ParameterListField = {
   initialValue?: string;
   /** Suggestions are looked up for this field (see {@link ParameterListProps.suggest}) */
   completions?: { parameter: string; resourceType: string };
+  /** The allowed values. Offered as suggestions and checked. */
+  enum?: string[];
+  /**
+   * Objects and lists of objects are asked as groups of fields (see {@link ParameterForm}). The field's value is then
+   * returned as JSON, or empty when nothing was filled in.
+   */
+  form?: ParameterForm;
 }
 
 export type ParameterListResource = {
@@ -54,18 +62,50 @@ export type ParameterListProps = {
   columns?: number;
 }
 
+/** Something the user types into: a field, or a key of an object or of a list item */
+type Input = {
+  /** Key of the value in the form's state */
+  key: string;
+  label: string;
+  type?: string;
+  itemsType?: string;
+  description?: string;
+  sensitive?: boolean;
+  optional?: boolean;
+  enum?: string[];
+  keyValue?: boolean;
+  /** Set for top level fields: their suggestions are looked up */
+  field?: ParameterListField;
+  /** Set for the keys of a list item */
+  item?: { fieldIdx: number; id: number };
+}
+
 type Line =
   | { bold?: boolean; color?: string; dim?: boolean; indent: number; isHeader?: boolean; key: string; kind: 'text'; text: string }
-  | { fieldIdx: number; indent: number; key: string; kind: 'field'; labelWidth: number }
+  | { fieldIdx: number; indent: number; key: string; kind: 'add'; label: string }
+  | { fieldIdx: number; indent: number; key: string; kind: 'group'; label: string; labelWidth: number }
+  | { indent: number; input: Input; key: string; kind: 'input'; labelWidth: number }
   | { indent: number; key: string; kind: 'entry'; label: string; labelWidth: number; value: string };
 
+type FocusableLine = Extract<Line, { kind: 'add' | 'group' | 'input' }>;
+
+type GroupForm = Extract<ParameterForm, { fields: SubParameter[] }>;
+
 type Suggestions = {
-  fieldIdx: number;
+  inputKey: string;
   /** Text before the item being completed (the other items of a list) */
   before: string;
   items: string[];
   /** Highlighted suggestion, -1 when none was picked yet */
   index: number;
+}
+
+type FormState = {
+  values: Record<string, string>;
+  /** Object groups that are open */
+  open: Set<number>;
+  /** The items of each list of objects (ids, so keys don't change when an item is removed) */
+  items: Record<number, number[]>;
 }
 
 const INDENT = '  ';
@@ -74,14 +114,19 @@ const SUGGEST_DEBOUNCE_MS = 120;
 const MAX_SUGGESTIONS = 8;
 // Keys that only identify the resource (shown in the header)
 const HIDDEN_KEYS = new Set(['name', 'type']);
+// The keys of an object group (list items have ids from 0)
+const OBJECT_ITEM = -1;
 
 /**
  * A form for the values a run still needs. Each resource is shown with its existing values (as `Label  value` lines)
  * and the missing ones as fields. ↑/↓ move between fields, ←/→ move in the text, Enter goes to the next field and
  * submits from the last one, Esc cancels. Lists are typed with spaces between the items (`git jq`).
  *
- * Fields with completions show suggestions on one row under the field: Tab puts the next one in the field (in place
- * of the item being typed), Shift+Tab the previous one.
+ * Fields with completions or allowed values show suggestions on one row under the field: Tab puts the next one in the
+ * field (in place of the item being typed), Shift+Tab the previous one.
+ *
+ * Objects with known keys are groups that open with Enter. Lists of objects show each item as a group of fields and a
+ * "+ Add" row. An item left empty is removed, so Enter on the first field of an empty item finishes the list.
  */
 export function ParameterList(props: ParameterListProps) {
   const { title, subtitle, resources, onSubmit, onCancel, suggest } = props;
@@ -89,34 +134,50 @@ export function ParameterList(props: ParameterListProps) {
   const columns = props.columns ?? process.stdout.columns ?? 80;
 
   const fields = useMemo(() => resources.flatMap((r) => r.fields), [resources]);
-  const layout = useMemo(() => layoutResources(resources), [resources]);
+  const [state, setState] = useState<FormState>(() => initialState(fields));
+  const [cursors, setCursors] = useState<Record<string, number>>(() => Object.fromEntries(
+    Object.entries(state.values).map(([key, value]) => [key, [...value].length]),
+  ));
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
-  const [focused, setFocused] = useState(0);
-  const [values, setValues] = useState<string[]>(() => fields.map((f) => f.initialValue ?? ''));
-  const [cursors, setCursors] = useState<number[]>(() => fields.map((f) => [...(f.initialValue ?? '')].length));
-  const [errors, setErrors] = useState<Array<string | undefined>>(() => fields.map(() => undefined));
+  const lines = useMemo(() => layoutResources(resources, state), [resources, state]);
+  const focusables = lines.filter((l): l is FocusableLine => l.kind === 'input' || l.kind === 'group' || l.kind === 'add');
+  const [focusKey, setFocusKey] = useState(() => focusables[0]?.key ?? '');
+  const focusedIdx = Math.max(0, focusables.findIndex((l) => l.key === focusKey));
+  const focused = focusables[focusedIdx];
+  const input = focused?.kind === 'input' ? focused.input : undefined;
+  const value = input ? state.values[input.key] ?? '' : '';
+  const cursor = input ? Math.min(cursors[input.key] ?? 0, [...value].length) : 0;
+
   // What suggestions are looked up for. Changed by typing and moving, not by Tab (Tab cycles through the results).
-  const [query, setQuery] = useState(() => suggestionQuery(fields[0], fields[0] ? values[0] : ''));
+  const [query, setQuery] = useState(() => suggestionQuery(input, value));
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
-
-  const field = fields[focused];
-  const canSuggest = Boolean(suggest && field && canHaveSuggestions(field));
+  const lookup = input && canHaveSuggestions(input, Boolean(suggest)) ? input : undefined;
 
   useEffect(() => {
     setSuggestions(undefined);
-    if (!canSuggest || !field) {
+    if (!lookup) {
       return;
     }
 
     const controller = new AbortController();
+    const show = (items: string[]) => {
+      if (controller.signal.aborted) return;
+      const taken = lookup.type === 'array' ? new Set(splitListInput(query.before)) : new Set<string>();
+      const shown = items.filter((item) => !taken.has(item) && item !== query.current).slice(0, MAX_SUGGESTIONS);
+      setSuggestions(shown.length > 0 ? { inputKey: lookup.key, before: query.before, items: shown, index: -1 } : undefined);
+    };
+
+    // Allowed values are known: no need to wait
+    const local = localSuggestions(lookup, query.current);
+    if (local) {
+      show(local);
+      return () => controller.abort();
+    }
+
     const timer = setTimeout(() => {
-      suggest!(field, query.current, controller.signal)
-        .then((items) => {
-          if (controller.signal.aborted) return;
-          const taken = field.type === 'array' ? new Set(splitListInput(query.before)) : new Set<string>();
-          const shown = items.filter((item) => !taken.has(item) && item !== query.current).slice(0, MAX_SUGGESTIONS);
-          setSuggestions(shown.length > 0 ? { fieldIdx: focused, before: query.before, items: shown, index: -1 } : undefined);
-        })
+      suggest!(lookup.field!, query.current, controller.signal)
+        .then(show)
         .catch(() => {
           // Offline or the service is down: no suggestions
         });
@@ -126,33 +187,70 @@ export function ParameterList(props: ParameterListProps) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [focused, query.before, query.current, canSuggest]);
+  }, [lookup?.key, query.before, query.current]);
 
-  const focusField = (idx: number) => {
-    setFocused(idx);
-    setQuery(suggestionQuery(fields[idx], values[idx]));
+  const setValue = (key: string, newValue: string, newCursor: number) => {
+    setState((prev) => ({ ...prev, values: { ...prev.values, [key]: newValue } }));
+    setCursors((prev) => ({ ...prev, [key]: newCursor }));
+    setErrors((prev) => ({ ...prev, [key]: undefined }));
   };
 
-  const edit = (idx: number, value: string, cursor: number) => {
-    setValues((prev) => prev.map((v, i) => (i === idx ? value : v)));
-    setCursors((prev) => prev.map((c, i) => (i === idx ? cursor : c)));
-    setErrors((prev) => prev.map((e, i) => (i === idx ? undefined : e)));
-    setQuery(suggestionQuery(fields[idx], value));
+  const removeItem = (fieldIdx: number, id: number) => {
+    setState((prev) => ({ ...prev, items: { ...prev.items, [fieldIdx]: (prev.items[fieldIdx] ?? []).filter((i) => i !== id) } }));
   };
 
-  const moveCursor = (cursor: number) => {
-    setCursors((prev) => prev.map((c, i) => (i === focused ? Math.max(0, Math.min([...values[focused]].length, cursor)) : c)));
+  /** Moves the focus. Leaving a list item that is still empty removes it. */
+  const focusLine = (target: FocusableLine | undefined) => {
+    const left = input?.item;
+    const isSameItem = target?.kind === 'input' && target.input.item?.id === left?.id && target.input.item?.fieldIdx === left?.fieldIdx;
+    if (left && !isSameItem && isItemEmpty(fields[left.fieldIdx], left.fieldIdx, left.id, state.values)) {
+      removeItem(left.fieldIdx, left.id);
+    }
+
+    if (target) {
+      setFocusKey(target.key);
+      const targetInput = target.kind === 'input' ? target.input : undefined;
+      setQuery(suggestionQuery(targetInput, targetInput ? state.values[targetInput.key] ?? '' : ''));
+    }
   };
 
-  useInput((input, key) => {
+  const submit = () => {
+    const allErrors = validateForm(fields, state);
+    if (Object.values(allErrors).some(Boolean)) {
+      setErrors(allErrors);
+      // Errors inside a closed group: open it to show them
+      const closedWithError = fields.flatMap((f, idx) => f.form?.kind === 'object' && !state.open.has(idx)
+        && f.form.fields.some((sub) => allErrors[subKey(idx, OBJECT_ITEM, sub.key)]) ? [idx] : []);
+      if (closedWithError.length > 0) {
+        setState((prev) => ({ ...prev, open: new Set([...prev.open, ...closedWithError]) }));
+      }
+
+      const firstError = focusables.find((l) => allErrors[errorKey(l)])
+        ?? focusables.find((l) => l.kind === 'group' && closedWithError.includes(l.fieldIdx));
+      if (firstError) {
+        setFocusKey(firstError.key);
+      }
+
+      return;
+    }
+
+    onSubmit(fields.map((field, idx) => fieldValue(field, idx, state)));
+  };
+
+  useInput((text, key) => {
     if (key.escape) {
       onCancel();
       return;
     }
 
+    if (!focused) {
+      if (key.return) submit();
+      return;
+    }
+
     if (key.tab) {
-      const current = suggestions?.fieldIdx === focused ? suggestions : undefined;
-      if (!current || current.items.length === 0) {
+      const current = input && suggestions?.inputKey === input.key ? suggestions : undefined;
+      if (!input || !current || current.items.length === 0) {
         return;
       }
 
@@ -161,115 +259,146 @@ export function ParameterList(props: ParameterListProps) {
         ? (current.index <= 0 ? count - 1 : current.index - 1)
         : (current.index + 1) % count;
       const item = current.items[index];
-      const value = field.type === 'array' ? current.before + formatListItem(item) : item;
+      const newValue = input.type === 'array' ? current.before + formatListItem(item) : item;
 
       setSuggestions({ ...current, index });
-      setValues((prev) => prev.map((v, i) => (i === focused ? value : v)));
-      setCursors((prev) => prev.map((c, i) => (i === focused ? [...value].length : c)));
-      setErrors((prev) => prev.map((e, i) => (i === focused ? undefined : e)));
+      setValue(input.key, newValue, [...newValue].length);
       return;
     }
 
     if (key.upArrow) {
-      focusField(Math.max(0, focused - 1));
+      focusLine(focusables[Math.max(0, focusedIdx - 1)]);
       return;
     }
 
     if (key.downArrow) {
-      focusField(Math.min(fields.length - 1, focused + 1));
-      return;
-    }
-
-    if (key.leftArrow) {
-      moveCursor(cursors[focused] - 1);
-      return;
-    }
-
-    if (key.rightArrow) {
-      moveCursor(cursors[focused] + 1);
-      return;
-    }
-
-    if (key.home || (key.ctrl && input === 'a')) {
-      moveCursor(0);
-      return;
-    }
-
-    if (key.end || (key.ctrl && input === 'e')) {
-      moveCursor(Infinity);
+      focusLine(focusables[Math.min(focusables.length - 1, focusedIdx + 1)]);
       return;
     }
 
     if (key.return) {
-      const error = validateField(field, values[focused]);
+      if (focused.kind === 'group') {
+        const { fieldIdx } = focused;
+        const isOpen = state.open.has(fieldIdx);
+        setState((prev) => {
+          const open = new Set(prev.open);
+          if (isOpen) open.delete(fieldIdx); else open.add(fieldIdx);
+          return { ...prev, open };
+        });
+        // Opening goes to the group's first key
+        if (!isOpen) {
+          setFocusKey(subLineKey(fieldIdx, OBJECT_ITEM, firstSubKey(fields[fieldIdx])));
+          setQuery({ before: '', current: state.values[subKey(fieldIdx, OBJECT_ITEM, firstSubKey(fields[fieldIdx]))] ?? '' });
+        }
+
+        return;
+      }
+
+      if (focused.kind === 'add') {
+        const { fieldIdx } = focused;
+        const id = nextItemId(state.items);
+        setState((prev) => ({ ...prev, items: { ...prev.items, [fieldIdx]: [...(prev.items[fieldIdx] ?? []), id] } }));
+        setErrors((prev) => ({ ...prev, [errorKey(focused)]: undefined }));
+        setFocusKey(subLineKey(fieldIdx, id, firstSubKey(fields[fieldIdx])));
+        setQuery({ before: '', current: '' });
+        return;
+      }
+
+      // Enter on an empty item finishes the list: the item is removed and the focus goes past the list
+      const item = input!.item;
+      if (item && isItemEmpty(fields[item.fieldIdx], item.fieldIdx, item.id, state.values)) {
+        removeItem(item.fieldIdx, item.id);
+        const addIdx = focusables.findIndex((l) => l.kind === 'add' && l.fieldIdx === item.fieldIdx);
+        const next = focusables[addIdx + 1];
+        if (next) {
+          setFocusKey(next.key);
+          const nextInput = next.kind === 'input' ? next.input : undefined;
+          setQuery(suggestionQuery(nextInput, nextInput ? state.values[nextInput.key] ?? '' : ''));
+        } else {
+          submit();
+        }
+
+        return;
+      }
+
+      const error = validateInput(input!, value);
       if (error) {
-        setErrors((prev) => prev.map((e, i) => (i === focused ? error : e)));
+        setErrors((prev) => ({ ...prev, [input!.key]: error }));
         return;
       }
 
-      if (focused < fields.length - 1) {
-        focusField(focused + 1);
+      if (focusedIdx < focusables.length - 1) {
+        focusLine(focusables[focusedIdx + 1]);
         return;
       }
 
-      // Last field: validate everything and jump to the first problem
-      const allErrors = fields.map((f, idx) => validateField(f, values[idx]));
-      const firstError = allErrors.findIndex(Boolean);
-      if (firstError !== -1) {
-        setErrors(allErrors);
-        focusField(firstError);
-        return;
-      }
-
-      onSubmit(values);
+      submit();
       return;
     }
 
-    const chars = [...values[focused]];
-    const cursor = cursors[focused];
+    if (!input) {
+      return;
+    }
 
+    const length = [...value].length;
+    const moveTo = key.leftArrow ? cursor - 1
+      : key.rightArrow ? cursor + 1
+        : key.home || (key.ctrl && text === 'a') ? 0
+          : key.end || (key.ctrl && text === 'e') ? length
+            : undefined;
+    if (moveTo !== undefined) {
+      setCursors((prev) => ({ ...prev, [input.key]: Math.max(0, Math.min(length, moveTo)) }));
+      return;
+    }
+
+    const chars = [...value];
     if (key.backspace || key.delete) {
       if (cursor === 0) {
         return;
       }
 
-      edit(focused, [...chars.slice(0, cursor - 1), ...chars.slice(cursor)].join(''), cursor - 1);
+      const newValue = [...chars.slice(0, cursor - 1), ...chars.slice(cursor)].join('');
+      setValue(input.key, newValue, cursor - 1);
+      setQuery(suggestionQuery(input, newValue));
       return;
     }
 
     // Ignore other control keys. Pasted lines become items of a list; elsewhere line breaks are dropped.
-    if (input && !key.ctrl && !key.meta) {
-      const text = field.type === 'array'
-        ? input.replaceAll(/\r?\n|\r/g, ' ')
-        : input.replaceAll(/[\n\r]/g, '');
-      if (text) {
-        const inserted = [...text];
-        edit(focused, [...chars.slice(0, cursor), ...inserted, ...chars.slice(cursor)].join(''), cursor + inserted.length);
+    if (text && !key.ctrl && !key.meta) {
+      const typed = input.type === 'array' || input.keyValue
+        ? text.replaceAll(/\r?\n|\r/g, ' ')
+        : text.replaceAll(/[\n\r]/g, '');
+      if (typed) {
+        const inserted = [...typed];
+        const newValue = [...chars.slice(0, cursor), ...inserted, ...chars.slice(cursor)].join('');
+        setValue(input.key, newValue, cursor + inserted.length);
+        setQuery(suggestionQuery(input, newValue));
       }
     }
   });
 
-  // The focused field shows its suggestions, description and what to enter (or its error) right below it
-  const lines = layout.flatMap((line): Line[] => {
-    if (line.kind !== 'field' || line.fieldIdx !== focused) {
+  // The focused line shows its suggestions, description and what to enter (or its error) right below it
+  const shownLines = lines.flatMap((line): Line[] => {
+    if (!focused || line.key !== focused.key) {
       return [line];
     }
 
-    const error = errors[focused];
     const indent = line.indent + 1;
-    const shown = suggestions?.fieldIdx === focused ? suggestions : undefined;
+    const error = errors[errorKey(focused)];
+    const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
+    const description = focused.kind === 'input' ? focused.input.description : fields[focused.fieldIdx]?.description;
     return [
       line,
       ...(shown ? [{ kind: 'text', key: `${line.key}-suggestions`, indent, text: '' } as Line] : []),
-      ...(field.description ? [{ kind: 'text', key: `${line.key}-description`, indent, text: field.description, dim: true } as Line] : []),
+      ...(description ? [{ kind: 'text', key: `${line.key}-description`, indent, text: description, dim: true } as Line] : []),
       error
         ? { kind: 'text', key: `${line.key}-error`, indent, text: error, color: 'red' }
-        : { kind: 'text', key: `${line.key}-hint`, indent, text: inputHint(field, shown), dim: true },
+        : { kind: 'text', key: `${line.key}-hint`, indent, text: focusedHint(focused, fields, state, shown), dim: true },
     ];
   });
 
-  const focusedLine = lines.findIndex((l) => l.kind === 'field' && l.fieldIdx === focused);
-  const { start, end } = visibleWindow(lines, focusedLine, maxVisibleLines);
+  const focusedLine = shownLines.findIndex((l) => l.key === focused?.key);
+  const { start, end } = visibleWindow(shownLines, Math.max(0, focusedLine), maxVisibleLines);
 
   return (
     <Box flexDirection="column">
@@ -278,20 +407,20 @@ export function ParameterList(props: ParameterListProps) {
 
       <Box flexDirection="column" marginTop={title || subtitle ? 1 : 0}>
         {start > 0 && <Text dimColor>  ↑ {start} more lines</Text>}
-        {lines.slice(start, end).map((line) => line.key.endsWith('-suggestions') && suggestions
+        {shownLines.slice(start, end).map((line) => line.key.endsWith('-suggestions') && suggestions
           ? <SuggestionRow columns={columns} indent={line.indent} key={line.key} suggestions={suggestions} />
           : (
             <LineView
-              cursor={line.kind === 'field' ? cursors[line.fieldIdx] : 0}
-              error={line.kind === 'field' ? errors[line.fieldIdx] : undefined}
-              field={line.kind === 'field' ? fields[line.fieldIdx] : undefined}
-              isFocused={line.kind === 'field' && line.fieldIdx === focused}
+              cursor={cursor}
+              error={line.kind === 'text' || line.kind === 'entry' ? undefined : errors[errorKey(line)]}
+              fields={fields}
+              isFocused={line.key === focused?.key}
               key={line.key}
               line={line}
-              value={line.kind === 'field' ? values[line.fieldIdx] : undefined}
+              state={state}
             />
           ))}
-        {end < lines.length && <Text dimColor>  ↓ {lines.length - end} more lines</Text>}
+        {end < shownLines.length && <Text dimColor>  ↓ {shownLines.length - end} more lines</Text>}
       </Box>
 
       <Box marginTop={1}>
@@ -301,9 +430,10 @@ export function ParameterList(props: ParameterListProps) {
   );
 }
 
-function LineView(props: { cursor: number; error?: string; field?: ParameterListField; isFocused: boolean; line: Line; value?: string; }) {
-  const { line, isFocused, field, value = '', error, cursor } = props;
+function LineView(props: { cursor: number; error?: string; fields: ParameterListField[]; isFocused: boolean; line: Line; state: FormState }) {
+  const { line, isFocused, error, cursor, fields, state } = props;
   const indent = INDENT.repeat(line.indent);
+  const pointer = <Text color="cyan">{isFocused ? '❯ ' : '  '}</Text>;
 
   if (line.kind === 'text') {
     return (
@@ -317,13 +447,43 @@ function LineView(props: { cursor: number; error?: string; field?: ParameterList
     );
   }
 
-  const label = fieldLabel(field!);
-  const chars = [...(field?.sensitive ? '*'.repeat([...value].length) : value)];
+  if (line.kind === 'add') {
+    return (
+      <Box>
+        {pointer}
+        <Text>{indent}</Text>
+        <Text bold={isFocused} color={error ? 'red' : (isFocused ? 'cyan' : undefined)} dimColor={!isFocused && !error}>+ Add {line.label}</Text>
+      </Box>
+    );
+  }
+
+  if (line.kind === 'group') {
+    const field = fields[line.fieldIdx];
+    const isOpen = state.open.has(line.fieldIdx);
+    const summary = groupSummary(field, line.fieldIdx, state);
+    const closedText = summary
+      ? <Text>{summary}</Text>
+      : (field.optional ? <Text dimColor>(optional)</Text> : <Text color={error ? 'red' : 'yellow'}>___</Text>);
+    return (
+      <Box>
+        {pointer}
+        <Text>{indent}</Text>
+        <Text bold={isFocused} color={error ? 'red' : undefined}>{line.label.padEnd(line.labelWidth)}  </Text>
+        <Text dimColor>{isOpen ? '▾' : '▸ '}</Text>
+        {isOpen ? null : closedText}
+      </Box>
+    );
+  }
+
+  const { input } = line;
+  const value = state.values[input.key] ?? '';
+  const chars = [...(input.sensitive ? '*'.repeat([...value].length) : value)];
+  const emptyText = input.optional ? <Text dimColor>(optional)</Text> : <Text color={error ? 'red' : 'yellow'}>___</Text>;
   return (
     <Box>
-      <Text color="cyan">{isFocused ? '❯ ' : '  '}</Text>
+      {pointer}
       <Text>{indent}</Text>
-      <Text bold={isFocused} color={error ? 'red' : undefined}>{label.padEnd(line.labelWidth)}  </Text>
+      <Text bold={isFocused} color={error ? 'red' : undefined}>{input.label.padEnd(line.labelWidth)}  </Text>
       {isFocused
         ? (
           <Text color="cyan">
@@ -332,9 +492,7 @@ function LineView(props: { cursor: number; error?: string; field?: ParameterList
             {chars.slice(cursor + 1).join('')}
           </Text>
         )
-        : (chars.length > 0
-          ? <Text>{chars.join('')}</Text>
-          : (field?.optional ? <Text dimColor>(optional)</Text> : <Text color={error ? 'red' : 'yellow'}>___</Text>))}
+        : (chars.length > 0 ? <Text>{chars.join('')}</Text> : emptyText)}
     </Box>
   );
 }
@@ -370,23 +528,213 @@ function SuggestionRow(props: { columns: number; indent: number; suggestions: Su
   );
 }
 
+function initialState(fields: ParameterListField[]): FormState {
+  const values: Record<string, string> = {};
+  const items: Record<number, number[]> = {};
+  const open = new Set<number>();
+  let nextId = 0;
+
+  for (const [idx, field] of fields.entries()) {
+    if (!field.form || field.form.kind === 'keyValue') {
+      values[fieldKey(idx)] = field.initialValue ?? '';
+    } else if (field.form.kind === 'list') {
+      // A list that must have items starts with one
+      items[idx] = field.optional ? [] : [nextId++];
+    } else if (!field.optional) {
+      open.add(idx);
+    }
+  }
+
+  return { values, open, items };
+}
+
 function fieldLabel(field: ParameterListField): string {
   return field.label ?? parameterLabel(field.path.at(-1) ?? '');
 }
 
-/** Fields with completions, for text or lists of text, that aren't secret */
-function canHaveSuggestions(field: ParameterListField): boolean {
-  if (!field.completions || field.sensitive) {
+function fieldKey(fieldIdx: number): string {
+  return `f${fieldIdx}`;
+}
+
+/** Key of a key of an object group ({@link OBJECT_ITEM}) or of a list item */
+function subKey(fieldIdx: number, item: number, key: string): string {
+  return `f${fieldIdx}.${item}.${key}`;
+}
+
+function subLineKey(fieldIdx: number, item: number, key: string): string {
+  return `input-${subKey(fieldIdx, item, key)}`;
+}
+
+function firstSubKey(field: ParameterListField): string {
+  return field.form && field.form.kind !== 'keyValue' ? field.form.fields[0]?.key ?? '' : '';
+}
+
+function errorKey(line: FocusableLine): string {
+  switch (line.kind) {
+    case 'input': { return line.input.key; }
+    case 'add': { return `${fieldKey(line.fieldIdx)}.add`; }
+    default: { return `${fieldKey(line.fieldIdx)}.group`; }
+  }
+}
+
+function nextItemId(items: Record<number, number[]>): number {
+  return Math.max(-1, ...Object.values(items).flat()) + 1;
+}
+
+function subInput(fieldIdx: number, item: number, sub: SubParameter, optional: boolean): Input {
+  return {
+    key: subKey(fieldIdx, item, sub.key),
+    label: sub.label,
+    type: sub.type,
+    itemsType: sub.itemsType,
+    description: sub.description,
+    optional,
+    enum: sub.enum ?? (sub.type === 'boolean' ? ['yes', 'no'] : undefined),
+    item: item === OBJECT_ITEM ? undefined : { fieldIdx, id: item },
+  };
+}
+
+function fieldInput(field: ParameterListField, fieldIdx: number): Input {
+  return {
+    key: fieldKey(fieldIdx),
+    label: fieldLabel(field),
+    type: field.type,
+    itemsType: field.itemsType,
+    description: field.description,
+    sensitive: field.sensitive,
+    optional: field.optional,
+    enum: field.enum ?? (field.type === 'boolean' ? ['yes', 'no'] : undefined),
+    keyValue: field.form?.kind === 'keyValue',
+    field,
+  };
+}
+
+function isItemEmpty(field: ParameterListField, fieldIdx: number, id: number, values: Record<string, string>): boolean {
+  return field.form?.kind === 'list'
+    && field.form.fields.every((sub) => (values[subKey(fieldIdx, id, sub.key)] ?? '').trim() === '');
+}
+
+/** The value of a field as returned by the form: as typed, or JSON for groups (empty when nothing was filled in) */
+function fieldValue(field: ParameterListField, fieldIdx: number, state: FormState): string {
+  const { form } = field;
+  if (!form || form.kind === 'keyValue') {
+    return state.values[fieldKey(fieldIdx)] ?? '';
+  }
+
+  const toObject = (item: number) => Object.fromEntries(form.fields
+    .map((sub) => ({ sub, text: (state.values[subKey(fieldIdx, item, sub.key)] ?? '').trim() }))
+    .filter(({ text }) => text !== '')
+    .map(({ sub, text }) => [sub.key, coerceParameterValue(text, sub.type, sub.itemsType)]));
+
+  if (form.kind === 'object') {
+    const object = toObject(OBJECT_ITEM);
+    return Object.keys(object).length > 0 ? JSON.stringify(object) : '';
+  }
+
+  const list = (state.items[fieldIdx] ?? []).map(toObject).filter((item) => Object.keys(item).length > 0);
+  return list.length > 0 ? JSON.stringify(list) : '';
+}
+
+function validateForm(fields: ParameterListField[], state: FormState): Record<string, string | undefined> {
+  const errors: Record<string, string | undefined> = {};
+  for (const [idx, field] of fields.entries()) {
+    const { form } = field;
+    if (!form || form.kind === 'keyValue') {
+      errors[fieldKey(idx)] = validateInput(fieldInput(field, idx), state.values[fieldKey(idx)] ?? '');
+      continue;
+    }
+
+    const validateItem = (item: number, mustBeFilled: boolean) => {
+      const isFilled = form.fields.some((sub) => (state.values[subKey(idx, item, sub.key)] ?? '').trim() !== '');
+      for (const sub of form.fields) {
+        // Keys required by the schema only matter once the item (or an optional object) has a value
+        const isOptional = !sub.required || !(isFilled || mustBeFilled);
+        errors[subKey(idx, item, sub.key)] = validateInput(subInput(idx, item, sub, isOptional), state.values[subKey(idx, item, sub.key)] ?? '');
+      }
+    };
+
+    if (form.kind === 'object') {
+      validateItem(OBJECT_ITEM, !field.optional);
+      continue;
+    }
+
+    const items = state.items[idx] ?? [];
+    for (const item of items) {
+      validateItem(item, false);
+    }
+
+    const hasItem = items.some((item) => !isItemEmpty(field, idx, item, state.values));
+    errors[`${fieldKey(idx)}.add`] = !field.optional && !hasItem ? 'Add at least one' : undefined;
+  }
+
+  return errors;
+}
+
+function validateInput(input: Input, value: string): string | undefined {
+  const trimmed = value.trim();
+  if (trimmed === '') {
+    return input.optional ? undefined : 'A value is required';
+  }
+
+  const isNumber = (text: string) => !Number.isNaN(Number(text));
+  if ((input.type === 'number' || input.type === 'integer') && !isNumber(trimmed)) {
+    return 'Must be a number';
+  }
+
+  if (input.type === 'integer' && !Number.isInteger(Number(trimmed))) {
+    return 'Must be a whole number';
+  }
+
+  if (input.type === 'boolean' && !['false', 'n', 'no', 'true', 'y', 'yes'].includes(trimmed.toLowerCase())) {
+    return 'Must be yes or no';
+  }
+
+  if (input.enum && input.type !== 'boolean' && input.type !== 'array' && !input.enum.includes(trimmed)) {
+    return `Must be one of: ${input.enum.join(', ')}`;
+  }
+
+  if (input.keyValue && !trimmed.startsWith('{') && !splitListInput(trimmed).every((pair) => /^[^=]+=/.test(pair))) {
+    return 'Enter KEY=value pairs separated by spaces';
+  }
+
+  if (input.type === 'array' && !trimmed.startsWith('[')) {
+    const items = splitListInput(trimmed);
+    if (input.optional ? false : items.length === 0) {
+      return 'A value is required';
+    }
+
+    if ((input.itemsType === 'number' || input.itemsType === 'integer') && !items.every(isNumber)) {
+      return 'Every item must be a number';
+    }
+  }
+
+  return undefined;
+}
+
+/** Inputs with allowed values, or completions (and a way to look them up), for text or lists of text, that aren't secret */
+function canHaveSuggestions(input: Input, canLookUp: boolean): boolean {
+  if (input.sensitive || input.keyValue || !(input.enum || (canLookUp && input.field?.completions))) {
     return false;
   }
 
-  return field.type === 'string' || field.type === undefined
-    || (field.type === 'array' && (field.itemsType === 'string' || field.itemsType === undefined));
+  return input.type !== 'object'
+    && (input.type !== 'array' || input.itemsType === 'string' || input.itemsType === undefined);
+}
+
+/** Allowed values that start with what was typed (all of them when none does). Undefined when they are looked up. */
+function localSuggestions(input: Input, query: string): string[] | undefined {
+  if (!input.enum) {
+    return undefined;
+  }
+
+  const lower = query.toLowerCase();
+  const matching = input.enum.filter((value) => value.toLowerCase().startsWith(lower));
+  return matching.length > 0 ? matching : input.enum;
 }
 
 /** What to look up: the item being typed for lists (after the other items), the whole value otherwise */
-function suggestionQuery(field: ParameterListField | undefined, value: string): { before: string; current: string } {
-  if (field?.type === 'array') {
+function suggestionQuery(input: Input | undefined, value: string): { before: string; current: string } {
+  if (input?.type === 'array') {
     const { before, current } = lastListItem(value);
     return { before, current: current.replace(/^["']/, '') };
   }
@@ -394,8 +742,73 @@ function suggestionQuery(field: ParameterListField | undefined, value: string): 
   return { before: '', current: value.trim() };
 }
 
+/** Ex: Autohide yes · Icon size 48 */
+function groupSummary(field: ParameterListField, fieldIdx: number, state: FormState): string {
+  if (field.form?.kind !== 'object') {
+    return '';
+  }
+
+  return field.form.fields
+    .map((sub) => ({ label: sub.label, text: (state.values[subKey(fieldIdx, OBJECT_ITEM, sub.key)] ?? '').trim() }))
+    .filter(({ text }) => text !== '')
+    .map(({ label, text }) => `${label} ${text}`)
+    .join(' · ');
+}
+
+/** What to do on the focused line */
+function focusedHint(line: FocusableLine, fields: ParameterListField[], state: FormState, suggestions: Suggestions | undefined): string {
+  if (line.kind === 'group') {
+    const field = fields[line.fieldIdx];
+    const count = (field.form as GroupForm | undefined)?.fields.length ?? 0;
+    return state.open.has(line.fieldIdx)
+      ? 'Enter to close'
+      : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})${field.optional ? ' · optional' : ''}`;
+  }
+
+  if (line.kind === 'add') {
+    return `Enter to add ${line.label} · an item left empty is removed`;
+  }
+
+  const { input } = line;
+  const hint = [expectedInput(input)];
+  if (input.item) {
+    hint.push('leave the item empty and press Enter to finish the list');
+  } else if (input.optional) {
+    hint.push('optional, Enter to skip');
+  }
+
+  if (input.sensitive) {
+    hint.push('hidden as you type');
+  }
+
+  if (suggestions) {
+    hint.push(suggestions.index === -1 ? 'Tab for a suggestion' : 'Tab / Shift+Tab to switch suggestions');
+  }
+
+  return hint.join(' · ');
+}
+
+function expectedInput(input: Input): string {
+  if (input.keyValue) {
+    return 'Enter KEY=value pairs separated by spaces';
+  }
+
+  if (input.enum && input.type !== 'boolean' && input.type !== 'array') {
+    return `One of: ${input.enum.join(', ')}`;
+  }
+
+  switch (input.type) {
+    case 'array': { return 'Separate items with spaces'; }
+    case 'boolean': { return 'Enter yes or no'; }
+    case 'integer': { return 'Enter a whole number'; }
+    case 'number': { return 'Enter a number'; }
+    case 'object': { return 'Enter a JSON object, e.g. {"key": "value"}'; }
+    default: { return 'Enter text'; }
+  }
+}
+
 /** Lays out every resource as labelled values. Field lines are numbered across all resources in order. */
-function layoutResources(resources: ParameterListResource[]): Line[] {
+function layoutResources(resources: ParameterListResource[], state: FormState): Line[] {
   const lines: Line[] = [];
   let fieldOffset = 0;
 
@@ -435,8 +848,10 @@ function layoutResources(resources: ParameterListResource[]): Line[] {
       fieldIdxByPath,
       fieldPaths: resource.fields.map((f) => f.path),
       fields: resource.fields,
+      fieldOffset,
       keyPrefix,
       sensitiveKeys: resource.sensitiveKeys ?? [],
+      state,
     };
     layoutChildren(config, [], 1, context, lines);
 
@@ -453,8 +868,10 @@ type LayoutContext = {
   fieldIdxByPath: Map<string, number>;
   fieldPaths: Array<Array<number | string>>;
   fields: ParameterListField[];
+  fieldOffset: number;
   keyPrefix: string;
   sensitiveKeys: string[];
+  state: FormState;
 }
 
 /** The entries of an object or array, one per line, with their labels aligned */
@@ -462,8 +879,7 @@ function layoutChildren(value: Record<string, unknown>, path: Array<number | str
   const entries: Array<[number | string, unknown]> = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value);
   const labels = entries.map(([key]) => {
     const fieldIdx = context.fieldIdxByPath.get(pathKey([...path, key]));
-    const field = fieldIdx === undefined ? undefined : context.fields.find((f) => pathKey(f.path) === pathKey([...path, key]));
-    return field ? fieldLabel(field) : parameterLabel(key);
+    return fieldIdx === undefined ? parameterLabel(key) : fieldLabel(context.fields[fieldIdx - context.fieldOffset]);
   });
   const labelWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...labels.map((l) => l.length)));
 
@@ -473,7 +889,7 @@ function layoutChildren(value: Record<string, unknown>, path: Array<number | str
 
     const fieldIdx = context.fieldIdxByPath.get(pathKey(childPath));
     if (fieldIdx !== undefined) {
-      lines.push({ kind: 'field', key: lineKey, indent, fieldIdx, labelWidth });
+      layoutField(context.fields[fieldIdx - context.fieldOffset], fieldIdx, lineKey, indent, labelWidth, context.state, lines);
       continue;
     }
 
@@ -490,6 +906,65 @@ function layoutChildren(value: Record<string, unknown>, path: Array<number | str
   }
 }
 
+/** A field: one input, a group of inputs (object) or its items and a row to add one (list of objects) */
+function layoutField(
+  field: ParameterListField,
+  fieldIdx: number,
+  lineKey: string,
+  indent: number,
+  labelWidth: number,
+  state: FormState,
+  lines: Line[],
+): void {
+  const { form } = field;
+  if (!form || form.kind === 'keyValue') {
+    lines.push({ kind: 'input', key: lineKey, indent, input: fieldInput(field, fieldIdx), labelWidth });
+    return;
+  }
+
+  const subWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...form.fields.map((sub) => sub.label.length)));
+  const pushSubs = (item: number, subIndent: number) => {
+    for (const sub of form.fields) {
+      lines.push({
+        kind: 'input',
+        key: subLineKey(fieldIdx, item, sub.key),
+        indent: subIndent,
+        input: subInput(fieldIdx, item, sub, !sub.required),
+        labelWidth: subWidth,
+      });
+    }
+  };
+
+  if (form.kind === 'object') {
+    lines.push({ kind: 'group', key: lineKey, indent, fieldIdx, label: fieldLabel(field), labelWidth });
+    if (state.open.has(fieldIdx)) {
+      pushSubs(OBJECT_ITEM, indent + 1);
+    }
+
+    return;
+  }
+
+  const items = state.items[fieldIdx] ?? [];
+  lines.push({
+    kind: 'text',
+    key: `${lineKey}-label`,
+    indent,
+    text: `${fieldLabel(field)}${field.optional && items.length === 0 ? '  (optional)' : ''}`,
+    dim: true,
+  });
+  for (const [position, item] of items.entries()) {
+    lines.push({ kind: 'text', key: `${lineKey}-item-${item}`, indent: indent + 1, text: `${form.itemLabel || 'Item'} ${position + 1}`, bold: true });
+    pushSubs(item, indent + 2);
+  }
+
+  lines.push({ kind: 'add', key: `${lineKey}-add`, indent: indent + 1, fieldIdx, label: lowerFirst(form.itemLabel || 'an item') });
+}
+
+/** Ex: Alias => alias, SSH key => SSH key */
+function lowerFirst(text: string): string {
+  return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
+}
+
 function countText(fields: ParameterListField[]): string {
   const required = fields.filter((f) => !f.optional).length;
   const optional = fields.length - required;
@@ -503,68 +978,6 @@ function countText(fields: ParameterListField[]): string {
 
 function pathKey(path: Array<number | string>): string {
   return JSON.stringify(path);
-}
-
-function validateField(field: ParameterListField, value: string): string | undefined {
-  const trimmed = value.trim();
-  if (trimmed === '') {
-    return field.optional ? undefined : 'A value is required';
-  }
-
-  const isNumber = (text: string) => !Number.isNaN(Number(text));
-  if ((field.type === 'number' || field.type === 'integer') && !isNumber(trimmed)) {
-    return 'Must be a number';
-  }
-
-  if (field.type === 'integer' && !Number.isInteger(Number(trimmed))) {
-    return 'Must be a whole number';
-  }
-
-  if (field.type === 'boolean' && !['false', 'n', 'no', 'true', 'y', 'yes'].includes(trimmed.toLowerCase())) {
-    return 'Must be yes or no';
-  }
-
-  if (field.type === 'array' && !trimmed.startsWith('[')) {
-    const items = splitListInput(trimmed);
-    if (field.optional ? false : items.length === 0) {
-      return 'A value is required';
-    }
-
-    if ((field.itemsType === 'number' || field.itemsType === 'integer') && !items.every(isNumber)) {
-      return 'Every item must be a number';
-    }
-  }
-
-  return undefined;
-}
-
-/** What to type into the field */
-function inputHint(field: ParameterListField, suggestions: Suggestions | undefined): string {
-  const hint = [expectedInput(field)];
-  if (field.optional) {
-    hint.push('optional, Enter to skip');
-  }
-
-  if (field.sensitive) {
-    hint.push('hidden as you type');
-  }
-
-  if (suggestions) {
-    hint.push(suggestions.index === -1 ? 'Tab for a suggestion' : 'Tab / Shift+Tab to switch suggestions');
-  }
-
-  return hint.join(' · ');
-}
-
-function expectedInput(field: ParameterListField): string {
-  switch (field.type) {
-    case 'array': { return 'Separate items with spaces'; }
-    case 'boolean': { return 'Enter yes or no'; }
-    case 'integer': { return 'Enter a whole number'; }
-    case 'number': { return 'Enter a number'; }
-    case 'object': { return 'Enter a JSON object, e.g. {"key": "value"}'; }
-    default: { return 'Enter text'; }
-  }
 }
 
 /**
