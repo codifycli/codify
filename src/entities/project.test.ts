@@ -251,4 +251,67 @@ describe('Project Unit Tests', () => {
       expect(project.resourceConfigs).toHaveLength(1);
     });
   });
+
+  describe('destroy projects', () => {
+    const definitions = new Map([
+      ['xcode-tools', { type: 'xcode-tools', dependencies: [], requires: [] }],
+      ['homebrew', { type: 'homebrew', dependencies: ['xcode-tools'], requires: [] }],
+      ['nvm', { type: 'nvm', dependencies: [], requires: [] }],
+      ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
+    ]) as any;
+
+    it('destroys resources before the resources they depend on', () => {
+      const project = makeProject(
+        makeResource('xcode-tools'),
+        makeResource('homebrew'),
+        makeResource('nvm'),
+        makeResource('uv'),
+      ).toDestroyProject();
+
+      project.resolveDependenciesAndCalculateEvalOrder(definitions);
+
+      expect(project.isDestroyProject).toBe(true);
+      expect(project.evaluationOrder).toEqual(['uv', 'nvm', 'homebrew', 'xcode-tools']);
+    });
+
+    it('uses dependsOn of the destroyed resources', () => {
+      const project = makeProject(
+        new ResourceConfig({ type: 'nvm', dependsOn: ['uv'] }),
+        makeResource('uv'),
+      ).toDestroyProject();
+
+      project.resolveDependenciesAndCalculateEvalOrder(definitions);
+
+      expect(project.evaluationOrder).toEqual(['nvm', 'uv']);
+    });
+
+    it('plans item removals in stateful mode with the state of the same resource', () => {
+      const project = makeProject(
+        new ResourceConfig({ type: 'nvm' }),
+        new ResourceConfig({ type: 'homebrew', formulae: ['git-lfs', 'jq'] }),
+      ).toDestroyProject();
+      project.resolveDependenciesAndCalculateEvalOrder(definitions);
+
+      project.setItemRemoval('homebrew', { formulae: ['git-lfs', 'jq'] }, { formulae: ['jq'] });
+
+      expect(project.getPlanRequest('homebrew')).toMatchObject({
+        isStateful: true,
+        core: { type: 'homebrew' },
+        desired: { formulae: ['jq'] },
+        state: { formulae: ['git-lfs', 'jq'] },
+      });
+      expect(project.getPlanRequest('nvm')).toMatchObject({ desired: undefined, state: {} });
+      expect(project.evaluationOrder).toEqual(['homebrew', 'nvm']);
+    });
+
+    it('can leave a resource out of the destroy', () => {
+      const project = makeProject(makeResource('nvm'), makeResource('uv')).toDestroyProject();
+      project.resolveDependenciesAndCalculateEvalOrder(definitions);
+
+      project.removeFromDestroy('uv');
+
+      expect(project.evaluationOrder).toEqual(['nvm']);
+      expect(project.getPlanRequest('uv')).toBeUndefined();
+    });
+  });
 });

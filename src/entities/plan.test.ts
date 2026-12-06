@@ -75,4 +75,23 @@ describe('Unit tests for Plan entity', () => {
     expect(plan.resources[2].resourceType).to.eq('type3');
 
   })
+
+  it('Skips the dependencies of a resource that failed to be destroyed (and the dependents when applying)', () => {
+    const definitions = new Map([
+      ['xcode-tools', { type: 'xcode-tools', dependencies: [], requires: [] }],
+      ['homebrew', { type: 'homebrew', dependencies: ['xcode-tools'], requires: [] }],
+      ['nvm', { type: 'nvm', dependencies: [], requires: [] }],
+      ['uv', { type: 'uv', dependencies: ['homebrew'], requires: [] }],
+    ]) as any;
+    const configs = () => ['xcode-tools', 'homebrew', 'nvm', 'uv'].map((type) => new ResourceConfig({ type }));
+
+    const destroyProject = new Project(null, configs(), []).toDestroyProject();
+    destroyProject.resolveDependenciesAndCalculateEvalOrder(definitions);
+    expect([...new Plan([], destroyProject).computeTransitiveDependents('uv')].sort()).toEqual(['homebrew', 'xcode-tools']);
+
+    const applyProject = new Project(null, configs(), []);
+    applyProject.resolveDependenciesAndCalculateEvalOrder(definitions);
+    expect([...new Plan([], applyProject).computeTransitiveDependents('xcode-tools')].sort()).toEqual(['homebrew', 'uv']);
+  })
 })
+

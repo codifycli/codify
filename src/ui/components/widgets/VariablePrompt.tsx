@@ -62,7 +62,6 @@ function VariableInput({ request, onSubmit }: { request: VariablePromptRequest; 
       const defaults = Array.isArray(request.default) ? request.default.map(String) : [];
       return (
         <Box flexDirection='column'>
-          <Text dimColor>Space to select, enter to continue</Text>
           <MultiSelect
             defaultSelected={items.filter((i) => defaults.includes(i.value))}
             items={items}
