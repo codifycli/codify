@@ -14,7 +14,7 @@ import { Project } from '../entities/project.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { parameterLabel } from '../ui/parameter-label.js';
-import { coerceParameterValue, describePath, formatParameterPath, getValueAtPath, setValueAtPath } from '../utils/missing-parameters.js';
+import { coerceParameterValue, describeForm, describePath, formatParameterPath, getValueAtPath, setValueAtPath } from '../utils/missing-parameters.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 import { InitializationResult } from './initialize-plugins.js';
 
@@ -115,6 +115,7 @@ export const MissingParametersResolver = {
         .filter((p) => p.knownValue === undefined)
         .map((p) => ({
           ...p,
+          ...MissingParametersResolver.formOf(resourceInfo.schema, p),
           label: MissingParametersResolver.label(p),
           sensitive: sensitiveParameters.includes('*') || sensitiveParameters.includes(String(p.path[0])),
           completions: p.path.length === 1 && typeof p.path[0] === 'string'
@@ -140,7 +141,11 @@ export const MissingParametersResolver = {
           continue;
         }
 
-        const value = coerceParameterValue(answer, parameter.type, parameter.itemsType);
+        const value = coerceParameterValue(
+          answer,
+          parameter.type,
+          parameter.form?.kind === 'keyValue' ? parameter.form.valueType : parameter.itemsType,
+        );
         if (parameter.reason === 'optional' && Array.isArray(value) && value.length === 0) {
           continue;
         }
@@ -165,7 +170,15 @@ export const MissingParametersResolver = {
     return names
       .filter((name) => resource.parameters[name] === undefined)
       .filter((name) => !alreadyAsked.some((p) => p.path[0] === name))
+      // Settings files and documents can't be typed in a terminal (the dashboard's editor shows them)
+      .filter((name) => !describeForm(schema, [name]).skip)
       .map((name) => ({ path: [name], reason: 'optional', ...describePath(schema, [name]) }));
+  },
+
+  /** The suggestions (enum) and the form of objects and lists of objects (see ParameterForm) */
+  formOf(schema: Record<string, unknown> | undefined, parameter: MissingParameter): Pick<MissingParameter, 'enum' | 'form'> {
+    const { enum: values, form } = describeForm(schema, parameter.path);
+    return { enum: values, form };
   },
 
   /** Ex: Node versions, Hosts › #1 › Host name. The last part uses the schema's title when it has one. */

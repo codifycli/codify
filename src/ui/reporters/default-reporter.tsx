@@ -381,6 +381,8 @@ export class DefaultReporter implements Reporter {
           sensitive: parameter.sensitive,
           optional: parameter.reason === 'optional',
           completions: parameter.completions,
+          enum: parameter.enum,
+          form: parameter.form,
         })),
       })),
       suggest: (field, query, signal) => field.completions

@@ -29,7 +29,34 @@ export interface MissingParameter {
   title?: string;
   /** Set when the value is known without asking the user (a schema const, ex: a discriminator). It is filled automatically. */
   knownValue?: unknown;
+  /** The values allowed by the schema (enum). Offered as suggestions. */
+  enum?: string[];
+  /** How an object or a list of objects is asked (see {@link ParameterForm}). Otherwise the value is typed on one line. */
+  form?: ParameterForm;
 }
+
+/** A value inside an object (or inside each item of a list of objects) that the user can type on one line */
+export interface SubParameter {
+  key: string;
+  label: string;
+  type?: string;
+  itemsType?: string;
+  description?: string;
+  enum?: string[];
+  required: boolean;
+}
+
+/**
+ * How a value that can't be typed on one line is asked:
+ * - object: an object with known keys, shown as a group of fields (collapsed until opened)
+ * - list: a list of objects, each item a group of fields, with a row to add one
+ * - keyValue: an object of free keys with text, number or boolean values, typed as `KEY=value KEY2=value`
+ * Keys that can't be typed on one line (nested objects) are left out.
+ */
+export type ParameterForm =
+  | { fields: SubParameter[]; kind: 'list'; itemLabel: string }
+  | { fields: SubParameter[]; kind: 'object' }
+  | { kind: 'keyValue'; valueType?: string };
 
 /**
  * Raised when a schema contains a oneOf / anyOf where multiple branches are equally valid. Ex: git-repository

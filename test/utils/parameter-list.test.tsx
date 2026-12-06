@@ -283,3 +283,122 @@ describe('ParameterList', () => {
     });
   });
 });
+
+describe('ParameterList groups', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const aliases: ParameterListResource = {
+    id: 'aliases',
+    config: { type: 'aliases' },
+    fields: [{
+      path: ['aliases'],
+      type: 'array',
+      itemsType: 'object',
+      optional: true,
+      form: {
+        kind: 'list',
+        itemLabel: 'Alias',
+        fields: [
+          { key: 'alias', label: 'Alias', type: 'string', required: true },
+          { key: 'value', label: 'Value', type: 'string', required: true },
+        ],
+      },
+    }],
+  };
+
+  const dock: ParameterListResource = {
+    id: 'macos-settings',
+    config: { type: 'macos-settings' },
+    fields: [{
+      path: ['dock'],
+      type: 'object',
+      optional: true,
+      form: {
+        kind: 'object',
+        fields: [
+          { key: 'position', label: 'Position', type: 'string', enum: ['left', 'bottom', 'right'], required: false },
+          { key: 'autohide', label: 'Autohide', type: 'boolean', required: false },
+        ],
+      },
+    }],
+  };
+
+  it('Adds list items with the add row and finishes the list on an empty item', async () => {
+    const { lastFrame, stdin, onSubmit } = await setup({ resources: [aliases] });
+    expect(lastFrame()).toContain('+ Add alias');
+
+    await type(stdin, KEYS.enter, 'll', KEYS.enter, 'ls -l', KEYS.enter);
+    expect(lastFrame()).toContain('Alias 1');
+    // Back on the add row: a second item, left empty, finishes the list and submits
+    await type(stdin, KEYS.enter);
+    expect(lastFrame()).toContain('Alias 2');
+    await type(stdin, KEYS.enter);
+
+    expect(onSubmit).toHaveBeenCalledWith([JSON.stringify([{ alias: 'll', value: 'ls -l' }])]);
+  });
+
+  it('Asks for the required keys of an item once it has a value', async () => {
+    const { lastFrame, stdin, onSubmit } = await setup({ resources: [aliases] });
+
+    await type(stdin, KEYS.enter, 'll', KEYS.down, KEYS.down);
+    // Leaving a half filled item keeps it: submitting from the add row is refused until it is complete
+    await type(stdin, KEYS.up, KEYS.up, KEYS.up);
+    expect(lastFrame()).toContain('Alias 1');
+    await type(stdin, KEYS.down, KEYS.down, KEYS.down, KEYS.enter, KEYS.enter);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('Removes an item when every key is cleared', async () => {
+    const { lastFrame, stdin, onSubmit } = await setup({ resources: [aliases, dock] });
+
+    await type(stdin, KEYS.enter, 'x', KEYS.backspace, KEYS.down, KEYS.down);
+    expect(lastFrame()).not.toContain('Alias 1');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('Opens an object group with Enter and offers the allowed values', async () => {
+    const { lastFrame, stdin, onSubmit } = await setup({ resources: [dock] });
+    expect(lastFrame()).toMatch(/Dock\s+▸ \(optional\)/);
+    expect(lastFrame()).not.toContain('Position');
+
+    await type(stdin, KEYS.enter);
+    expect(lastFrame()).toContain('Position');
+    // Allowed values are suggestions
+    expect(lastFrame()).toMatch(/left\s+bottom\s+right/);
+    await type(stdin, KEYS.tab, KEYS.tab, KEYS.enter, 'yes', KEYS.enter);
+
+    expect(onSubmit).toHaveBeenCalledWith([JSON.stringify({ position: 'bottom', autohide: true })]);
+  });
+
+  it('Shows what was set in a closed group', async () => {
+    const { lastFrame, stdin } = await setup({ resources: [dock] });
+
+    await type(stdin, KEYS.enter, 'left', KEYS.up, KEYS.enter);
+    expect(lastFrame()).toMatch(/Dock\s+▸ Position left/);
+  });
+
+  it('Returns an empty value for groups left empty', async () => {
+    const { stdin, onSubmit } = await setup({ resources: [dock] });
+
+    await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['']);
+  });
+
+  it('Checks key=value input', async () => {
+    const env: ParameterListResource = {
+      id: 'env',
+      config: { type: 'env' },
+      fields: [{ path: ['vars'], type: 'object', form: { kind: 'keyValue', valueType: 'string' } }],
+    };
+    const { lastFrame, stdin, onSubmit } = await setup({ resources: [env] });
+
+    await type(stdin, 'FOO', KEYS.enter);
+    expect(lastFrame()).toContain('Enter KEY=value pairs separated by spaces');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await type(stdin, '=1 BAR="a b"', KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['FOO=1 BAR="a b"']);
+  });
+});
