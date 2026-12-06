@@ -1,10 +1,8 @@
-import { parameterLabel } from './parameter-label.js';
-
 const MAX_INLINE_LENGTH = 60;
 
 /**
  * A value as a person would write it, without JSON syntax: text as is, lists joined with commas, objects as
- * `Label: value` pairs. Ex: ['git', 'jq'] => git, jq. Long values are cut with an ellipsis.
+ * `key: value` pairs (keys as written: they are often the user's, like settings or env var names). Ex: ['git', 'jq'] => git, jq. Long values are cut with an ellipsis.
  */
 export function readableValue(value: unknown, maxLength = MAX_INLINE_LENGTH): string {
   const text = toText(value);
@@ -32,7 +30,7 @@ function toText(value: unknown): string {
     const entries = Object.entries(value as Record<string, unknown>);
     return entries.length === 0
       ? 'none'
-      : entries.map(([key, child]) => `${parameterLabel(key)}: ${toText(child)}`).join(', ');
+      : entries.map(([key, child]) => `${key}: ${toText(child)}`).join(', ');
   }
 
   return String(value);
