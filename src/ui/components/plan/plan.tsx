@@ -6,7 +6,6 @@ import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
 import { templateOriginLabel } from '../../template-origin.js';
-import { Badge } from '../../theme.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
 import { ResourceText } from './resource-text.js';
@@ -19,7 +18,6 @@ export function PlanComponent(props: {
 
   const count = (...operations: ResourceOperation[]) =>
     filteredPlan.resources.filter((p) => operations.includes(p.operation)).length;
-  const changes = filteredPlan.resources.length;
   const created = count(ResourceOperation.CREATE);
   const modified = count(ResourceOperation.MODIFY, ResourceOperation.RECREATE);
   const destroyed = count(ResourceOperation.DESTROY);
@@ -33,11 +31,10 @@ export function PlanComponent(props: {
     <Text dimColor>{'─'.repeat(Math.min(80, Math.max(20, (process.stdout.columns ?? 80) - 1)))}</Text>
     <Box marginBottom={1} marginTop={1}>
       <Text>
-        <Badge>Plan</Badge>
+        <Text bold>Plan</Text>
         {templateName && <Text bold>{`  ${templateName}`}</Text>}
-        <Text bold>{`  ${changes} ${changes === 1 ? 'change' : 'changes'}:`}</Text>
         {summary.map(([n, text, color], idx) => <Text key={text}>
-          {idx > 0 && ','}
+          {idx > 0 ? <Text dimColor>,</Text> : ' '}
           <Text color={color}>{` ${n} to ${text}`}</Text>
         </Text>)}
       </Text>

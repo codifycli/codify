@@ -18,7 +18,7 @@ export function ResourceText(props: {
   const fullyQualifiedName = resourceType + (resourceName ? `.${resourceName}` : '');
   const { background, text } = OPERATIONS[operation];
 
-  return <Text backgroundColor={background} color="black">
+  return <Text backgroundColor={background} color="white">
     <Text bold>{` ${fullyQualifiedName}`}</Text>
     <Text>{` ${text} `}</Text>
   </Text>
