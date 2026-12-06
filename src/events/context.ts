@@ -25,8 +25,10 @@ export enum Event {
   /** A command run for a plugin started (RunningCommand) / finished (key, exitCode). See CommandOutputMonitor */
   COMMAND_STARTED = 'command_started',
   COMMAND_FINISHED = 'command_finished',
-  /** State of a resource apply that is taking a while (SlowResourceState), null when it finished */
+  /** Preview of the resource being applied (SlowResourceState), null when it finished */
   SLOW_RESOURCE = 'slow_resource',
+  /** The last commands started during a plan (string[]), null when the plan finished */
+  COMMAND_PREVIEW = 'command_preview',
   /** Short status warnings shown to the user (ex: a resource apply that is taking a while) */
 }
 
@@ -67,6 +69,11 @@ export enum SubProcessName {
 
 export const ctx = new class {
   emitter: EventEmitter;
+  /**
+   * Set by the Default reporter in a terminal: the progress view previews the commands, so `Running command: ...` is
+   * only printed in verbose runs and for commands run with sudo. Other reporters (plain, no TTY) print every command.
+   */
+  previewsCommands = false;
 
   constructor() {
     this.emitter = new EventEmitter();
@@ -102,11 +109,16 @@ export const ctx = new class {
   }
 
   /**
-   * A command run for a plugin started. Prints `Running command: ...` in verbose runs (the progress view, the slow
-   * resource preview and the logs of a failed resource already name it).
+   * A command run for a plugin started. Prints `Running command: ...` unless the progress view previews it
+   * (previewsCommands); sudo commands and verbose runs always print it.
    */
+  /** Whether `Running command: ...` is printed for a command */
+  printsCommand(requiresRoot?: boolean): boolean {
+    return !this.previewsCommands || Boolean(requiresRoot) || VerbosityLevel.get() > 0;
+  }
+
   commandStarted(command: RunningCommand) {
-    if (VerbosityLevel.get() > 0) {
+    if (this.printsCommand(command.requiresRoot)) {
       this.log(formatRunningCommand(command));
     }
 

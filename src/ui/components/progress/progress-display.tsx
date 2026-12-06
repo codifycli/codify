@@ -39,6 +39,7 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const passwordSaved = useAtomValue(store.isSudoPasswordCached);
   const sleepPrevented = useAtomValue(store.isSleepPrevented);
   const slowResource = useAtomValue(store.slowResource);
+  const commandPreview = useAtomValue(store.commandPreview);
   const planChanges = useAtomValue(store.planChanges);
   const canAttach = Boolean(slowResource?.command?.acceptsInput);
   const canStop = Boolean(slowResource?.command?.canStop);
@@ -82,6 +83,7 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
     <Box flexDirection="column" marginLeft={2}>
       <SubProgressDisplay subProgresses={subProgresses}/>
       {isApplyOrDestroy && slowResource && !isVerbose && <SlowResourcePreview state={slowResource} />}
+      {commandPreview && !isVerbose && <CommandPreview commands={commandPreview} />}
     </Box>
     {isApplyOrDestroy && (
       <Box flexDirection="row" gap={2} marginTop={1}>
@@ -147,8 +149,8 @@ export function SubProgressDisplay(
 }
 
 /**
- * Preview of a resource apply that is taking a while, under its row: the last lines of its output and what it runs.
- * Not a warning (some resources just take a while), except when the command seems to wait for input. Redrawn in place
+ * Preview of the resource being applied, under its row: the last lines of its output and the command it runs. Says
+ * when the resource is taking a while, and turns yellow when the command seems to wait for input. Redrawn in place
  * (not <Static>), so noisy commands don't fill the scrollback.
  */
 export function SlowResourcePreview(props: { state: SlowResourceState }) {
@@ -156,18 +158,27 @@ export function SlowResourcePreview(props: { state: SlowResourceState }) {
   const lines = state.lines.slice(-PREVIEW_LINES);
   const command = state.command?.command;
 
-  let caption: React.ReactNode;
+  let caption: React.ReactNode = null;
   if (state.waitingForInput) {
     const action = state.command?.acceptsInput ? ', press [i] to interact' : '';
     caption = <Text color="yellow" wrap="truncate-end">╰ Looks like it's waiting for input{action}{command ? ` · ${command}` : ''}</Text>;
-  } else {
+  } else if (state.slow) {
     // The command comes last: long commands are cut, not the message
     // The message is the line to read (normal text); the connector and the command are details (dim)
     caption = <Text wrap="truncate-end"><Text dimColor>╰ </Text>Taking a while, here's what it's doing<Text dimColor>{command ? ` · ${command}` : ''}</Text></Text>;
+  } else if (command) {
+    caption = <Text dimColor wrap="truncate-end">╰ {command}</Text>;
   }
 
   return <Box flexDirection="column" marginLeft={2}>
     {lines.map((line, idx) => <Text dimColor key={idx} wrap="truncate-end">{line}</Text>)}
     {caption}
+  </Box>
+}
+
+/** The last commands a plan started (its checks run in parallel, so only the commands are shown, not their output) */
+export function CommandPreview(props: { commands: string[] }) {
+  return <Box flexDirection="column" marginLeft={2}>
+    {props.commands.slice(-PREVIEW_LINES).map((command, idx) => <Text dimColor key={idx} wrap="truncate-end">{command}</Text>)}
   </Box>
 }

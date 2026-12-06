@@ -70,6 +70,11 @@ export class PlainReporter implements Reporter {
       return;
     }
 
+    // The preview starts right away; without a live view only resources that take a while are printed
+    if (!state.slow) {
+      return;
+    }
+
     clearInterval(this.slowResource?.timer);
     const quiet = () => this.silent || VerbosityLevel.get() > 0;
     if (!quiet()) {

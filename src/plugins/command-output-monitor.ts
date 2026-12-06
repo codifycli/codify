@@ -20,8 +20,11 @@ export const COMMAND_STOP_MESSAGE_CMD = 'commandStop';
  */
 export const OUTPUT_MESSAGE_CMD = 'output';
 
-/** A resource apply taking longer than this shows its output */
+/** A resource apply taking longer than this is "taking a while" (its preview says so) */
 export const SLOW_RESOURCE_AFTER_MS = 60_000;
+
+/** Previews show up after this, so quick resources and checks don't flash on screen */
+export const PREVIEW_AFTER_MS = 500;
 
 /** Silence after a line that looks like a prompt before warning that the command may be waiting for input */
 export const PROMPT_IDLE_MS = 15_000;
@@ -29,7 +32,7 @@ export const PROMPT_IDLE_MS = 15_000;
 /** Lines kept of the resource being applied (shown when the user starts interacting with the command) */
 export const RECENT_LINES = 20;
 
-/** Lines shown in the preview of a slow resource */
+/** Lines shown in a preview (output of a resource apply, or the commands of a plan) */
 export const PREVIEW_LINES = 5;
 
 /** Lines of output (and `Running command: ...` lines) kept as the logs of a resource, shown when it fails */
@@ -45,7 +48,7 @@ export function isPromptLike(line: string): boolean {
   return PROMPT_PATTERN.test(line.trim());
 }
 
-/** The preview the reporters show for a resource apply that is taking a while (Event.SLOW_RESOURCE) */
+/** The preview of the resource being applied (Event.SLOW_RESOURCE): what it runs and its last lines */
 export interface SlowResourceState {
   resourceId: string;
   /** When the resource apply started */
@@ -54,6 +57,8 @@ export interface SlowResourceState {
   command?: { acceptsInput: boolean; canStop: boolean; command: string; startedAt: number };
   /** Last lines of output, including the line in progress */
   lines: string[];
+  /** Running for more than SLOW_RESOURCE_AFTER_MS, or waiting for input */
+  slow: boolean;
   /** The output stopped on something that looks like a prompt */
   waitingForInput: boolean;
 }
@@ -64,15 +69,18 @@ export interface SlowResourceState {
  * - Verbose mode: all output is shown (Event.OUTPUT) as the lines a terminal would end up showing (TerminalLines):
  *   spinners and progress bars only show their final state instead of a line per redraw.
  * - Otherwise output is hidden, and the last RECENT_LINES lines of the resource being applied are kept. After
- *   SLOW_RESOURCE_AFTER_MS, or when the output stops on a prompt for PROMPT_IDLE_MS, the resource becomes "slow": its
- *   state (Event.SLOW_RESOURCE) is a preview of its last lines under the resource in the progress view. It is not a
- *   warning: some resources just take a while. The user can then interact with the command (attach) or stop it. The
- *   state is cleared when the resource finishes.
+ *   PREVIEW_AFTER_MS its state (Event.SLOW_RESOURCE) is a preview of the command and its last lines under the resource
+ *   in the progress view, and the user can interact with the command (attach) or stop it. After SLOW_RESOURCE_AFTER_MS,
+ *   or when the output stops on a prompt for PROMPT_IDLE_MS, the resource becomes "slow" (the preview says so; the
+ *   Plain reporter only prints slow resources). The state is cleared when the resource finishes.
+ * - During a plan (watchCommands), the last PREVIEW_LINES commands started are published (Event.COMMAND_PREVIEW):
+ *   plans run their checks in parallel, so their output would be mixed.
  * - While attached, the output of the command is shown as it comes (the reporter hands the terminal to it).
  */
 export class CommandOutputMonitor {
   private attached = false;
   private resource: undefined | WatchedResource;
+  private commandList: CommandList | undefined;
   private readonly commands = new Map<string, RunningCommand>();
   private attachedTo: RunningCommand | undefined;
   /** Output shown in verbose mode, line by line */
@@ -101,6 +109,8 @@ export class CommandOutputMonitor {
     ctx.off(Event.COMMAND_FINISHED, this.onCommandFinished);
     this.resource?.stop();
     this.resource = undefined;
+    this.commandList?.stop();
+    this.commandList = undefined;
     this.commands.clear();
     this.attachedTo = undefined;
   }
@@ -123,6 +133,23 @@ export class CommandOutputMonitor {
         }
 
         return resource.logs();
+      },
+    };
+  }
+
+  /** Publishes the commands started until finish() is called (a plan: the checks of every resource) */
+  watchCommands(): { finish(): void } {
+    this.commandList?.stop();
+
+    const list = new CommandList();
+    this.commandList = list;
+
+    return {
+      finish: () => {
+        list.stop();
+        if (this.commandList === list) {
+          this.commandList = undefined;
+        }
       },
     };
   }
@@ -180,7 +207,8 @@ export class CommandOutputMonitor {
 
   private readonly onCommandStarted = (command: RunningCommand) => {
     this.commands.set(command.key, command);
-    this.resource?.commandStarted(formatRunningCommand(command));
+    this.resource?.commandStarted(formatRunningCommand(command), Boolean(command.hasTerminal));
+    this.commandList?.add(`${command.requiresRoot ? 'sudo ' : ''}${command.command}`);
   };
 
   private readonly onCommandFinished = (key: string) => {
@@ -212,13 +240,20 @@ class WatchedResource {
   private readonly logLines: string[] = [];
   private readonly output = new TerminalLines();
   private slow = false;
+  private visible = false;
   private waitingForInput = false;
   private stopped = false;
+  private showTimer: NodeJS.Timeout | undefined;
   private slowTimer: NodeJS.Timeout | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   private publishTimer: NodeJS.Timeout | undefined;
 
   constructor(readonly id: string, private readonly monitor: CommandOutputMonitor) {
+    this.showTimer = setTimeout(() => {
+      this.visible = true;
+      this.publishNow();
+    }, PREVIEW_AFTER_MS);
+    this.showTimer.unref?.();
     this.scheduleSlowCheck(SLOW_RESOURCE_AFTER_MS);
   }
 
@@ -237,7 +272,7 @@ class WatchedResource {
     this.schedulePublish();
   }
 
-  commandStarted(line: string): void {
+  commandStarted(line: string, hasTerminal: boolean): void {
     // The line in progress of the previous command ends here
     const current = this.output.flush();
     if (current) {
@@ -248,7 +283,12 @@ class WatchedResource {
 
     this.logLines.push(line);
     trim(this.logLines, LOG_LINES);
-    this.schedulePublish();
+    if (hasTerminal) {
+      // The command writes to the terminal itself: the preview is hidden right away
+      this.publishNow();
+    } else {
+      this.schedulePublish();
+    }
   }
 
   commandChanged(): void {
@@ -261,10 +301,11 @@ class WatchedResource {
     }
 
     this.stopped = true;
+    clearTimeout(this.showTimer);
     clearTimeout(this.slowTimer);
     clearTimeout(this.idleTimer);
     clearTimeout(this.publishTimer);
-    if (this.slow) {
+    if (this.visible) {
       this.monitor.publish(null);
     }
   }
@@ -311,8 +352,9 @@ class WatchedResource {
       return;
     }
 
-    ctx.debug(`${this.id} is taking more than a minute, showing a preview of its output`);
+    ctx.debug(`${this.id} is taking more than a minute`);
     this.slow = true;
+    this.visible = true;
     this.publishNow();
   }
 
@@ -330,11 +372,12 @@ class WatchedResource {
     ctx.debug(`${this.id} may be waiting for input ("${command.command}")`);
     this.waitingForInput = true;
     this.slow = true;
+    this.visible = true;
     this.publishNow();
   }
 
   private schedulePublish(): void {
-    if (!this.slow || this.stopped || this.publishTimer) {
+    if (!this.visible || this.stopped || this.publishTimer) {
       return;
     }
 
@@ -352,6 +395,12 @@ class WatchedResource {
     }
 
     const command = this.monitor.currentCommand();
+    // The user is interacting with the command (stdin: true): it has the terminal, the preview comes back after it
+    if (command?.hasTerminal) {
+      this.monitor.publish(null);
+      return;
+    }
+
     this.monitor.publish({
       command: command && {
         acceptsInput: Boolean(command.write),
@@ -361,9 +410,62 @@ class WatchedResource {
       },
       lines: this.recentLines(),
       resourceId: this.id,
+      slow: this.slow,
       startedAt: this.startedAt,
       waitingForInput: this.waitingForInput,
     });
+  }
+}
+
+/** The commands started during a plan: the last PREVIEW_LINES, shown after PREVIEW_AFTER_MS */
+class CommandList {
+  private readonly commands: string[] = [];
+  private visible = false;
+  private stopped = false;
+  private readonly showTimer: NodeJS.Timeout;
+  private publishTimer: NodeJS.Timeout | undefined;
+
+  constructor() {
+    this.showTimer = setTimeout(() => {
+      this.visible = true;
+      this.publishNow();
+    }, PREVIEW_AFTER_MS);
+    this.showTimer.unref?.();
+  }
+
+  add(command: string): void {
+    this.commands.push(command);
+    trim(this.commands, PREVIEW_LINES);
+
+    if (!this.visible || this.stopped || this.publishTimer) {
+      return;
+    }
+
+    this.publishTimer = setTimeout(() => {
+      this.publishNow();
+    }, PUBLISH_INTERVAL_MS);
+    this.publishTimer.unref?.();
+  }
+
+  stop(): void {
+    if (this.stopped) {
+      return;
+    }
+
+    this.stopped = true;
+    clearTimeout(this.showTimer);
+    clearTimeout(this.publishTimer);
+    if (this.visible) {
+      ctx.emitter.emit(Event.COMMAND_PREVIEW, null);
+    }
+  }
+
+  private publishNow(): void {
+    clearTimeout(this.publishTimer);
+    this.publishTimer = undefined;
+    if (!this.stopped && this.commands.length > 0) {
+      ctx.emitter.emit(Event.COMMAND_PREVIEW, [...this.commands]);
+    }
   }
 }
 
