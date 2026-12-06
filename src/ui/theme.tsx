@@ -1,4 +1,4 @@
-import { Text } from 'ink';
+import { Box, Text } from 'ink';
 import React from 'react';
 
 /**
@@ -19,4 +19,31 @@ export function KeyHints(props: { hints: Array<[key: string, action: string]> })
     <Text color={ACCENT}>{key}</Text>
     <Text dimColor> {action}</Text>
   </React.Fragment>)}</Text>;
+}
+
+const UNICODE = process.platform !== 'win32' && process.env.TERM !== 'linux';
+/** Marks a step (the plan, the question after it): the diamonds of the step gutter */
+export const STEP = UNICODE ? '◆' : '*';
+export const STEP_QUESTION = UNICODE ? '◇' : 'o';
+/** Columns the step gutter takes from its content (`│` and two spaces) */
+export const STEP_GUTTER_WIDTH = 3;
+
+/**
+ * A step: a teal diamond and its title, then the content behind a dim line down the left, like the steps of
+ * create-astro or clack. `end` closes the line (`└`) after the last step.
+ */
+export function Step(props: { children?: React.ReactNode; end?: boolean; symbol?: string; title: React.ReactNode }) {
+  return <Box flexDirection="column">
+    <Text><Text color={ACCENT}>{props.symbol ?? STEP}</Text>{'  '}{props.title}</Text>
+    {props.children && <Box
+      borderBottom={false}
+      borderDimColor
+      borderRight={false}
+      borderStyle="single"
+      borderTop={false}
+      flexDirection="column"
+      paddingLeft={2}
+    >{props.children}</Box>}
+    {props.end && <Text dimColor>└</Text>}
+  </Box>;
 }

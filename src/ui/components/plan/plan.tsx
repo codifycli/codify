@@ -5,6 +5,7 @@ import React from 'react';
 import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
+import { STEP_GUTTER_WIDTH, Step } from '../../theme.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
 import { ResourceText } from './resource-text.js';
@@ -25,19 +26,19 @@ export function PlanComponent(props: {
   const summary = ([[created, 'create', 'green'], [modified, 'modify', 'yellow'], [destroyed, 'destroy', 'red']] as const)
     .filter(([n]) => n > 0);
 
-  return <Box flexDirection="column">
-    {/* Separates the plan from the steps before it */}
-    <Text dimColor>{'─'.repeat(Math.min(80, Math.max(20, (process.stdout.columns ?? 80) - 1)))}</Text>
-    <Box marginBottom={1} marginTop={1}>
-      <Text>
-        <Text bold>Plan</Text>
-        {templateName && <Text bold>{`  ${templateName}`}</Text>}
-        {summary.map(([n, text, color], idx) => <Text key={text}>
-          {idx > 0 ? <Text dimColor>,</Text> : ' '}
-          <Text color={color}>{` ${n} to ${text}`}</Text>
-        </Text>)}
-      </Text>
-    </Box>
+  const title = <Text>
+    <Text bold>Plan</Text>
+    {templateName && <Text bold>{`  ${templateName}`}</Text>}
+    {summary.map(([n, text, color], idx) => <Text key={text}>
+      {idx > 0 ? <Text dimColor>,</Text> : ' '}
+      <Text color={color}>{` ${n} to ${text}`}</Text>
+    </Text>)}
+  </Text>;
+  const columns = (process.stdout.columns ?? 100) - STEP_GUTTER_WIDTH;
+
+  // The diamond and the line down the left set the plan apart from the steps before it (and join it to the question)
+  return <Box flexDirection="column" marginTop={1}><Step title={title}>
+    <Box height={1}/>
     <Box flexDirection="column">{
         filteredPlan.resources.map((p, idx) =>
           <Box flexDirection="column" key={idx} marginBottom={1}>
@@ -49,7 +50,7 @@ export function PlanComponent(props: {
               <Text color={AUTO_ADDED_COLOR}>{'  ↳ '}</Text>
               <Text dimColor>{formatRequiredBy(requiredByOf(props.plan, p))}</Text>
             </Text>}
-            {!(requiredByOf(props.plan, p).length > 0 && p.parameters.length === 0) && <Text>{prettyFormatResourcePlan(p)}</Text>}
+            {!(requiredByOf(props.plan, p).length > 0 && p.parameters.length === 0) && <Text>{prettyFormatResourcePlan(p, columns)}</Text>}
           </Box>
         )
     }</Box>
@@ -61,5 +62,5 @@ export function PlanComponent(props: {
       {props.plan.warnings.map((w, idx) => <Text color="yellow" key={idx}>- {w}</Text>)}
     </Box>}
     <NoticeList notices={props.plan.notices} />
-  </Box>
+  </Step></Box>
 }
