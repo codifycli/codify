@@ -23,12 +23,15 @@ type Props = {
 
     /** Bold label (the step that is running) */
     bold?: boolean;
+
+    /** Spinner and label dim: background steps (planning, initializing plugins) */
+    dim?: boolean;
 };
 
 /**
  * Spinner.
  */
-function Spinner({ type = 'dots', label, bold }: Props) {
+function Spinner({ type = 'dots', label, bold, dim }: Props) {
     const [frame, setFrame] = useState(0);
     const spinner = SPINNERS[type];
 
@@ -44,6 +47,10 @@ function Spinner({ type = 'dots', label, bold }: Props) {
             clearInterval(timer);
         };
     }, [spinner]);
+
+    if (dim) {
+        return <Text dimColor>{spinner.frames[frame]} {label}</Text>;
+    }
 
     return <Text><Text color={ACCENT}>{spinner.frames[frame]}</Text> <Text bold={bold}>{label}</Text></Text>;
 }

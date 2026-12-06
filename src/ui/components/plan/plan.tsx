@@ -26,7 +26,9 @@ export function PlanComponent(props: {
   const templateName = props.plan.project.templateName;
 
   return <Box flexDirection="column">
-    <Box marginBottom={1}>
+    {/* Separates the plan from the steps before it */}
+    <Text dimColor>{'─'.repeat(Math.min(80, Math.max(20, (process.stdout.columns ?? 80) - 1)))}</Text>
+    <Box marginBottom={1} marginTop={1}>
       <Text>
         <Badge>Plan</Badge>
         {templateName && <Text bold>{`  ${templateName}`}</Text>}
