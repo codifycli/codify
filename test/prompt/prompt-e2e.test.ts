@@ -137,7 +137,7 @@ describe('codify prompt (end to end)', { timeout: 240_000 }, () => {
     expect(screen).toContain('The user declined to run this command.');
     expect(screen).toContain('Access to ~/.ssh/id_rsa is blocked');
     expect(screen).toContain('mock (create)');
-    expect(screen).toContain(' Plan ');
+    expect(screen).toContain('Plan  1 to create');
     expect(screen).toContain('Applied 1 change');
     await expect(fs.access(forbidden)).rejects.toThrow();
 

@@ -18,11 +18,24 @@ describe('prettyFormatResourcePlan', () => {
       { name: 'unset', operation: ParameterOperation.ADD, previousValue: null, newValue: null },
     ]));
 
+    // Values line up after the longest label
     expect(lines).toEqual([
-      '    Node versions  20, 22',
-      '    Global         22',
+      '    Node versions                 20, 22',
+      '    Global                        22',
       '    Skip already installed casks  yes',
     ]);
+  });
+
+  it('puts a label longer than the column on its own line, with the value in the column', () => {
+    const long = 'aVeryLongParameterNameThatKeepsGoingOnAndOn';
+    const lines = print(plan(ResourceOperation.CREATE, [
+      { name: 'global', operation: ParameterOperation.ADD, previousValue: null, newValue: '22' },
+      { name: long, operation: ParameterOperation.ADD, previousValue: null, newValue: 'yes' },
+    ]));
+
+    expect(lines[0]).toBe('    Global  22');
+    expect(lines[1].trim()).toMatch(/^A very long parameter name/);
+    expect(lines[2]).toBe('            yes');
   });
 
   it('wraps long lists under their label', () => {

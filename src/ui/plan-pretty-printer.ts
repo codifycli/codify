@@ -62,7 +62,7 @@ type Parameter = PlanResponseData['parameters'][0];
 type Color = (text: string) => string;
 
 const INDENT = '    ';
-const MAX_LABEL_WIDTH = 24;
+const MAX_LABEL_WIDTH = 40;
 const MAX_OBJECT_LINES = 12;
 const HIDDEN = 'hidden';
 
@@ -136,7 +136,7 @@ function formatChange(parameter: Parameter, width: number, columns: number): str
 
     case ParameterOperation.MODIFY: {
       if (isSensitive) {
-        return withSymbol([`${INDENT}${label.padEnd(width)}  ${HIDDEN} → ${HIDDEN}`], '~', chalk.yellow);
+        return withSymbol(labeled(INDENT, label, width, `${HIDDEN} → ${HIDDEN}`), '~', chalk.yellow);
       }
 
       if (isArrayOrNull(previousValue) && isArrayOrNull(newValue)) {
@@ -148,7 +148,7 @@ function formatChange(parameter: Parameter, width: number, columns: number): str
       }
 
       return withSymbol(
-        [`${INDENT}${label.padEnd(width)}  ${readableValue(previousValue, 40)} → ${readableValue(newValue, 40)}`],
+        labeled(INDENT, label, width, `${readableValue(previousValue, 40)} → ${readableValue(newValue, 40)}`),
         '~',
         chalk.yellow,
       );
@@ -175,14 +175,17 @@ function formatListChange(label: string, previous: unknown[], next: unknown[], w
   const changed = items.some((item) => item.color !== chalk.dim);
   const symbol = changed ? chalk.yellow('~') : ' ';
   const lines = wrapItems(items.map((i) => i.text), columns - INDENT.length - width - 2);
+  const overflows = label.length > width;
+  const column = ' '.repeat(INDENT.length + width + 2);
 
   // Color each item once the lines are laid out
   let idx = 0;
-  return lines.map((line, lineIdx) => {
+  const formatted = lines.map((line, lineIdx) => {
     const colored = line.map((text) => items[idx++].color(text)).join(', ');
-    const prefix = lineIdx === 0 ? `${INDENT.slice(0, -2)}${symbol} ${label.padEnd(width)}  ` : ' '.repeat(INDENT.length + width + 2);
+    const prefix = lineIdx === 0 && !overflows ? `${INDENT.slice(0, -2)}${symbol} ${label.padEnd(width)}  ` : column;
     return `${prefix}${colored}${lineIdx < lines.length - 1 ? ',' : ''}`;
   });
+  return overflows ? [`${INDENT.slice(0, -2)}${symbol} ${label}`, ...formatted] : formatted;
 }
 
 /** A changed object (ex: settings): only the keys that changed, under the label */
@@ -203,7 +206,7 @@ function formatObjectChange(label: string, previous: Record<string, unknown>, ne
       return withSymbol(formatEntry(keyLabel, previous[key], width, nested, columns), '-', chalk.red, nested);
     }
 
-    return withSymbol([`${nested}${keyLabel.padEnd(width)}  ${readableValue(previous[key], 40)} → ${readableValue(next[key], 40)}`], '~', chalk.yellow, nested);
+    return withSymbol(labeled(nested, keyLabel, width, `${readableValue(previous[key], 40)} → ${readableValue(next[key], 40)}`), '~', chalk.yellow, nested);
   });
 
   const unchanged = keys.length - changed.length;
@@ -216,12 +219,15 @@ function formatObjectChange(label: string, previous: Record<string, unknown>, ne
 
 /** `Label  value` lines. Lists wrap under the label; objects list their keys under it. */
 function formatEntry(label: string, value: unknown, width: number, indent: string, columns: number): string[] {
-  const prefix = `${indent}${label.padEnd(width)}  `;
+  const overflows = label.length > width;
+  const prefix = overflows ? ' '.repeat(indent.length + width + 2) : `${indent}${label.padEnd(width)}  `;
+  // A label longer than the column goes on its own line, so the value still starts in the column
+  const head = overflows ? [`${indent}${label}`] : [];
   const available = Math.max(20, columns - prefix.length);
 
   if (Array.isArray(value) && value.length > 0 && value.every((item) => !isPlainObject(item))) {
     const lines = wrapItems(value.map((item) => readableValue(item)), available);
-    return lines.map((line, idx) => `${idx === 0 ? prefix : ' '.repeat(prefix.length)}${line.join(', ')}${idx < lines.length - 1 ? ',' : ''}`);
+    return [...head, ...lines.map((line, idx) => `${idx === 0 ? prefix : ' '.repeat(prefix.length)}${line.join(', ')}${idx < lines.length - 1 ? ',' : ''}`)];
   }
 
   if (isPlainObject(value) && Object.keys(value).length > 0) {
@@ -235,7 +241,14 @@ function formatEntry(label: string, value: unknown, width: number, indent: strin
     ];
   }
 
-  return [`${prefix}${readableValue(value, available)}`];
+  return [...head, `${prefix}${readableValue(value, available)}`];
+}
+
+/** One `Label  value` line, or the label and then the value in the column when the label is longer than it */
+function labeled(indent: string, label: string, width: number, value: string): string[] {
+  return label.length > width
+    ? [`${indent}${label}`, `${' '.repeat(indent.length + width + 2)}${value}`]
+    : [`${indent}${label.padEnd(width)}  ${value}`];
 }
 
 /** Puts the items on lines no wider than `width`, at least one item per line */
@@ -271,7 +284,10 @@ function withSymbol(lines: string[], symbol: string, color: Color, indent = INDE
   });
 }
 
-/** The width of the label column. Labels longer than the maximum overflow without pushing the others to the right. */
+/**
+ * The width of the label column: the longest label, so values line up. Labels longer than the maximum go on their own
+ * line (the value below them, in the column) instead of making the column too wide.
+ */
 function labelWidth(labels: string[]): number {
   return Math.max(0, ...labels.map((l) => l.length).filter((length) => length <= MAX_LABEL_WIDTH));
 }
