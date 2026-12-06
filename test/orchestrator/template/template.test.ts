@@ -104,7 +104,7 @@ describe('Template resource (plan orchestrator)', () => {
     const middle = project.resourceConfigs.find((r) => r.parameters.propA === 'middle')!;
     const printed = prettyFormatPlan(plan);
     expect(printed).toContain(`${middle.id} will be created`);
-    expect(printed).toContain('(from template @codify/mocks)');
+    expect(printed).not.toContain('from template');
   });
 
   it('does not run anything from a template action before the user approves it', async () => {

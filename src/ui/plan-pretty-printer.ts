@@ -6,7 +6,6 @@ import { formatNotices } from './notice-formatter.js';
 import { parameterLabel } from './parameter-label.js';
 import { readableValue } from './readable-value.js';
 import { AUTO_ADDED_BADGE, AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from './required-by.js';
-import { templateOriginLabel } from './template-origin.js';
 
 export function prettyFormatPlan(plan: Plan) {
   const builder = [
@@ -23,7 +22,6 @@ export function prettyFormatPlan(plan: Plan) {
     const formattedPlan = prettyFormatResourcePlan(resourcePlan);
 
     const header = `${operationPrefix(resourcePlan.operation)}${resourcePlan.id} will ${resourceOperationText(resourcePlan.operation)}`;
-    const origin = templateOriginLabel(plan, resourcePlan);
     const requiredBy = requiredByOf(plan, resourcePlan);
     if (requiredBy.length > 0) {
       hasAutoAdded = true;
@@ -37,7 +35,7 @@ export function prettyFormatPlan(plan: Plan) {
     }
 
     builder.push(
-      origin ? `${chalk.bold(header)} ${chalk.dim(origin)}` : chalk.bold(header),
+      chalk.bold(header),
       ...(formattedPlan ? [formattedPlan] : []),
       '',
     );

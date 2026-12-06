@@ -5,7 +5,6 @@ import React from 'react';
 import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
-import { templateOriginLabel } from '../../template-origin.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
 import { ResourceText } from './resource-text.js';
@@ -50,7 +49,6 @@ export function PlanComponent(props: {
               <Text color={AUTO_ADDED_COLOR}>{'  ↳ '}</Text>
               <Text dimColor>{formatRequiredBy(requiredByOf(props.plan, p))}</Text>
             </Text>}
-            {templateOriginLabel(props.plan, p) && <Text dimColor>{templateOriginLabel(props.plan, p)}</Text>}
             {!(requiredByOf(props.plan, p).length > 0 && p.parameters.length === 0) && <Text>{prettyFormatResourcePlan(p)}</Text>}
           </Box>
         )
