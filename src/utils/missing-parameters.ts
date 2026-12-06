@@ -70,10 +70,7 @@ export function coerceParameterValue(value: unknown, type?: string, itemsType?: 
         return tryParseJson(trimmed) ?? value;
       }
 
-      return trimmed.split(',')
-        .map((v) => v.trim())
-        .filter(Boolean)
-        .map((v) => coerceParameterValue(v, itemsType));
+      return splitListInput(trimmed).map((v) => coerceParameterValue(v, itemsType));
     }
 
     case 'object': {
@@ -84,6 +81,71 @@ export function coerceParameterValue(value: unknown, type?: string, itemsType?: 
       return value;
     }
   }
+}
+
+/**
+ * Splits a typed list into items, like a shell splits arguments: items are separated by spaces (or commas), and an item
+ * containing spaces is quoted. Ex: `git jq "My App"` => ['git', 'jq', 'My App'].
+ */
+export function splitListInput(text: string): string[] {
+  const items: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  let hasItem = false;
+
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) {
+        quote = null;
+      } else {
+        current += char;
+      }
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      hasItem = true;
+    } else if (/[\s,]/.test(char)) {
+      if (hasItem || current) {
+        items.push(current);
+      }
+
+      current = '';
+      hasItem = false;
+    } else {
+      current += char;
+    }
+  }
+
+  if (hasItem || current) {
+    items.push(current);
+  }
+
+  return items.filter((item) => item.length > 0);
+}
+
+/**
+ * The item being typed at the end of a list (what suggestions complete) and the text before it.
+ * Ex: `git jq rip` => { before: 'git jq ', current: 'rip' }
+ */
+export function lastListItem(text: string): { before: string; current: string } {
+  let quote: string | null = null;
+  let start = 0;
+  for (const [idx, char] of [...text].entries()) {
+    if (quote) {
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (/[\s,]/.test(char)) {
+      start = idx + 1;
+    }
+  }
+
+  const chars = [...text];
+  return { before: chars.slice(0, start).join(''), current: chars.slice(start).join('') };
+}
+
+/** An item written so that {@link splitListInput} reads it back (quoted when it contains spaces or commas) */
+export function formatListItem(item: string): string {
+  return /[\s,"']/.test(item) ? `"${item.replaceAll('"', '')}"` : item;
 }
 
 /** Returns the value at `path` or undefined if any part of the path doesn't exist */
@@ -342,7 +404,7 @@ function schemaAtPath(schema: Schema | undefined, path: ParameterPath): Schema |
  * Array items rarely have a description of their own (ex: `repositories: { type: 'array', items: { type: 'string' } }`).
  * Fall back to the description of the array they belong to.
  */
-function describePath(schema: Schema | undefined, path: ParameterPath): Pick<MissingParameter, 'description' | 'itemsType' | 'type'> {
+export function describePath(schema: Schema | undefined, path: ParameterPath): Pick<MissingParameter, 'description' | 'itemsType' | 'title' | 'type'> {
   const described = describeSchema(schemaAtPath(schema, path));
   if (described.description === undefined && typeof path.at(-1) === 'number') {
     return { ...described, description: schemaAtPath(schema, path.slice(0, -1))?.description };
@@ -351,7 +413,7 @@ function describePath(schema: Schema | undefined, path: ParameterPath): Pick<Mis
   return described;
 }
 
-function describeSchema(schema: Schema | undefined): Pick<MissingParameter, 'description' | 'itemsType' | 'type'> {
+function describeSchema(schema: Schema | undefined): Pick<MissingParameter, 'description' | 'itemsType' | 'title' | 'type'> {
   if (!schema) {
     return {};
   }
@@ -361,6 +423,7 @@ function describeSchema(schema: Schema | undefined): Pick<MissingParameter, 'des
     type,
     itemsType: type === 'array' && isObject(schema.items) ? firstType(schema.items) : undefined,
     description: schema.description,
+    title: typeof schema.title === 'string' ? schema.title : undefined,
   };
 }
 

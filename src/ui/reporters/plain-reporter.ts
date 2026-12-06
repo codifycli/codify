@@ -6,7 +6,7 @@ import { PluginError } from '../../common/errors.js';
 import { ApplyResult } from '../../entities/apply-result.js';
 import { type Notice } from '../../notices/notice-evaluator.js';
 import { formatNotices } from '../notice-formatter.js';
-import { ResourceMissingParameters } from '../../entities/missing-parameter.js';
+import { MissingParameterPrompt, ResourceMissingParameters } from '../../entities/missing-parameter.js';
 import { Plan } from '../../entities/plan.js';
 import { applyEntryChalkColor, applyEntryLabel } from '../apply-result-formatter.js';
 import { formatApplyOutput, formatApplyValidationError } from '../plugin-error-formatter.js';
@@ -243,7 +243,7 @@ export class PlainReporter implements Reporter {
           ctx.log(chalk.dim(parameter.description));
         }
 
-        const question = `${parameter.label}${parameter.type ? ` [${parameter.type}]` : ''}: `;
+        const question = `${parameter.label}${plainInputHint(parameter)}: `;
         resourceAnswers.push(await (parameter.sensitive ? this.questionHidden(question) : this.question(question)));
       }
 
@@ -437,4 +437,17 @@ function groupNotesByMessage(notes: ApplyResult['notes']): { message: string; re
     }
   }
   return [...map.entries()].map(([message, resourceTypes]) => ({ message, resourceTypes }));
+}
+
+/** Ex: ` (separate items with spaces, optional: press Enter to skip)` */
+function plainInputHint(parameter: MissingParameterPrompt): string {
+  const hints = [
+    ...(parameter.type === 'array' ? ['separate items with spaces'] : []),
+    ...(parameter.type === 'number' || parameter.type === 'integer' ? ['a number'] : []),
+    ...(parameter.type === 'boolean' ? ['yes or no'] : []),
+    ...(parameter.type === 'object' ? ['a JSON object'] : []),
+    ...(parameter.reason === 'optional' ? ['optional: press Enter to skip'] : []),
+  ];
+
+  return hints.length > 0 ? ` (${hints.join(', ')})` : '';
 }

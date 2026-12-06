@@ -74,6 +74,9 @@ export class ResourceConfig implements ConfigBlock {
   // Set when the CLI added this resource because other resources require its type (ex: homebrew for cursor). Ids of
   // those resources, in the order they were found. Empty for resources declared in a file or a template.
   requiredBy: string[] = [];
+  // Set for resources named on the command line (`codify apply homebrew`). Only they are asked for the optional
+  // parameters of ResourceDefinition.promptOnApplyParameters.
+  namedOnCommandLine = false;
 
   constructor(config: SchemaResourceConfig, sourceMapKey?: string) {
     const { dependsOn, name, type, os, distro, when, ...parameters } = config;
@@ -87,6 +90,13 @@ export class ResourceConfig implements ConfigBlock {
     this.parameters = parameters ?? {};
     this.dependsOn = dependsOn ?? []
     this.sourceMapKey = sourceMapKey;
+  }
+
+  /** A resource named on the command line (`codify apply homebrew`): no parameters yet */
+  static namedOnCommandLine(type: string): ResourceConfig {
+    const resource = new ResourceConfig({ type });
+    resource.namedOnCommandLine = true;
+    return resource;
   }
 
   static fromJson(json: ResourceJson): ResourceConfig {

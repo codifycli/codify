@@ -217,7 +217,7 @@ export class PluginInitOrchestrator {
   private static projectOf(source: Extract<CodifySource, { type: CodifySourceType.TEMPLATE }>): Project {
     return Project.create(source.targets.map((target) => {
       if ('resourceType' in target) {
-        return new ResourceConfig({ type: target.resourceType });
+        return ResourceConfig.namedOnCommandLine(target.resourceType);
       }
 
       const ref = parseTemplateRef(target.location);
@@ -244,7 +244,7 @@ export class PluginInitOrchestrator {
       case CodifySourceType.RESOURCES: {
         // `codify apply nvm pyenv` is a project with just these resources. Required values are asked later
         // (MissingParametersResolver).
-        return Project.create(source.resourceTypes.map((type) => new ResourceConfig({ type })), []);
+        return Project.create(source.resourceTypes.map((type) => ResourceConfig.namedOnCommandLine(type)), []);
       }
 
       default: {

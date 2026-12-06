@@ -148,8 +148,8 @@ describe('Template resource (plan orchestrator)', () => {
 
 describe('Resource types and templates passed to the command (plan orchestrator)', () => {
   // Answers the required values of the mock resource (propB)
-  const answerMissing = vi.fn((requests: Array<{ parameters: Array<{ label: string }> }>) =>
-    requests.map((r) => r.parameters.map((p) => (p.label === 'propB' ? '7' : 'value'))));
+  const answerMissing = vi.fn((requests: Array<{ parameters: Array<{ path: unknown[] }> }>) =>
+    requests.map((r) => r.parameters.map((p) => (p.path[0] === 'propB' ? '7' : 'value'))));
   const reporter = () => new MockReporter({ promptMissingParameters: answerMissing as never });
 
   beforeAll(() => {

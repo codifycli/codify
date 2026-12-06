@@ -181,9 +181,9 @@ describe('Plan orchestrator tests', () => {
         expect(requests).toHaveLength(1);
         expect(requests[0].resource.type).to.eq('mock');
         expect(requests[0].parameters.map((p) => [p.label, p.reason, p.type])).toEqual([
-          ['propA', 'placeholder', 'string'],
-          ['array[1]', 'placeholder', 'string'],
-          ['propB', 'missing', 'number'],
+          ['Prop a', 'placeholder', 'string'],
+          ['Array › #2', 'placeholder', 'string'],
+          ['Prop b', 'missing', 'number'],
         ]);
 
         // Values are converted to the schema type (propB is a number)
@@ -223,8 +223,8 @@ describe('Plan orchestrator tests', () => {
         expect(requests[0].resource.id).to.eq('mock');
         expect(requests[0].resource.requiredBy).toEqual(['action']);
         expect(requests[0].parameters.map((p) => [p.label, p.reason])).toEqual([
-          ['propA', 'missing'],
-          ['propB', 'missing'],
+          ['Prop a', 'missing'],
+          ['Prop b', 'missing'],
         ]);
 
         return [['abc', '123']];
