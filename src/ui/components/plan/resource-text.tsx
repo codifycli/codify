@@ -2,27 +2,24 @@ import { PlanResponseData, ResourceOperation } from '@codifycli/schemas';
 import { Text } from 'ink';
 import React from 'react';
 
-import { ResourceOperationSymbol } from './operation-symbol.js';
-
-const OPERATION_VERBS: Record<ResourceOperation, string> = {
-  [ResourceOperation.CREATE]: 'create',
-  [ResourceOperation.DESTROY]: 'destroy',
-  [ResourceOperation.MODIFY]: 'modify',
-  [ResourceOperation.NOOP]: 'no change',
-  [ResourceOperation.RECREATE]: 'recreate',
+const OPERATIONS: Record<ResourceOperation, { background: string; text: string }> = {
+  [ResourceOperation.CREATE]: { background: 'green', text: 'will be created' },
+  [ResourceOperation.DESTROY]: { background: 'red', text: 'will be destroyed' },
+  [ResourceOperation.MODIFY]: { background: 'yellow', text: 'will be modified' },
+  [ResourceOperation.NOOP]: { background: '#D3D3D3', text: 'will not be modified' },
+  [ResourceOperation.RECREATE]: { background: 'yellow', text: 'will be re-created' },
 };
 
-/** `+ homebrew  create`: the operation's symbol in its color, the resource in bold, the operation dim */
+/** The resource on a bar in its operation's color (` homebrew will be created `): the color says what happens */
 export function ResourceText(props: {
   plan: PlanResponseData
 }) {
   const { operation, resourceName, resourceType } = props.plan;
   const fullyQualifiedName = resourceType + (resourceName ? `.${resourceName}` : '');
+  const { background, text } = OPERATIONS[operation];
 
-  return <Text>
-    <Text bold><ResourceOperationSymbol resourceOperation={operation}/></Text>
-    <Text> </Text>
-    <Text bold>{fullyQualifiedName}</Text>
-    <Text dimColor>{`  ${OPERATION_VERBS[operation]}`}</Text>
+  return <Text backgroundColor={background} color="black">
+    <Text bold>{` ${fullyQualifiedName}`}</Text>
+    <Text>{` ${text} `}</Text>
   </Text>
 }

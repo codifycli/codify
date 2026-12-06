@@ -24,6 +24,9 @@ export function PlanComponent(props: {
   const modified = count(ResourceOperation.MODIFY, ResourceOperation.RECREATE);
   const destroyed = count(ResourceOperation.DESTROY);
   const templateName = props.plan.project.templateName;
+  // "2 to create, 1 to modify, 1 to destroy", each in its operation's color
+  const summary = ([[created, 'create', 'green'], [modified, 'modify', 'yellow'], [destroyed, 'destroy', 'red']] as const)
+    .filter(([n]) => n > 0);
 
   return <Box flexDirection="column">
     {/* Separates the plan from the steps before it */}
@@ -32,10 +35,11 @@ export function PlanComponent(props: {
       <Text>
         <Badge>Plan</Badge>
         {templateName && <Text bold>{`  ${templateName}`}</Text>}
-        <Text dimColor>{`  ${changes} ${changes === 1 ? 'change' : 'changes'}`}</Text>
-        {created > 0 && <Text color="green">{`  +${created}`}</Text>}
-        {modified > 0 && <Text color="yellow">{`  ~${modified}`}</Text>}
-        {destroyed > 0 && <Text color="red">{`  -${destroyed}`}</Text>}
+        <Text bold>{`  ${changes} ${changes === 1 ? 'change' : 'changes'}:`}</Text>
+        {summary.map(([n, text, color], idx) => <Text key={text}>
+          {idx > 0 && ','}
+          <Text color={color}>{` ${n} to ${text}`}</Text>
+        </Text>)}
       </Text>
     </Box>
     <Box flexDirection="column">{
