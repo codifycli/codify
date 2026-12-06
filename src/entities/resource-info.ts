@@ -1,4 +1,4 @@
-import { GetResourceInfoResponseData } from '@codifycli/schemas';
+import { GetResourceInfoResponseData, ResourceDefinition } from '@codifycli/schemas';
 
 import { findMissingParameters } from '../utils/missing-parameters.js';
 import { MissingParametersResult } from './missing-parameter.js';
@@ -17,10 +17,12 @@ export class ResourceInfo implements GetResourceInfoResponseData {
   type!: string;
   schema?: Record<string, unknown> | undefined;
   dependencies?: string[] | undefined;
-  importAndDestroy?: {
-    preventImport?: boolean;
+  refreshInput!: {
     requiredParameters: null | string[];
-  } | undefined;
+  };
+
+  /** The resource's definition from the plugin's initialize response (import and destroy settings) */
+  definition?: ResourceDefinition;
 
   allowMultiple!: boolean;
   sensitiveParameters?: string[];
@@ -34,12 +36,13 @@ export class ResourceInfo implements GetResourceInfoResponseData {
   }
 
   get canImport(): boolean {
-    return this.importAndDestroy?.preventImport !== true;
+    return this.definition?.import?.disabled !== true;
   }
-  
-  static fromResponseData(data: GetResourceInfoResponseData): ResourceInfo {
+
+  static fromResponseData(data: GetResourceInfoResponseData, definition?: ResourceDefinition): ResourceInfo {
     const resourceInfo = new ResourceInfo()
     Object.assign(resourceInfo, data);
+    resourceInfo.definition = definition;
     return resourceInfo;
   }
 
@@ -77,11 +80,11 @@ export class ResourceInfo implements GetResourceInfoResponseData {
 
       this.parametersCache = Object.entries(properties)
         .map(([propertyName, info]) => {
-          const isRequiredForImport = this.importAndDestroy?.requiredParameters?.some((name) => name === propertyName)
+          const isRequiredForImport = this.refreshInput?.requiredParameters?.some((name) => name === propertyName)
             ?? (required as string[] | undefined)?.includes(propertyName)
             ?? false;
 
-          const isRequiredForDestroy = this.importAndDestroy?.requiredParameters?.some((name) => name === propertyName)
+          const isRequiredForDestroy = this.refreshInput?.requiredParameters?.some((name) => name === propertyName)
             ?? (required as string[] | undefined)?.includes(propertyName)
             ?? false;
 
