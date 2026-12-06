@@ -50,7 +50,7 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
   }
 
   // Commands run for a plugin print `Running command: ...` through ctx.commandStarted (below)
-  if (!pluginName) {
+  if (!pluginName && ctx.printsCommand(options?.requiresRoot || options?.requiresSudoAskpass)) {
     ctx.log(`Running command: ${cmd}` + (options?.cwd ? `(${options?.cwd})` : '') + '\n');
   }
 

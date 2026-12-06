@@ -68,8 +68,10 @@ export const store = new class {
   progressState = new Atom<ProgressState | null>(null)
   isSudoPasswordCached = new Atom(false)
   isSleepPrevented = new Atom(false)
-  /** A resource apply that is taking a while: shown as a live window of its last lines (CommandOutputMonitor) */
+  /** The resource being applied: a live window of its command and last lines (CommandOutputMonitor) */
   slowResource = new Atom<SlowResourceState | null>(null)
+  /** The last commands started by a plan (CommandOutputMonitor.watchCommands) */
+  commandPreview = new Atom<string[] | null>(null)
   /** Resources the plan changes: the progress view shows how many of them are done */
   planChanges = new Atom(0)
 

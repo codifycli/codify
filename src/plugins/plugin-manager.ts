@@ -181,6 +181,16 @@ export class PluginManager {
 
   /** Plans some resources of the project (ex: again, after their config changed) */
   async planResources(project: Project, ids: string[]): Promise<ResourcePlan[]> {
+    // The progress view previews the commands the checks run
+    const preview = commandOutputMonitor.watchCommands();
+    try {
+      return await this.planAll(project, ids);
+    } finally {
+      preview.finish();
+    }
+  }
+
+  private planAll(project: Project, ids: string[]): Promise<ResourcePlan[]> {
     return Promise.all(
       ids.map(async (id) => {
         const planRequest = project.getPlanRequest(id)!;

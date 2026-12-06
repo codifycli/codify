@@ -119,6 +119,9 @@ export class DefaultReporter implements Reporter {
 
     this.onCtx(Event.OUTPUT, (args) => this.log(args));
     this.onCtx(Event.SLOW_RESOURCE, (state) => store.set(store.slowResource, state));
+    this.onCtx(Event.COMMAND_PREVIEW, (commands) => store.set(store.commandPreview, commands));
+    // The progress view previews the commands: they're only printed in verbose runs (and with sudo)
+    ctx.previewsCommands = this.embedded || Boolean(process.stdout.isTTY);
     this.onCtx(Event.PROCESS_START, (name) => this.onProcessStartEvent(name))
     this.onCtx(Event.PROCESS_FINISH, (name) => this.onProcessFinishEvent(name))
     this.onCtx(Event.SUB_PROCESS_START, (name, additionalName) => this.onSubprocessStartEvent(name, additionalName));
@@ -525,9 +528,9 @@ export class DefaultReporter implements Reporter {
     await this.updateRenderState(RenderStatus.PLUGIN_ERROR, [error.message]);
   }
 
-  /** Progress steps ("Parsing configs started") repeat what the spinners show, so only verbose runs print them. */
+  /** Progress steps ("Parsing configs started") repeat what the spinners show: printed without a terminal or when verbose */
   private logStep(message: string): void {
-    if (VerbosityLevel.get() > 0) ctx.log(message);
+    if (!ctx.previewsCommands || VerbosityLevel.get() > 0) ctx.log(message);
   }
 
   private log(log: string): void {
