@@ -73,7 +73,6 @@ export class DefaultReporter implements Reporter {
   private renderEmitter = new EventEmitter();
   private inkWrite: ((data: string) => void) | null = null;
   private progressState: ProgressState | null = null
-  private verbosityToggleCallback: (() => void) | null = null;
   private sudoPasswordSubmittedCallback: ((password: string) => Promise<boolean>) | null = null;
   private inkSuspendTerminal: SuspendTerminal | null = null;
   private terminalSuspension: TerminalSuspension | null = null;
@@ -127,10 +126,6 @@ export class DefaultReporter implements Reporter {
     this.onCtx(Event.SUB_PROCESS_START, (name, additionalName) => this.onSubprocessStartEvent(name, additionalName));
     this.onCtx(Event.SUB_PROCESS_FINISH, (name, additionalName, status) => this.onSubprocessFinishEvent(name, additionalName, status));
 
-    this.renderEmitter.on(RenderEvent.TOGGLE_VERBOSITY, () => {
-      this.verbosityToggleCallback?.();
-    });
-
     this.renderEmitter.on(RenderEvent.SUDO_PASSWORD_TOGGLE, () => {
       this.handleInlineSudoPassword();
     });
@@ -157,10 +152,6 @@ export class DefaultReporter implements Reporter {
   private onCtx(event: Event, listener: (...args: any[]) => void): void {
     ctx.on(event, listener);
     this.ctxListeners.push([event, listener]);
-  }
-
-  onVerbosityToggle(callback: () => void): void {
-    this.verbosityToggleCallback = callback;
   }
 
   onSudoPasswordSubmitted(callback: (password: string) => Promise<boolean>): void {

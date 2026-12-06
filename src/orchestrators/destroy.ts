@@ -98,14 +98,6 @@ export class DestroyOrchestrator {
 
     const filteredPlan = plan.filterNoopResources()
 
-    let currentVerbosity = args.verbosityLevel ?? 0;
-    if (reporter instanceof DefaultReporter) {
-      reporter.onVerbosityToggle(async () => {
-        currentVerbosity = currentVerbosity === 0 ? 3 : 0;
-        await pluginManager.setVerbosityLevel(currentVerbosity);
-      });
-    }
-
     const inhibitor = args.allowSleep ? null : SleepInhibitor.start();
     if (inhibitor && reporter instanceof DefaultReporter) {
       reporter.setSleepPrevented(true);

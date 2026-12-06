@@ -35,7 +35,8 @@ export interface ProgressState {
 export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const { emitter } = props;
   const progress = useAtomValue(store.progressState);
-  const [isVerbose, setIsVerbose] = useState(() => VerbosityLevel.get() > 0);
+  // Verbose runs print everything: no previews
+  const isVerbose = VerbosityLevel.get() > 0;
   const passwordSaved = useAtomValue(store.isSudoPasswordCached);
   const sleepPrevented = useAtomValue(store.isSleepPrevented);
   const slowResource = useAtomValue(store.slowResource);
@@ -48,10 +49,6 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
 
   useInput((input) => {
     if (!isApplyOrDestroy) return;
-    if (input === 'v') {
-      setIsVerbose((prev) => !prev);
-      emitter.emit(RenderEvent.TOGGLE_VERBOSITY);
-    }
     if (input === 'p' && !passwordSaved) {
       emitter.emit(RenderEvent.SUDO_PASSWORD_TOGGLE);
     }
@@ -88,7 +85,6 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
     {isApplyOrDestroy && (
       <Box flexDirection="row" gap={2} marginTop={1}>
         <KeyHints hints={[
-          ['v', isVerbose ? 'hide logs' : 'show logs'],
           ...(passwordSaved ? [] : [['p', 'enter sudo password'] as [string, string]]),
           ...(canAttach ? [['i', 'interact'] as [string, string]] : []),
           ...(canStop ? [['x', 'stop'] as [string, string]] : []),

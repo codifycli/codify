@@ -78,7 +78,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
       {isPartial && (
         <Box flexDirection="column" marginBottom={1}>
           <Text color="red" bold>Potential fixes:</Text>
-          <Text color="red">{'  1. Re-run with verbose logging (--verbose or press \'v\' during apply)'}</Text>
+          <Text color="red">{'  1. Run again with --verbose to see all the output'}</Text>
           <Text color="red">{'  2. Manually install the failed resource and retry'}</Text>
           <Text color="red">{'  3. Reach out to support at https://github.com/codifycli/default-plugin/issues'}</Text>
         </Box>

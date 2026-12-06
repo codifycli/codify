@@ -6,6 +6,7 @@ import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, spl
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
+import { KeyHints } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
 
 export type ParameterListField = {
@@ -493,8 +494,8 @@ export function ParameterList(props: ParameterListProps) {
 
       <Box marginTop={1}>
         {isWide || !help
-          ? <Text dimColor>↑/↓ move · Enter next (submits on the last one) · Esc cancel</Text>
-          : <Text dimColor>{help.hint} · ↑/↓ move · Enter next · Esc cancel</Text>}
+          ? <KeyHints hints={[['↑↓', 'move'], ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
+          : <Text><Text dimColor>{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
       </Box>
     </Box>
   );
