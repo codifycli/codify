@@ -8,6 +8,7 @@ import { formatDuration } from '../../../utils/duration.js';
 import { VerbosityLevel } from '../../../utils/verbosity-level.js';
 import { RenderEvent } from '../../reporters/reporter.js';
 import { store, useAtomValue } from '../../store/index.js';
+import { ACCENT, KeyHints } from '../../theme.js';
 import Spinner from './spinner.js';
 
 export enum ProgressStatus {
@@ -38,6 +39,7 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const passwordSaved = useAtomValue(store.isSudoPasswordCached);
   const sleepPrevented = useAtomValue(store.isSleepPrevented);
   const slowResource = useAtomValue(store.slowResource);
+  const planChanges = useAtomValue(store.planChanges);
   const canAttach = Boolean(slowResource?.command?.acceptsInput);
   const canStop = Boolean(slowResource?.command?.canStop);
 
@@ -67,26 +69,29 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   }
 
   const { label, status, subProgresses } = progress;
+  // Resources applied so far, out of the plan's changes
+  const done = subProgresses?.filter((s) => s.startedAt !== undefined && s.status !== ProgressStatus.IN_PROGRESS).length ?? 0;
+  const count = isApplyOrDestroy && planChanges > 0 ? <Text dimColor>{`  ${Math.min(done, planChanges)} of ${planChanges}`}</Text> : null;
 
   return <Box flexDirection="column">
     {
       status === ProgressStatus.IN_PROGRESS
-        ? <Spinner label={label} type="dots" />
-        : <Text><Text color='greenBright'>✔</Text> {label}</Text>
+        ? <Box><Spinner bold label={label} type="dots" />{count}</Box>
+        : <Text><Text color="green">✔</Text> <Text bold>{label}</Text>{count}</Text>
     }
     <Box flexDirection="column" marginLeft={2}>
       <SubProgressDisplay subProgresses={subProgresses}/>
       {isApplyOrDestroy && slowResource && !isVerbose && <SlowResourcePreview state={slowResource} />}
     </Box>
     {isApplyOrDestroy && (
-      <Box flexDirection="row" gap={2}>
-        <Text dimColor>{isVerbose ? '[v] Hide verbose logs' : '[v] Show verbose logs'}</Text>
-        {passwordSaved
-          ? <Text color="green">✓ sudo password</Text>
-          : <Text dimColor>[p] Enter sudo password</Text>
-        }
-        {canAttach && <Text dimColor>[i] Interact</Text>}
-        {canStop && <Text dimColor>[x] Stop</Text>}
+      <Box flexDirection="row" gap={2} marginTop={1}>
+        <KeyHints hints={[
+          ['v', isVerbose ? 'hide logs' : 'show logs'],
+          ...(passwordSaved ? [] : [['p', 'enter sudo password'] as [string, string]]),
+          ...(canAttach ? [['i', 'interact'] as [string, string]] : []),
+          ...(canStop ? [['x', 'stop'] as [string, string]] : []),
+        ]} />
+        {passwordSaved && <Text color="green">✓ sudo password</Text>}
         {sleepPrevented && <Text color="green">✓ sleep prevented</Text>}
       </Box>
     )}
@@ -123,17 +128,20 @@ export function SubProgressDisplay(
 
   return <>
     {hiddenCount > 0 && (
-      <Text><Text color="greenBright">✔</Text><Text dimColor> and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Text>
+      <Text><Text color="green">✔</Text><Text dimColor> and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Text>
     )}
     {sorted.map((s, idx) => {
       const duration = s.durationMs ?? (s.status === ProgressStatus.IN_PROGRESS && s.startedAt !== undefined ? Date.now() - s.startedAt : undefined);
       const label = duration === undefined ? s.label : s.label.padEnd(labelWidth + 2);
       const time = duration === undefined ? null : <Text dimColor>{formatDuration(duration)}</Text>;
 
-      if (s.status === ProgressStatus.IN_PROGRESS) return <Box key={idx}><Spinner label={label} type="dots" />{time}</Box>;
+      if (s.status === ProgressStatus.IN_PROGRESS) {
+        const runningTime = duration === undefined ? null : <Text color={ACCENT}>{formatDuration(duration)}</Text>;
+        return <Box key={idx}><Spinner bold label={label} type="dots" />{runningTime}</Box>;
+      }
       if (s.status === ProgressStatus.FAILED) return <Text key={idx}><Text color="red">✘</Text> {label}{time}</Text>;
       if (s.status === ProgressStatus.SKIPPED) return <Text key={idx} dimColor>~ {s.label}</Text>;
-      return <Text key={idx}><Text color='greenBright'>✔</Text> {label}{time}</Text>;
+      return <Text key={idx}><Text color="green">✔</Text> {label}{time}</Text>;
     })}
   </>
 }

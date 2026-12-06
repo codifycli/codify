@@ -127,7 +127,7 @@ describe('codify prompt (end to end)', { timeout: 240_000 }, () => {
     terminal.write(ENTER);
 
     // codify_apply shows the regular plan and confirmation
-    await terminal.waitFor('Do you want to continue?');
+    await terminal.waitFor('Apply 1 change?');
     terminal.write(ENTER);
 
     await terminal.waitFor('All done: the mock resource is installed.');
@@ -137,8 +137,8 @@ describe('codify prompt (end to end)', { timeout: 240_000 }, () => {
     expect(screen).toContain('The user declined to run this command.');
     expect(screen).toContain('Access to ~/.ssh/id_rsa is blocked');
     expect(screen).toContain('mock (create)');
-    expect(screen).toContain('Codify Plan');
-    expect(screen).toContain('Finished applying');
+    expect(screen).toContain(' Plan ');
+    expect(screen).toContain('Applied 1 change');
     await expect(fs.access(forbidden)).rejects.toThrow();
 
     // Requests: anonymous session, a CLI-namespaced thread, then one chat request per turn with tool results

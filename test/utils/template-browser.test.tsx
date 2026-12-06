@@ -61,12 +61,12 @@ describe('TemplateBrowserPrompt', () => {
     const { lastFrame } = await setup(async () => listing);
     const frame = lastFrame()!;
 
-    expect(frame).toContain('Codify templates for macOS');
-    expect(frame.indexOf('Popular')).toBeLessThan(frame.indexOf('WEB'));
-    expect(frame.indexOf('WEB')).toBeLessThan(frame.indexOf('All templates'));
+    expect(frame).toContain('Templates   for macOS');
+    expect(frame.indexOf('POPULAR')).toBeLessThan(frame.indexOf('WEB'));
+    expect(frame.indexOf('WEB')).toBeLessThan(frame.indexOf('ALL TEMPLATES'));
     expect(frame).toContain('4 applies');
     expect(frame).toContain('runs scripts');
-    expect(frame).toContain('Installs: nvm, pnpm');
+    expect(frame).toContain('Installs nvm, pnpm');
   });
 
   it('moves with the arrow keys and picks the highlighted template with enter', async () => {
@@ -88,12 +88,12 @@ describe('TemplateBrowserPrompt', () => {
 
     stdin.write('p');
     stdin.write('y');
-    await waitForFrame('Results (1)');
+    await waitForFrame('RESULTS (1)');
 
     // Typed within the pause: only the last query is searched
     expect(search.mock.calls.map(([query]) => query)).toEqual(['', 'py']);
-    expect(lastFrame()).toContain('Search: py');
-    expect(lastFrame()).not.toContain('Popular');
+    expect(lastFrame()).toMatch(/[❯>] py/);
+    expect(lastFrame()).not.toContain('POPULAR');
   });
 
   it('starts with the given search and says when nothing matched it', async () => {

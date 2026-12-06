@@ -49,9 +49,9 @@ describe('Plan: auto-added resources', () => {
     const { lastFrame } = render(<PlanComponent plan={autoAddedPlan()} />);
     const lines = stripVTControlCharacters(lastFrame()!).split('\n');
 
-    expect(lines.find((l) => l.includes('xcode-tools will be created'))).toContain('AUTO-ADDED');
-    expect(lines.find((l) => l.includes('homebrew will be created'))).toContain('AUTO-ADDED');
-    expect(lines.find((l) => l.includes('cursor will be created'))).not.toContain('AUTO-ADDED');
+    expect(lines.find((l) => l.includes('xcode-tools  create'))).toContain('AUTO-ADDED');
+    expect(lines.find((l) => l.includes('homebrew  create'))).toContain('AUTO-ADDED');
+    expect(lines.find((l) => l.includes('cursor  create'))).not.toContain('AUTO-ADDED');
     expect(lines.some((l) => l.includes('↳ required by homebrew, git-repository'))).toBe(true);
     expect(lines.some((l) => l.includes('↳ required by cursor'))).toBe(true);
     expect(lines.some((l) => l.includes('* Prerequisites added automatically'))).toBe(true);

@@ -87,7 +87,8 @@ export class DestroyOrchestrator {
     }
 
     if (!args.autoApprove && !args.autoApproveAll) {
-      const confirm = await reporter.promptConfirmation('Do you want to destroy?')
+      const changes = plan.filterNoopResources().resources.length;
+      const confirm = await reporter.promptConfirmation(`Destroy ${changes} ${changes === 1 ? 'resource' : 'resources'}?`)
       if (!confirm) {
         return 'declined';
       }

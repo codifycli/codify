@@ -74,7 +74,8 @@ export const ApplyOrchestrator = {
     }
 
     if (!args.autoApprove && !args.autoApproveAll) {
-      const confirm = await reporter.promptConfirmation('Do you want to continue?')
+      const changes = planResult.plan.filterNoopResources().resources.length;
+      const confirm = await reporter.promptConfirmation(`Apply ${changes} ${changes === 1 ? 'change' : 'changes'}?`)
       if (!confirm) {
         return { status: 'declined', plan: planResult.plan, pluginManager: planResult.pluginManager };
       }

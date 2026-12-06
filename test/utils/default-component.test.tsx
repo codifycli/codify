@@ -260,7 +260,7 @@ Visit the documentation for more info: https://codifycli.com/docs.
     emitter.on(RenderEvent.PROMPT_RESULT, onResult);
 
     const { lastFrame, stdin } = render(<DefaultComponent emitter={emitter} />);
-    expect(lastFrame()).toContain('Select resources to import:');
+    expect(lastFrame()).toContain('supported resources on your system');
 
     const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
     await tick();

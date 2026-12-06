@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { TemplateSummary } from '../../../api/dashboard/types.js';
 
 import { displayName, type TemplateBrowserRequest, type TemplateBrowserResults } from '../../../templates/template-browser.js';
+import { ACCENT, Badge, KeyHints } from '../../theme.js';
 import { POINTER } from '../widgets/SelectInput.js';
 
 // Wait for the user to stop typing before searching
@@ -114,11 +115,11 @@ export function TemplateBrowserPrompt(props: {
     <Box flexDirection="column">
       {request.message && <Box marginBottom={1}><Text color="yellow">{request.message}</Text></Box>}
       <Text>
-        <Text bold>Codify templates</Text>
-        {request.osLabel && <Text dimColor> for {request.osLabel}</Text>}
+        <Badge>Templates</Badge>
+        {request.osLabel && <Text dimColor>  for {request.osLabel}</Text>}
       </Text>
       <Box marginTop={1}>
-        <Text>Search: </Text>
+        <Text color={ACCENT}>{POINTER} </Text>
         {query ? <Text>{query}</Text> : <Text dimColor>type to search</Text>}
         <Text inverse> </Text>
         {loading && <Text dimColor>  searching…</Text>}
@@ -132,7 +133,7 @@ export function TemplateBrowserPrompt(props: {
         )}
         {!error && start > 0 && <Text dimColor>  ↑ more</Text>}
         {!error && shown.map((row, i) => row.kind === 'header'
-          ? <Box key={`h-${row.label}`} marginTop={i === 0 ? 0 : 1}><Text bold color="magenta">{row.label}</Text></Box>
+          ? <Box key={`h-${row.label}`} marginTop={i === 0 ? 0 : 1}><Text bold dimColor>{row.label.toUpperCase()}</Text></Box>
           : <TemplateRow
               key={`${row.kind}-${row.index}`}
               nameWidth={nameWidth}
@@ -146,7 +147,7 @@ export function TemplateBrowserPrompt(props: {
       {!error && current && <TemplateDetails template={current} />}
 
       <Box marginTop={1}>
-        <Text dimColor>↑↓ move · type to search · enter choose · esc cancel</Text>
+        <KeyHints hints={[['↑↓', 'move'], ['enter', 'choose'], ['esc', 'cancel']]} />
       </Box>
     </Box>
   );
@@ -161,9 +162,9 @@ function TemplateRow(props: { nameWidth: number; selected: boolean; hasSourceCol
 
   return (
     <Box>
-      <Box width={2}><Text color="blue">{selected ? POINTER : ' '}</Text></Box>
+      <Box width={2}><Text color={ACCENT}>{selected ? POINTER : ' '}</Text></Box>
       <Box width={nameWidth}>
-        <Text bold={selected} color={selected ? 'blue' : undefined} wrap="truncate">{displayName(template)}</Text>
+        <Text bold={selected} color={selected ? ACCENT : undefined} wrap="truncate">{displayName(template)}</Text>
       </Box>
       {hasSourceColumn && <Box width={34}><Text dimColor wrap="truncate">{template.fullName}</Text></Box>}
       <Text dimColor>{stats}</Text>
@@ -179,13 +180,13 @@ function TemplateDetails({ template }: { template: TemplateSummary }) {
     : types.join(', ');
 
   return (
-    <Box borderColor="gray" borderStyle="round" flexDirection="column" marginTop={1} paddingX={1}>
+    <Box borderBottom={false} borderColor="gray" borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" marginTop={1} paddingLeft={1}>
       <Text>
         <Text bold>{displayName(template)}</Text>
         <Text dimColor>  {template.fullName}{template.version ? `@${template.version}` : ''}</Text>
       </Text>
       {template.description && <Text wrap="truncate-end">{template.description}</Text>}
-      {installs && <Text dimColor wrap="truncate-end">Installs: {installs}</Text>}
+      {installs && <Text wrap="truncate-end"><Text dimColor>Installs</Text> {installs}</Text>}
       {template.scriptCount > 0 && (
         <Text color="yellow" wrap="truncate-end">
           Runs {template.scriptCount === 1 ? 'a script' : `${template.scriptCount} scripts`}: you'll be asked to approve {template.scriptCount === 1 ? 'it' : 'them'} first.

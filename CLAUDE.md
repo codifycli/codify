@@ -104,6 +104,7 @@ The `test` command spins up a Tart VM to test Codify configs in isolation:
   - `/reporters/`: Output strategy implementations
   - `/components/`: React components for Ink TUI
   - `/store/`: `Atom` values (`useAtomValue`, `useSyncExternalStore`) shared by the reporters and the UI
+  - `theme.tsx`: the one accent (`ACCENT`, terminal cyan, the logo's teal) for pointers, selection, focused rows, badges (`Badge`: ` Plan `, ` Templates `) and key hints (`KeyHints`: keys in the accent, actions dim). Green, yellow and red keep their meaning (create or success, modify or warning, destroy or error); violet is for auto-added resources
 
 - **`/src/connect/`**: Dashboard integration
   - WebSocket server for persistent connection
@@ -267,7 +268,7 @@ Parse → TemplateExpander.expand() → PluginManager.initialize() → os/distro
 
 ## Plan Output
 
-`src/ui/plan-pretty-printer.ts` prints each resource's parameters as `Label  value` lines, without JSON syntax (used by the plan screen, the plain reporter, apply validation errors and the `details` of the agent's `codify_plan` result). New resources are green and destroyed ones red; in a change `+` is added, `-` removed and `~` changed (`old → new`, lists mark `+ added` / `- removed` items, objects show only their changed keys). Lists wrap under their label. Parameter names become labels (`parameterLabel`); keys inside values (settings, env vars) are shown as written. `-o json` is unchanged.
+The plan screen starts with a ` Plan ` badge, the number of changes and `+N ~N -N` (no path), and each resource as `+ name  create` (symbol in its color, operation dim); the confirmation asks `Apply N changes?`. The summary after an apply uses the same symbols. `src/ui/plan-pretty-printer.ts` prints each resource's parameters as `Label  value` lines, without JSON syntax (used by the plan screen, the plain reporter, apply validation errors and the `details` of the agent's `codify_plan` result). New resources are green and destroyed ones red; in a change `+` is added, `-` removed and `~` changed (`old → new`, lists mark `+ added` / `- removed` items, objects show only their changed keys). Lists wrap under their label. Parameter names become labels (`parameterLabel`); keys inside values (settings, env vars) are shown as written. `-o json` is unchanged.
 
 ## Template Browser (`codify template`)
 

@@ -5,7 +5,7 @@ import React from 'react';
 import { ApplyResult } from '../../../entities/apply-result.js';
 import { ResourcePlan } from '../../../entities/plan.js';
 import { formatDuration } from '../../../utils/duration.js';
-import { applyEntryInkColor, applyEntryLabel } from '../../apply-result-formatter.js';
+import { applyEntryLabel } from '../../apply-result-formatter.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { NoticeList } from './NoticeList.js';
 
@@ -25,6 +25,11 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
     ? result.errors
       .filter((e) => e.errorData.errorType !== 'apply_validation')
     : [];
+
+  // Same symbols and order as the plan
+  const entries = result.entries.filter((e) => !(e.status === 'success' && e.operation === ResourceOperation.NOOP));
+  const nameWidth = Math.max(0, ...entries.map((e) => e.id.length));
+  const labelWidth = Math.max(0, ...entries.map((e) => applyEntryLabel(e).length)) + 1;
 
   return (
     <Box flexDirection="column" marginTop={1}>
@@ -79,26 +84,27 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
         </Box>
       )}
 
-      <Text dimColor>{'─'.repeat(40)}</Text>
-
-      <Box marginTop={1}>
+      <Box>
         <Text bold color={isPartial ? 'red' : 'green'}>
-          {isPartial ? '⚠ Apply completed with errors' : '🎉 Finished applying 🎉'}
+          {isPartial ? '⚠ Apply completed with errors' : `✔ Applied ${changeCount(entries)}`}
         </Text>
-        {result.durationMs !== undefined && <Text dimColor> in {formatDuration(result.durationMs)}</Text>}
+        {result.durationMs !== undefined && <Text dimColor>{`  in ${formatDuration(result.durationMs)}`}</Text>}
       </Box>
 
-      {result.entries.length > 0 && (
+      {entries.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
-          {result.entries
-            .filter((e) => !(e.status === 'success' && e.operation === ResourceOperation.NOOP))
-            .map((entry) => (
-              <Box key={entry.id}>
-                <Text dimColor={entry.status === 'skipped'}>{entry.id.padEnd(30)}</Text>
-                <Text color={applyEntryInkColor(entry)}>{applyEntryLabel(entry).padEnd(12)}</Text>
-                {entry.durationMs !== undefined && <Text dimColor>{formatDuration(entry.durationMs)}</Text>}
-              </Box>
-            ))}
+          {entries.map((entry) => {
+            const label = applyEntryLabel(entry);
+            return (
+              <Text key={entry.id}>
+                <Text>{'  '}</Text>
+                <EntrySymbol entry={entry} />
+                <Text dimColor={entry.status === 'skipped'}>{` ${entry.id.padEnd(nameWidth)}  `}</Text>
+                <Text color={entry.status === 'failed' ? 'red' : undefined} dimColor={entry.status !== 'failed'}>{label.padEnd(labelWidth)}</Text>
+                {entry.durationMs !== undefined && <Text dimColor>{formatDuration(entry.durationMs).padStart(6)}</Text>}
+              </Text>
+            );
+          })}
         </Box>
       )}
 
@@ -118,6 +124,23 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
 
     </Box>
   );
+}
+
+function changeCount(entries: ApplyResult['entries']): string {
+  return `${entries.length} ${entries.length === 1 ? 'change' : 'changes'}`;
+}
+
+/** The plan's symbol (+ ~ -) for applied resources, ✘ for failed ones, · for skipped ones */
+function EntrySymbol({ entry }: { entry: ApplyResult['entries'][number] }) {
+  if (entry.status === 'failed') return <Text bold color="red">✘</Text>;
+  if (entry.status === 'skipped') return <Text dimColor>·</Text>;
+  switch (entry.operation) {
+    case ResourceOperation.CREATE: return <Text bold color="green">+</Text>;
+    case ResourceOperation.DESTROY: return <Text bold color="red">-</Text>;
+    case ResourceOperation.MODIFY:
+    case ResourceOperation.RECREATE: return <Text bold color="yellow">~</Text>;
+    default: return <Text bold color="green">✔</Text>;
+  }
 }
 
 function groupNotesByMessage(notes: ApplyResult['notes']): { message: string; resourceTypes: string[] }[] {

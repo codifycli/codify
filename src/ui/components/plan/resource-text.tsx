@@ -1,57 +1,28 @@
 import { PlanResponseData, ResourceOperation } from '@codifycli/schemas';
-import { Box, Text } from 'ink';
+import { Text } from 'ink';
 import React from 'react';
 
 import { ResourceOperationSymbol } from './operation-symbol.js';
 
+const OPERATION_VERBS: Record<ResourceOperation, string> = {
+  [ResourceOperation.CREATE]: 'create',
+  [ResourceOperation.DESTROY]: 'destroy',
+  [ResourceOperation.MODIFY]: 'modify',
+  [ResourceOperation.NOOP]: 'no change',
+  [ResourceOperation.RECREATE]: 'recreate',
+};
+
+/** `+ homebrew  create`: the operation's symbol in its color, the resource in bold, the operation dim */
 export function ResourceText(props: {
   plan: PlanResponseData
 }) {
-  const { plan } = props;
-  const { operation, resourceName, resourceType } = plan;
-
+  const { operation, resourceName, resourceType } = props.plan;
   const fullyQualifiedName = resourceType + (resourceName ? `.${resourceName}` : '');
-  let backgroundColor = '';
-  let operationName = '';
 
-  switch (operation) {
-    case ResourceOperation.NOOP: {
-      backgroundColor = '#D3D3D3';
-      operationName = 'not be modified'
-      break;
-    }
-
-    case ResourceOperation.CREATE: {
-      backgroundColor = 'green'
-      operationName = 'be created'
-      break;
-    }
-
-    case ResourceOperation.DESTROY: {
-      backgroundColor = 'red'
-      operationName = 'be destroyed'
-      break;
-    }
-
-    case ResourceOperation.MODIFY: {
-      backgroundColor = 'yellow'
-      operationName = 'be modified'
-      break;
-    }
-
-    case ResourceOperation.RECREATE: {
-      backgroundColor = 'yellow'
-      operationName = 'be re-created'
-      break;
-    }
-  }
-
-  return <Box>
-    <Text backgroundColor={backgroundColor}>
-      <ResourceOperationSymbol resourceOperation={operation}/>
-      <Text> </Text>
-      <Text bold>{fullyQualifiedName}</Text>
-      <Text> will {operationName}</Text>
-    </Text>
-  </Box>
+  return <Text>
+    <Text bold><ResourceOperationSymbol resourceOperation={operation}/></Text>
+    <Text> </Text>
+    <Text bold>{fullyQualifiedName}</Text>
+    <Text dimColor>{`  ${OPERATION_VERBS[operation]}`}</Text>
+  </Text>
 }

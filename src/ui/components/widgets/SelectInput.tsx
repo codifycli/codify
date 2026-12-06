@@ -2,6 +2,8 @@ import { Box, Text, useInput } from 'ink';
 import { isDeepStrictEqual } from 'node:util';
 import React, { useEffect, useRef, useState } from 'react';
 
+import { ACCENT } from '../../theme.js';
+
 // Port of ink-select-input (MIT, Vadim Demedes): a list of items, up/down (or k/j) to move, enter or 1-9 to select.
 // With a `limit`, the list scrolls around (rotates) instead of showing every item.
 
@@ -93,8 +95,8 @@ export default function SelectInput<V>({
         const isSelected = index === selectedIndex;
         return (
           <Box key={item.key ?? String(item.value)}>
-            <Box marginRight={1}>{isSelected ? <Text color='blue'>{POINTER}</Text> : <Text> </Text>}</Box>
-            <Text color={isSelected ? 'blue' : undefined}>{item.label}</Text>
+            <Box marginRight={1}>{isSelected ? <Text color={ACCENT}>{POINTER}</Text> : <Text> </Text>}</Box>
+            <Text color={isSelected ? ACCENT : undefined}>{item.label}</Text>
           </Box>
         );
       })}
