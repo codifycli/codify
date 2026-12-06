@@ -132,6 +132,19 @@ describe('Updater', () => {
     expect(readFileSync(bin, 'utf8')).toContain('exec "$DIR/../10.0.0-beta.12-def5678/bin/codify"');
   });
 
+  it('stores the latest version of the channel for the update notice', async () => {
+    const { manifest } = release('9.0.0', 'abc1234');
+    files.set(`/channels/stable/codify-${config.platform}-${config.arch}-buildmanifest`, Buffer.from(manifest));
+    mkdirSync(config.cacheDir, { recursive: true });
+    writeFileSync(path.join(config.cacheDir, 'version-check.json'), JSON.stringify({ checkedAt: 5, notifiedAt: 6 }));
+
+    await new Updater(config).checkLatestVersion();
+
+    expect(JSON.parse(readFileSync(path.join(config.cacheDir, 'version-check.json'), 'utf8')))
+      .toEqual({ channel: 'stable', checkedAt: 5, latest: '9.0.0', notifiedAt: 6 });
+    expect(requests.filter((r) => r.endsWith('.tar.gz'))).toEqual([]);
+  });
+
   it('installs a specific version from the version index', async () => {
     const { key } = release('8.1.0', 'def5678');
     files.set(`/versions/codify-${config.platform}-${config.arch}-tar-gz.json`, Buffer.from(JSON.stringify({ '8.1.0': `${host}/${key}` })));
