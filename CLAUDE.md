@@ -262,6 +262,10 @@ Parse → TemplateExpander.expand() → PluginManager.initialize() → os/distro
 - **Lists** are typed with spaces between items, quotes for items with spaces (`splitListInput`, commas also separate; `[...]` JSON still works). The plain reporter asks the same way.
 - **Suggestions**: fields of top level parameters get `completions`; the form shows up to 8 on one row under the focused field (the item being typed is the query, items already in the list are left out). Tab puts the next one in the field, Shift+Tab the previous one. They come from `GET /v1/resources/:type/completions` (API worker, `search_parameter_completions`) through `ParameterSuggestions` (`src/common/parameter-suggestions.ts`, cached per run, failures mean no suggestions).
 
+## Plan Output
+
+`src/ui/plan-pretty-printer.ts` prints each resource's parameters as `Label  value` lines, without JSON syntax (used by the plan screen, the plain reporter, apply validation errors and the `details` of the agent's `codify_plan` result). New resources are green and destroyed ones red; in a change `+` is added, `-` removed and `~` changed (`old → new`, lists mark `+ added` / `- removed` items, objects show only their changed keys). Lists wrap under their label. Parameter names become labels (`parameterLabel`); keys inside values (settings, env vars) are shown as written. `-o json` is unchanged.
+
 ## Template Browser (`codify template`)
 
 `codify template [query]` (alias `templates`) browses the marketplace's templates in the terminal and applies the one picked; `codify apply` / `codify plan` open the same browser instead of failing when their target isn't found.
