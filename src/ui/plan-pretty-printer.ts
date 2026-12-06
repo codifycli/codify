@@ -1,8 +1,10 @@
-import chalk from 'chalk';
 import { ParameterOperation, PlanResponseData, ResourceOperation } from '@codifycli/schemas';
+import chalk from 'chalk';
 
 import { Plan, ResourcePlan } from '../entities/plan.js';
 import { formatNotices } from './notice-formatter.js';
+import { parameterLabel } from './parameter-label.js';
+import { readableValue } from './readable-value.js';
 import { AUTO_ADDED_BADGE, AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from './required-by.js';
 import { templateOriginLabel } from './template-origin.js';
 
@@ -20,27 +22,29 @@ export function prettyFormatPlan(plan: Plan) {
   for (const resourcePlan of plan) {
     const formattedPlan = prettyFormatResourcePlan(resourcePlan);
 
-    const header = resourcePlan.id + ' will ' + resourceOperationText(resourcePlan.operation);
+    const header = `${operationPrefix(resourcePlan.operation)}${resourcePlan.id} will ${resourceOperationText(resourcePlan.operation)}`;
     const origin = templateOriginLabel(plan, resourcePlan);
     const requiredBy = requiredByOf(plan, resourcePlan);
     if (requiredBy.length > 0) {
       hasAutoAdded = true;
       builder.push(
         `${chalk.bold(header)} ${chalk.bgHex(AUTO_ADDED_COLOR).hex('#FFFFFF').bold(` ${AUTO_ADDED_BADGE} `)}`,
-        `${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatRequiredBy(requiredBy))}`
-          + (resourcePlan.parameters.length > 0 ? ` ${chalk.bold(formattedPlan)}` : ''),
+        `${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatRequiredBy(requiredBy))}`,
+        ...(formattedPlan ? [formattedPlan] : []),
+        '',
       );
       continue;
     }
 
-    builder.push(origin
-      ? `${chalk.bold(header)} ${chalk.dim(origin)} ${chalk.bold(formattedPlan)}`
-      : chalk.bold(header, formattedPlan)
+    builder.push(
+      origin ? `${chalk.bold(header)} ${chalk.dim(origin)}` : chalk.bold(header),
+      ...(formattedPlan ? [formattedPlan] : []),
+      '',
     );
   }
 
   if (hasAutoAdded) {
-    builder.push('', `${chalk.hex(AUTO_ADDED_COLOR)('*')} ${chalk.dim(AUTO_ADDED_HINT)}`);
+    builder.push(`${chalk.hex(AUTO_ADDED_COLOR)('*')} ${chalk.dim(AUTO_ADDED_HINT)}`);
   }
 
   if (plan.warnings.length > 0) {
@@ -54,162 +58,256 @@ export function prettyFormatPlan(plan: Plan) {
   return builder.join('\n')
 }
 
-export function prettyFormatResourcePlan(plan: ResourcePlan): string {
+type Parameter = PlanResponseData['parameters'][0];
+type Color = (text: string) => string;
+
+const INDENT = '    ';
+const MAX_LABEL_WIDTH = 24;
+const MAX_OBJECT_LINES = 12;
+const HIDDEN = 'hidden';
+
+/**
+ * The parameters of a resource plan as `Label  value` lines, without JSON syntax. New resources are green, removed ones
+ * red. Changes show `+` (added), `-` (removed) and `~` (changed, `old → new`); a changed list marks the items that are
+ * added and removed. Lists wrap under their label. Returns '' when there is nothing to show.
+ */
+export function prettyFormatResourcePlan(plan: ResourcePlan, columns = process.stdout.columns ?? 100): string {
   switch (plan.operation) {
     case ResourceOperation.CREATE: {
-      return prettyFormatCreatePlan(plan);
+      return formatSide(plan.parameters.filter((p) => isSet(p.newValue)), 'newValue', chalk.green, columns);
     }
 
     case ResourceOperation.DESTROY: {
-      return prettyFormatDestroyPlan(plan);
+      return formatSide(plan.parameters.filter((p) => isSet(p.previousValue)), 'previousValue', chalk.red, columns);
     }
 
     case ResourceOperation.MODIFY:
     case ResourceOperation.RECREATE: {
-      return prettyFormatModifyPlan(plan);
+      return formatChanges(plan.parameters, columns);
+    }
+
+    default: {
+      return '';
     }
   }
-
-  return '';
 }
 
-function prettyFormatCreatePlan(plan: ResourcePlan): string {
-  const parameters = plan.parameters
-    .reduce((result, parameter) => {
-      if (parameter.newValue === null || parameter.newValue === undefined) {
-        return result;
-      }
-
-      const value = parameter.isSensitive ? '[Sensitive]' : parameter.newValue;
-      result[parameter.name] = typeof parameter.newValue === 'string'
-        ? escapeNewlines(value as string)
-        : value;
-
-      return result;
-    }, {} as Record<string, unknown>)
-
-  const json = JSON.stringify(parameters, null, 4)
-    .split(/\n/g)
-    .map((l) => ` ${l}`)
-    .join('\n')
-  return chalk.green(json);
+/** A resource that is created or destroyed: every value it has, in one color */
+function formatSide(parameters: Parameter[], side: 'newValue' | 'previousValue', color: Color, columns: number): string {
+  const width = labelWidth(parameters.map((p) => parameterLabel(p.name)));
+  return parameters
+    .flatMap((p) => formatEntry(parameterLabel(p.name), p.isSensitive ? HIDDEN : p[side], width, INDENT, columns)
+      .map((line) => color(line)))
+    .join('\n');
 }
 
-function prettyFormatDestroyPlan(plan: ResourcePlan): string {
-  const parameters = plan.parameters
-    .reduce((result, parameter) => {
-      if (parameter.previousValue === null || parameter.previousValue === undefined) {
-        return result;
-      }
+function formatChanges(parameters: Parameter[], columns: number): string {
+  // Unchanged objects (ex: a settings object) are left out: they add nothing to a change
+  const shown = parameters.filter((p) => !(isPlainObject(p.previousValue) && p.operation === ParameterOperation.NOOP));
+  const width = labelWidth(shown.map((p) => parameterLabel(p.name)));
 
-      const value = parameter.isSensitive ? '[Sensitive]' : parameter.previousValue;
-      result[parameter.name] = typeof parameter.previousValue === 'string'
-        ? escapeNewlines(value as string)
-        : value;
-
-      return result;
-    }, {} as Record<string, unknown>)
-
-  const json = JSON.stringify(parameters, null, 4)
-    .split(/\n/g)
-    .map((l) => ` ${l}`)
-    .join('\n')
-  return chalk.red(json);
+  return shown.flatMap((p) => formatChange(p, width, columns)).join('\n');
 }
 
-function prettyFormatModifyPlan(plan: ResourcePlan): string {
-  const builder = [
-    ' {'
-  ];
+function formatChange(parameter: Parameter, width: number, columns: number): string[] {
+  const label = parameterLabel(parameter.name);
+  const { operation, previousValue, newValue, isSensitive } = parameter;
 
-  for (const parameter of plan.parameters) {
-    if (isPlainObject(parameter.previousValue) && parameter.operation === ParameterOperation.NOOP) {
-      continue;
-    }
-
-    if ((Array.isArray(parameter.previousValue) || parameter.previousValue === null)
-      && (Array.isArray(parameter.newValue) || parameter.newValue === null)
-      && !(parameter.previousValue === null && parameter.newValue === null)
-      && !parameter.isSensitive
-    ) {
-      builder.push(formatArray(parameter));
-    } else if (
-      !parameter.isSensitive
-      && isPlainObject(parameter.previousValue)
-      && isPlainObject(parameter.newValue)
-      && parameter.operation === ParameterOperation.MODIFY
-    ) {
-      builder.push(formatObjectDiff(parameter.name, parameter.previousValue, parameter.newValue));
-    } else if (
-      !parameter.isSensitive
-      && isPlainObject(parameter.newValue)
-      && (parameter.operation === ParameterOperation.ADD || parameter.operation === ParameterOperation.NOOP)
-    ) {
-      builder.push(formatObjectSingleSide(parameter.name, parameter.newValue, parameter.operation));
-    } else if (
-      !parameter.isSensitive
-      && isPlainObject(parameter.previousValue)
-      && parameter.operation === ParameterOperation.REMOVE
-    ) {
-      builder.push(formatObjectSingleSide(parameter.name, parameter.previousValue, parameter.operation));
-    } else {
-      const formattedParameter = formatParameter(parameter);
-
-      const line = formattedParameter.split(/\n/g)
-        .map((l) => `    ${l}`)
-        .map((l, idx) => idx === 0 ? operationSymbol(parameter.operation) + l : ` ${l}`)
-        .join('\n')
-
-      builder.push(line);
-    }
-  }
-
-  builder.push(' }')
-  return builder.join('\n');
-}
-
-function escapeNewlines(str: string): string {
-  return str.replaceAll('\n', '\\n');
-}
-
-
-function formatParameter(parameter: PlanResponseData['parameters'][0]): string {
-  switch (parameter.operation) {
+  switch (operation) {
     case ParameterOperation.NOOP: {
-      const value = parameter.isSensitive ? '[Sensitive]' : parameter.newValue;
-
-      return typeof parameter.newValue === 'string'
-        ? `"${parameter.name}": "${escapeNewlines(value as string)}",`
-        : `"${parameter.name}": ${typeof value === 'object' ? JSON.stringify(value) : value},`
+      return formatEntry(label, isSensitive ? HIDDEN : newValue, width, INDENT, columns).map((line) => chalk.dim(line));
     }
 
     case ParameterOperation.ADD: {
-      const value = parameter.isSensitive ? '[Sensitive]' : parameter.newValue;
+      if (isArrayOrNull(previousValue) && Array.isArray(newValue) && !isSensitive) {
+        return formatListChange(label, previousValue ?? [], newValue, width, columns);
+      }
 
-      return typeof parameter.newValue === 'string'
-        ? chalk.green(`"${parameter.name}": "${escapeNewlines(value as string)}",`)
-        : chalk.green(`"${parameter.name}": ${typeof value === 'object' ? JSON.stringify(value) : value},`)
+      return withSymbol(formatEntry(label, isSensitive ? HIDDEN : newValue, width, INDENT, columns), '+', chalk.green);
     }
 
     case ParameterOperation.REMOVE: {
-      const value = parameter.isSensitive ? '[Sensitive]' : parameter.previousValue;
+      if (Array.isArray(previousValue) && isArrayOrNull(newValue) && !isSensitive) {
+        return formatListChange(label, previousValue, newValue ?? [], width, columns);
+      }
 
-      return typeof parameter.previousValue === 'string'
-        ? chalk.red(`"${parameter.name}": "${escapeNewlines(value as string)}",`)
-        : chalk.red(`"${parameter.name}": ${typeof value === 'object' ? JSON.stringify(value) : value},`)
+      return withSymbol(formatEntry(label, isSensitive ? HIDDEN : previousValue, width, INDENT, columns), '-', chalk.red);
     }
 
     case ParameterOperation.MODIFY: {
-      const newValue = parameter.isSensitive ? '[Sensitive]' : parameter.newValue;
-      const previousValue = parameter.isSensitive ? '[Sensitive]' : parameter.previousValue;
-
-      if (typeof parameter.newValue === 'string' && typeof parameter.previousValue === 'string') {
-        return `"${parameter.name}": "${escapeNewlines(previousValue as string)}" -> "${escapeNewlines(newValue as string)}",`;
+      if (isSensitive) {
+        return withSymbol([`${INDENT}${label.padEnd(width)}  ${HIDDEN} → ${HIDDEN}`], '~', chalk.yellow);
       }
 
-      const prevFormatted = typeof previousValue === 'object' ? JSON.stringify(previousValue) : previousValue;
-      const newFormatted = typeof newValue === 'object' ? JSON.stringify(newValue) : newValue;
-      return `"${parameter.name}": ${prevFormatted} -> ${newFormatted},`;
+      if (isArrayOrNull(previousValue) && isArrayOrNull(newValue)) {
+        return formatListChange(label, previousValue ?? [], newValue ?? [], width, columns);
+      }
+
+      if (isPlainObject(previousValue) && isPlainObject(newValue)) {
+        return formatObjectChange(label, previousValue, newValue, columns);
+      }
+
+      return withSymbol(
+        [`${INDENT}${label.padEnd(width)}  ${readableValue(previousValue, 40)} → ${readableValue(newValue, 40)}`],
+        '~',
+        chalk.yellow,
+      );
+    }
+
+    default: {
+      return [];
+    }
+  }
+}
+
+/** A list where items were added or removed: unchanged items, then `+ added` and `- removed` ones */
+function formatListChange(label: string, previous: unknown[], next: unknown[], width: number, columns: number): string[] {
+  const key = (item: unknown) => JSON.stringify(item);
+  const previousKeys = new Set(previous.map((item) => key(item)));
+  const nextKeys = new Set(next.map((item) => key(item)));
+
+  const items = [
+    ...next.filter((item) => previousKeys.has(key(item))).map((item) => ({ text: readableValue(item), color: chalk.dim })),
+    ...next.filter((item) => !previousKeys.has(key(item))).map((item) => ({ text: `+ ${readableValue(item)}`, color: chalk.green })),
+    ...previous.filter((item) => !nextKeys.has(key(item))).map((item) => ({ text: `- ${readableValue(item)}`, color: chalk.red })),
+  ];
+
+  const changed = items.some((item) => item.color !== chalk.dim);
+  const symbol = changed ? chalk.yellow('~') : ' ';
+  const lines = wrapItems(items.map((i) => i.text), columns - INDENT.length - width - 2);
+
+  // Color each item once the lines are laid out
+  let idx = 0;
+  return lines.map((line, lineIdx) => {
+    const colored = line.map((text) => items[idx++].color(text)).join(', ');
+    const prefix = lineIdx === 0 ? `${INDENT.slice(0, -2)}${symbol} ${label.padEnd(width)}  ` : ' '.repeat(INDENT.length + width + 2);
+    return `${prefix}${colored}${lineIdx < lines.length - 1 ? ',' : ''}`;
+  });
+}
+
+/** A changed object (ex: settings): only the keys that changed, under the label */
+function formatObjectChange(label: string, previous: Record<string, unknown>, next: Record<string, unknown>, columns: number): string[] {
+  const keys = [...new Set([...Object.keys(previous), ...Object.keys(next)])];
+  const changed = keys.filter((key) => JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
+  const width = labelWidth(changed);
+  const nested = `${INDENT}  `;
+
+  const lines = changed.slice(0, MAX_OBJECT_LINES).flatMap((key) => {
+    // Keys inside a value are the user's (settings, env vars): shown as written
+    const keyLabel = key;
+    if (!Object.hasOwn(previous, key)) {
+      return withSymbol(formatEntry(keyLabel, next[key], width, nested, columns), '+', chalk.green, nested);
+    }
+
+    if (!Object.hasOwn(next, key)) {
+      return withSymbol(formatEntry(keyLabel, previous[key], width, nested, columns), '-', chalk.red, nested);
+    }
+
+    return withSymbol([`${nested}${keyLabel.padEnd(width)}  ${readableValue(previous[key], 40)} → ${readableValue(next[key], 40)}`], '~', chalk.yellow, nested);
+  });
+
+  const unchanged = keys.length - changed.length;
+  return [
+    `${INDENT.slice(0, -2)}${chalk.yellow('~')} ${label}${unchanged > 0 ? chalk.dim(`  (${unchanged} unchanged)`) : ''}`,
+    ...lines,
+    ...(changed.length > MAX_OBJECT_LINES ? [chalk.dim(`${nested}… ${changed.length - MAX_OBJECT_LINES} more`)] : []),
+  ];
+}
+
+/** `Label  value` lines. Lists wrap under the label; objects list their keys under it. */
+function formatEntry(label: string, value: unknown, width: number, indent: string, columns: number): string[] {
+  const prefix = `${indent}${label.padEnd(width)}  `;
+  const available = Math.max(20, columns - prefix.length);
+
+  if (Array.isArray(value) && value.length > 0 && value.every((item) => !isPlainObject(item))) {
+    const lines = wrapItems(value.map((item) => readableValue(item)), available);
+    return lines.map((line, idx) => `${idx === 0 ? prefix : ' '.repeat(prefix.length)}${line.join(', ')}${idx < lines.length - 1 ? ',' : ''}`);
+  }
+
+  if (isPlainObject(value) && Object.keys(value).length > 0) {
+    const entries = Object.entries(value);
+    // Keys inside a value are the user's (settings, env vars, SSH options): shown as written
+    const nestedWidth = labelWidth(entries.map(([key]) => key));
+    return [
+      `${indent}${label}`,
+      ...entries.slice(0, MAX_OBJECT_LINES).flatMap(([key, child]) => formatEntry(key, child, nestedWidth, `${indent}  `, columns)),
+      ...(entries.length > MAX_OBJECT_LINES ? [`${indent}  … ${entries.length - MAX_OBJECT_LINES} more`] : []),
+    ];
+  }
+
+  return [`${prefix}${readableValue(value, available)}`];
+}
+
+/** Puts the items on lines no wider than `width`, at least one item per line */
+function wrapItems(items: string[], width: number): string[][] {
+  const lines: string[][] = [];
+  let line: string[] = [];
+  let lineWidth = 0;
+
+  for (const item of items) {
+    const itemWidth = item.length + 2;
+    if (line.length > 0 && lineWidth + itemWidth > width) {
+      lines.push(line);
+      line = [];
+      lineWidth = 0;
+    }
+
+    line.push(item);
+    lineWidth += itemWidth;
+  }
+
+  if (line.length > 0) {
+    lines.push(line);
+  }
+
+  return lines;
+}
+
+/** Colors the lines and puts the symbol in the indent of the first one */
+function withSymbol(lines: string[], symbol: string, color: Color, indent = INDENT): string[] {
+  return lines.map((line, idx) => {
+    const text = color(line.slice(indent.length));
+    return idx === 0 ? `${indent.slice(0, -2)}${color(symbol)} ${text}` : `${indent}${text}`;
+  });
+}
+
+/** The width of the label column. Labels longer than the maximum overflow without pushing the others to the right. */
+function labelWidth(labels: string[]): number {
+  return Math.max(0, ...labels.map((l) => l.length).filter((length) => length <= MAX_LABEL_WIDTH));
+}
+
+function isSet(value: unknown): boolean {
+  return value !== null && value !== undefined;
+}
+
+function isArrayOrNull(value: unknown): value is null | unknown[] {
+  return value === null || value === undefined || Array.isArray(value);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function operationPrefix(operation: ResourceOperation): string {
+  switch (operation) {
+    case ResourceOperation.CREATE: {
+      return `${chalk.green('+')} `;
+    }
+
+    case ResourceOperation.DESTROY: {
+      return `${chalk.red('-')} `;
+    }
+
+    case ResourceOperation.MODIFY: {
+      return `${chalk.yellow('~')} `;
+    }
+
+    case ResourceOperation.RECREATE: {
+      return `${chalk.red('-')}${chalk.green('+')} `;
+    }
+
+    default: {
+      return '';
     }
   }
 }
@@ -217,179 +315,23 @@ function formatParameter(parameter: PlanResponseData['parameters'][0]): string {
 function resourceOperationText(operation: ResourceOperation): string {
   switch (operation) {
     case ResourceOperation.CREATE: {
-      return 'be created'
+      return 'be created';
     }
 
     case ResourceOperation.MODIFY: {
-      return 'be modified'
+      return 'be modified';
     }
 
     case ResourceOperation.RECREATE: {
-      return 'be recreated'
+      return 'be recreated';
     }
 
     case ResourceOperation.DESTROY: {
-      return 'be destroyed'
+      return 'be destroyed';
     }
 
-    case ResourceOperation.NOOP: {
-      return 'not be changed'
-    }
-  }
-}
-
-function operationSymbol(operation: ParameterOperation): string {
-  switch (operation) {
-    case ParameterOperation.ADD: {
-      return chalk.green('+')
-    }
-
-    case ParameterOperation.NOOP: {
-      return ' '
-    }
-
-    case ParameterOperation.MODIFY: {
-      return chalk.yellow('~')
-    }
-
-    case ParameterOperation.REMOVE: {
-      return chalk.red('-')
+    default: {
+      return 'not be changed';
     }
   }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function formatObjectDiff(name: string, previousValue: Record<string, unknown>, newValue: Record<string, unknown>): string {
-  const allKeys = Array.from(new Set([...Object.keys(previousValue), ...Object.keys(newValue)]));
-
-  type Entry = { op: 'noop' | 'add' | 'remove' | 'modify'; key: string; prev?: unknown; next?: unknown };
-  const entries: Entry[] = allKeys.map((key) => {
-    const inPrev = Object.hasOwn(previousValue, key);
-    const inNext = Object.hasOwn(newValue, key);
-    if (!inPrev) return { op: 'add', key, next: newValue[key] };
-    if (!inNext) return { op: 'remove', key, prev: previousValue[key] };
-    if (JSON.stringify(previousValue[key]) === JSON.stringify(newValue[key])) {
-      return { op: 'noop', key, next: newValue[key] };
-    }
-    return { op: 'modify', key, prev: previousValue[key], next: newValue[key] };
-  });
-
-  const CONTEXT = 2;
-  const includedIndices = new Set<number>();
-  for (let i = 0; i < entries.length; i++) {
-    if (entries[i].op !== 'noop') {
-      for (let j = Math.max(0, i - CONTEXT); j <= Math.min(entries.length - 1, i + CONTEXT); j++) {
-        includedIndices.add(j);
-      }
-    }
-  }
-
-  // Layout: every line uses [3 spaces][sym][2 spaces (JSON indent)][content]
-  // sym col=3, content col=6 — matches the outer block's "~    content" (sym=0, content=5) + 1 level deeper
-  const resultLines: string[] = [`${chalk.yellow('~')}    "${name}": {`];
-  let lastIncluded = -1;
-
-  for (let i = 0; i < entries.length; i++) {
-    if (!includedIndices.has(i)) continue;
-    if (lastIncluded !== -1 && i > lastIncluded + 1) {
-      resultLines.push('      ...');
-    }
-    lastIncluded = i;
-    const { op, key, prev, next } = entries[i];
-
-    // All inner lines: sym at col 4, content at col 7 (2-space JSON indent relative to { at col 5).
-    // Noop uses a space for sym so content stays at col 7.
-    if (op === 'noop') {
-      resultLines.push(`       "${key}": ${formatValue(next)},`);
-    } else if (op === 'add') {
-      resultLines.push(`    ${chalk.green('+')}  ${chalk.green(`"${key}": ${formatValue(next)},`)}`);
-    } else if (op === 'remove') {
-      resultLines.push(`    ${chalk.red('-')}  ${chalk.red(`"${key}": ${formatValue(prev)},`)}`);
-    } else {
-      resultLines.push(`    ${chalk.yellow('~')}  ${chalk.yellow(`"${key}": ${formatValue(prev)} -> ${formatValue(next)},`)}`);
-    }
-  }
-
-  resultLines.push('     },');
-  return resultLines.join('\n');
-}
-
-function formatValue(value: unknown): string {
-  if (typeof value === 'string') return `"${value}"`;
-  if (value === null || value === undefined) return String(value);
-  return JSON.stringify(value);
-}
-
-const OBJECT_SINGLE_SIDE_MAX_LINES = 20;
-
-function formatObjectSingleSide(name: string, value: object, operation: ParameterOperation): string {
-  const json = JSON.stringify(value, null, 2);
-  const lines = json.split('\n');
-  const truncated = lines.length > OBJECT_SINGLE_SIDE_MAX_LINES;
-  const visibleLines = truncated ? lines.slice(0, OBJECT_SINGLE_SIDE_MAX_LINES) : lines;
-
-  const colorFn = operation === ParameterOperation.REMOVE ? chalk.red : chalk.green;
-  const sym = operationSymbol(operation);
-
-  const formatted = visibleLines
-    .map((l, idx) => idx === 0 ? `"${name}": ${l}` : l)
-    .map((l) => `    ${colorFn(l)}`)
-    .map((l, idx) => idx === 0 ? sym + l : ` ${l}`)
-    .join('\n');
-
-  return truncated ? formatted + '\n         ...' : formatted + ',';
-}
-
-function formatArray(parameter: PlanResponseData['parameters'][0]): string {
-  const { name, newValue, operation, previousValue } = parameter;
-  const a = previousValue as null | unknown[];
-  const b = newValue as null | unknown[];
-
-  const mappedA = a?.map((l) =>
-    typeof l === 'object' ? JSON.stringify(l) : l
-  ) ?? [];
-  const mappedB = b?.map((l) =>
-    typeof l === 'object' ? JSON.stringify(l) : l
-  ) ?? [];
-
-  if (operation === ParameterOperation.ADD) {
-    return JSON.stringify(mappedB, null, 4)
-      .split(/\n/g)
-      .map((l, idx) => idx === 0 ? `"${name}": ${l}` : l)
-      .map((l) => `    ${chalk.green(l)}`)
-      .map((l, idx) => idx === 0 ? operationSymbol(operation) + l : ` ${l}`)
-      .join('\n') + ','
-  }
-
-  if (operation === ParameterOperation.REMOVE) {
-    return JSON.stringify(mappedA, null, 4)
-      .split(/\n/g)
-      .map((l, idx) => idx === 0 ? `"${name}": ${l}` : l)
-      .map((l) => `    ${chalk.red(l)}`)
-      .map((l, idx) => idx === 0 ? operationSymbol(operation) + l : ` ${l}`)
-      .join('\n') + ','
-  }
-
-  if (operation === ParameterOperation.NOOP) {
-    return JSON.stringify(mappedB, null, 4)
-      .split(/\n/g)
-      .map((l, idx) => idx === 0 ? `"${name}": ${l}` : l)
-      .map((l) => `    ${l}`)
-      .join('\n') + ','
-  }
-
-  const noop = mappedA.filter((l) => mappedB.includes(l))
-  const remove = mappedA.filter((l) => !mappedB.includes(l));
-  const add = mappedB.filter((l) => !mappedA.includes(l));
-
-  return [
-    `${operationSymbol(operation)}    "${name}": [`,
-    ...noop.map((l) => `         ${l},`),
-    ...add.map((l) => `${operationSymbol(ParameterOperation.ADD)}        ${chalk.green(l + ',')}`),
-    ...remove.map((l) => `${operationSymbol(ParameterOperation.REMOVE)}        ${chalk.red(l + ',')}`),
-    '     ],'
-  ].join('\n')
 }
