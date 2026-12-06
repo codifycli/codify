@@ -2,7 +2,7 @@ import { Console } from 'node:console';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ParameterList, ParameterListResource, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
+import { layoutSuggestions, ParameterList, ParameterListResource, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -311,6 +311,42 @@ describe('ParameterList', () => {
       await wait();
       expect(failing).toHaveBeenCalledTimes(1);
     });
+
+    it('keeps the value typed in the suggestions when it is one', async () => {
+      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
+
+      await type(stdin, 'jq');
+      await wait();
+      const lines = lastFrame()!.split('\n');
+      expect(lines[lines.findIndex((l) => l.includes('Formulae')) + 1]).toContain('jq');
+    });
+
+    it('wraps suggestions onto a second row and only cycles through the ones shown', async () => {
+      const many = Array.from({ length: 20 }, (_, i) => `formula-${String(i).padStart(2, '0')}`);
+      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: async () => many });
+
+      await type(stdin, 'f');
+      await wait();
+      const lines = lastFrame()!.split('\n');
+      const field = lines.findIndex((l) => l.includes('Formulae'));
+      expect(lines[field + 1]).toContain('formula-00');
+      expect(lines[field + 2]).toMatch(/^\s+formula-\d\d/);
+      expect(lines[field + 3]).toContain('Tab next');
+
+      const shown = (lines[field + 1] + lines[field + 2]).match(/formula-\d\d/g)!;
+      expect(shown.length).toBeLessThan(many.length);
+      // Shift+Tab from the start goes to the last suggestion shown, not the last one returned
+      await type(stdin, KEYS.shiftTab);
+      expect(lineContaining(lastFrame()!, 'Formulae')).toContain(shown.at(-1));
+    });
+  });
+
+  it('lays suggestions out on up to two rows', () => {
+    const rows = layoutSuggestions(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 12);
+    expect(rows.map((row) => row.map(({ item }) => item))).toEqual([['aaaa', 'bbbb'], ['cccc', 'dddd']]);
+    expect(rows[1][0].idx).toBe(2);
+    // A suggestion longer than a row still shows
+    expect(layoutSuggestions(['a-very-long-formula-name'], 12)).toEqual([[{ idx: 0, item: 'a-very-long-formula-name' }]]);
   });
 });
 

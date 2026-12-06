@@ -1,5 +1,5 @@
 import { Box, Text, useInput, useStdout } from 'ink';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ParameterForm, SubParameter } from '../../../entities/missing-parameter.js';
 import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, splitListInput } from '../../../utils/missing-parameters.js';
@@ -112,7 +112,9 @@ type FormState = {
 const INDENT = '  ';
 const MAX_LABEL_WIDTH = 24;
 const SUGGEST_DEBOUNCE_MS = 120;
-const MAX_SUGGESTIONS = 8;
+const MAX_SUGGESTIONS = 20;
+// Suggestions wrap onto at most this many rows under the field
+const SUGGESTION_ROWS = 2;
 // Keys that only identify the resource (shown in the header)
 const HIDDEN_KEYS = new Set(['name', 'type']);
 // The keys of an object group (list items have ids from 0)
@@ -164,6 +166,8 @@ export function ParameterList(props: ParameterListProps) {
   // What suggestions are looked up for. Changed by typing and moving, not by Tab (Tab cycles through the results).
   const [query, setQuery] = useState(() => suggestionQuery(input, value));
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
+  // How many suggestions fit on the rows under the field (Tab cycles through those)
+  const visibleSuggestions = useRef(0);
   const lookup = input && canHaveSuggestions(input, Boolean(suggest)) ? input : undefined;
 
   useEffect(() => {
@@ -176,7 +180,7 @@ export function ParameterList(props: ParameterListProps) {
     const show = (items: string[]) => {
       if (controller.signal.aborted) return;
       const taken = lookup.type === 'array' ? new Set(splitListInput(query.before)) : new Set<string>();
-      const shown = items.filter((item) => !taken.has(item) && item !== query.current).slice(0, MAX_SUGGESTIONS);
+      const shown = items.filter((item) => !taken.has(item)).slice(0, MAX_SUGGESTIONS);
       setSuggestions(shown.length > 0 ? { inputKey: lookup.key, before: query.before, items: shown, index: -1 } : undefined);
     };
 
@@ -266,7 +270,7 @@ export function ParameterList(props: ParameterListProps) {
         return;
       }
 
-      const count = current.items.length;
+      const count = Math.min(current.items.length, visibleSuggestions.current);
       const index = key.shift
         ? (current.index <= 0 ? count - 1 : current.index - 1)
         : (current.index + 1) % count;
@@ -391,6 +395,9 @@ export function ParameterList(props: ParameterListProps) {
 
   // The focused line shows its suggestions (and the keys to pick one) and its error right below it
   const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
+  const focusedIndent = (lines.find((l) => l.key === focused?.key)?.indent ?? 0) + 1;
+  const suggestionRows = shown ? layoutSuggestions(shown.items, suggestionRowWidth(formWidth, focusedIndent)) : [];
+  visibleSuggestions.current = suggestionRows.flat().length;
   const shownLines = lines.flatMap((line): Line[] => {
     if (!focused || line.key !== focused.key) {
       return [line];
@@ -402,7 +409,7 @@ export function ParameterList(props: ParameterListProps) {
       line,
       ...(shown
         ? [
-          { kind: 'text', key: `${line.key}-suggestions`, indent, text: '' } as Line,
+          ...suggestionRows.map((_, row) => ({ kind: 'text', key: `${line.key}-suggestions-${row}`, indent, text: '' } as Line)),
           { kind: 'text', key: `${line.key}-suggestion-keys`, indent, text: '' } as Line,
         ]
         : []),
@@ -419,8 +426,9 @@ export function ParameterList(props: ParameterListProps) {
     <Box flexDirection="column" width={formWidth}>
       {start > 0 && <Text dimColor>  ↑ {start} more lines</Text>}
       {shownLines.slice(start, end).map((line) => {
-        if (line.key.endsWith('-suggestions') && shown) {
-          return <SuggestionRow columns={formWidth} indent={line.indent} key={line.key} suggestions={shown} />;
+        const row = /-suggestions-(\d+)$/.exec(line.key);
+        if (row && shown) {
+          return <SuggestionRow indent={line.indent} items={suggestionRows[Number(row[1])] ?? []} key={line.key} selected={shown.index} />;
         }
 
         if (line.key.endsWith('-suggestion-keys')) {
@@ -651,34 +659,54 @@ function EmptyValue(props: { description?: string; error?: string; isWide: boole
 }
 
 /** The suggestions on one row, as many as fit. The highlighted one (picked with Tab) is shown inverted. */
-function SuggestionRow(props: { columns: number; indent: number; suggestions: Suggestions }) {
-  const { columns, indent, suggestions } = props;
-  const prefix = 2 + (indent * INDENT.length);
-  const available = Math.max(20, columns - prefix - 2);
-
-  const shown: Array<{ idx: number; item: string }> = [];
-  let width = 0;
-  for (const [idx, item] of suggestions.items.entries()) {
-    const itemWidth = item.length + 2;
-    if (shown.length > 0 && width + itemWidth > available) {
-      break;
-    }
-
-    shown.push({ idx, item });
-    width += itemWidth;
-  }
-
+function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item: string }>; selected: number }) {
+  const { indent, items, selected } = props;
   return (
     <Text>
-      {' '.repeat(prefix)}
-      {shown.map(({ idx, item }) => (
+      {' '.repeat(suggestionPrefix(indent))}
+      {items.map(({ idx, item }) => (
         <Text key={item}>
-          {idx === suggestions.index ? <Text color="cyan" inverse>{item}</Text> : <Text dimColor>{item}</Text>}
+          {idx === selected ? <Text color="cyan" inverse>{item}</Text> : <Text dimColor>{item}</Text>}
           {'  '}
         </Text>
       ))}
     </Text>
   );
+}
+
+function suggestionPrefix(indent: number): number {
+  return 2 + (indent * INDENT.length);
+}
+
+function suggestionRowWidth(columns: number, indent: number): number {
+  return Math.max(20, columns - suggestionPrefix(indent) - 2);
+}
+
+/**
+ * Fills up to {@link SUGGESTION_ROWS} rows of the given width with suggestions, in order (best first). A suggestion
+ * that doesn't fit ends the layout, so Tab never selects one that isn't shown.
+ */
+export function layoutSuggestions(items: string[], width: number, maxRows = SUGGESTION_ROWS): Array<Array<{ idx: number; item: string }>> {
+  const rows: Array<Array<{ idx: number; item: string }>> = [[]];
+  let used = 0;
+  for (const [idx, item] of items.entries()) {
+    const itemWidth = item.length + 2;
+    const row = rows.at(-1)!;
+    if (row.length > 0 && used + itemWidth > width) {
+      if (rows.length === maxRows) {
+        break;
+      }
+
+      rows.push([{ idx, item }]);
+      used = itemWidth;
+      continue;
+    }
+
+    row.push({ idx, item });
+    used += itemWidth;
+  }
+
+  return rows.filter((row) => row.length > 0);
 }
 
 function initialState(fields: ParameterListField[]): FormState {
@@ -1156,8 +1184,8 @@ function visibleWindow(lines: Line[], focused: number, size: number): { end: num
 
   const nextHeader = lines.findIndex((l, idx) => idx > focused && l.kind === 'header');
   const blockEnd = nextHeader === -1 ? total : nextHeader;
-  // The suggestions, their keys and an error come right after the focused field
-  const focusedEnd = Math.min(total, focused + 4);
+  // The suggestions (up to 2 rows), their keys and an error come right after the focused field
+  const focusedEnd = Math.min(total, focused + 3 + SUGGESTION_ROWS);
 
   let start: number;
   if (header !== -1 && blockEnd - header <= size) {
