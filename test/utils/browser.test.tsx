@@ -93,11 +93,11 @@ describe('BrowserPrompt', () => {
     const { lastFrame } = await setup(async () => listing);
     const frame = lastFrame()!;
 
-    expect(frame).toContain('Templates   for macOS');
+    expect(frame).toContain('Codify templates  for macOS');
     expect(frame).not.toContain('Resources');
-    expect(frame.indexOf('POPULAR')).toBeLessThan(frame.indexOf('WEB'));
-    expect(frame.indexOf('WEB')).toBeLessThan(frame.indexOf('ALL TEMPLATES'));
-    expect(frame).toContain('4 applies');
+    expect(frame.indexOf('Popular')).toBeLessThan(frame.indexOf('WEB'));
+    expect(frame.indexOf('WEB')).toBeLessThan(frame.indexOf('All templates'));
+    expect(frame).not.toContain('applies');
     expect(frame).toContain('runs scripts');
     expect(frame).toContain('Installs nvm, pnpm');
   });
@@ -121,12 +121,12 @@ describe('BrowserPrompt', () => {
 
     stdin.write('p');
     stdin.write('y');
-    await waitForFrame('RESULTS (1)');
+    await waitForFrame('Results (1)');
 
     // Typed within the pause: only the last query is searched
     expect(search.mock.calls.map(([query]) => query)).toEqual(['', 'py']);
-    expect(lastFrame()).toMatch(/[❯>] py/);
-    expect(lastFrame()).not.toContain('POPULAR');
+    expect(lastFrame()).toContain('Search: py');
+    expect(lastFrame()).not.toContain('Popular');
   });
 
   it('starts with the given search and says when nothing matched it', async () => {
@@ -158,18 +158,18 @@ describe('BrowserPrompt', () => {
     const frame = lastFrame()!;
 
     expect(frame).toContain('All   Templates  Resources');
-    expect(frame.indexOf('POPULAR TEMPLATES')).toBeLessThan(frame.indexOf('POPULAR RESOURCES'));
+    expect(frame.indexOf('Popular templates')).toBeLessThan(frame.indexOf('Popular resources'));
     expect(frame).toContain('tab templates');
 
     stdin.write(TAB);
-    await waitForFrame('ALL TEMPLATES');
+    await waitForFrame('All templates');
     stdin.write(TAB);
-    await waitForFrame('PACKAGE MANAGERS');
+    await waitForFrame('Package managers');
     expect(lastFrame()).toContain('macOS package manager');
 
     stdin.write(ARROW_DOWN);
     await waitForFrame('Asks for Node versions, Global');
-    expect(lastFrame()).toContain('Used by 9 templates');
+    expect(lastFrame()).not.toContain('Used by');
 
     stdin.write(ENTER);
     await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith({ kind: 'resource', resource: resources.resources[1] }), WAIT);
@@ -179,9 +179,9 @@ describe('BrowserPrompt', () => {
     const { lastFrame } = await setup(async () => listing, undefined, { kinds: ['resource'] });
     const frame = lastFrame()!;
 
-    expect(frame).toContain('Resources   for macOS');
+    expect(frame).toContain('Codify resources  for macOS');
     expect(frame).not.toContain('Templates');
-    expect(frame.indexOf('PACKAGE MANAGERS')).toBeLessThan(frame.indexOf('LANGUAGES & RUNTIMES'));
+    expect(frame.indexOf('Package managers')).toBeLessThan(frame.indexOf('Languages & runtimes'));
     expect(frame).not.toContain('tab ');
   });
 });

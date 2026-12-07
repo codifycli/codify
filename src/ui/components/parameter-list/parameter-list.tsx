@@ -6,7 +6,7 @@ import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, spl
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
-import { KeyHints } from '../../theme.js';
+import { ACCENT, KeyHints } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
 
 export type ParameterListField = {
@@ -553,7 +553,7 @@ function SuggestionKeys(props: { indent: number }) {
   return (
     <Text>
       {' '.repeat(2 + (props.indent * INDENT.length))}
-      <Text color="cyan">Tab</Text><Text dimColor> next · </Text><Text color="cyan">Shift+Tab</Text><Text dimColor> previous</Text>
+      <Text>Tab</Text><Text dimColor> next · </Text><Text>Shift+Tab</Text><Text dimColor> previous</Text>
     </Text>
   );
 }
@@ -592,7 +592,7 @@ function LineView(props: {
 
   if (line.kind === 'entry') {
     return (
-      <Text>{'  '}{indent}<Text dimColor>{line.label.padEnd(line.labelWidth)}  </Text>{line.value}</Text>
+      <Text>{'  '}{indent}{line.label.padEnd(line.labelWidth)}  <Text bold>{line.value}</Text></Text>
     );
   }
 
@@ -617,7 +617,7 @@ function LineView(props: {
       <Box>
         {pointer}
         <Text>{indent}</Text>
-        <Text bold={isFocused} color={error ? 'red' : undefined}>{line.label.padEnd(line.labelWidth)}  </Text>
+        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{line.label.padEnd(line.labelWidth)}  </Text>
         <Text dimColor>{isOpen ? '▾' : '▸ '}</Text>
         {isOpen ? null : closedText}
       </Box>
@@ -633,7 +633,7 @@ function LineView(props: {
       {pointer}
       <Text>{indent}</Text>
       <Box flexShrink={0}>
-        <Text bold={isFocused} color={error ? 'red' : undefined}>{input.label.padEnd(line.labelWidth)}  </Text>
+        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{input.label.padEnd(line.labelWidth)}  </Text>
       </Box>
       {isFocused
         ? (
@@ -691,7 +691,7 @@ function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item
       {' '.repeat(suggestionPrefix(indent))}
       {items.map(({ idx, item }) => (
         <Text key={item}>
-          {idx === selected ? <Text color="cyan" inverse>{item}</Text> : <Text dimColor>{item}</Text>}
+          {idx === selected ? <Text color="cyan" inverse>{item}</Text> : <Text>{item}</Text>}
           {'  '}
         </Text>
       ))}
