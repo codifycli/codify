@@ -1,12 +1,21 @@
+## Release workflow
+
+Actions > Release > Run workflow builds, signs, notarizes and uploads the CLI on a macOS runner (the same scripts as
+`npm run deploy`), from any branch. Inputs: the version to release as (empty: `package.json`'s), the channel to promote
+to (`none`, `beta`, `stable`; stable refuses prereleases) and whether to upload the core resources too. Its credentials
+come from the `DEPLOY_SECRETS` repository secret, set with `codify-infrastructure/scripts/deploy-secrets/sync.mjs`.
+
 ## Notarize script
 
-Set up notarize profiles first (see notion).
-Run notarize script from scripts folder.
-Make sure that issues is null in the log.
+Locally: set up the `notary-tool` keychain profile first (see notion). The Release workflow uses an App Store Connect
+API key instead (`APPLE_NOTARY_KEY_FILE`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`). Fails when Apple doesn't
+accept a package; the log is printed above the error.
 
 ## Upload
 
-Populate the .env file
+Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_S3_ENDPOINT`, `AWS_REGION` for a bucket outside AWS) in
+the environment or the .env file. Uploads don't change what users get: promote the version to a channel with
+`oclif promote` (or the Release workflow's channel input).
 
 ## Upload core resources
 

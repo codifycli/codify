@@ -1,0 +1,182 @@
+# Builds, signs, notarizes and uploads the CLI from any branch: Actions > Release > Run workflow.
+# The same steps as `npm run deploy` on a Mac (scripts/pkg.ts, notarize.sh, upload.sh), then optionally promotes the
+# release to a channel (what `codify update` and the install scripts download).
+#
+# Secrets come from the DEPLOY_SECRETS repository secret, set with codify-infrastructure/scripts/deploy-secrets/sync.mjs
+# (see its README).
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release as (ex: 2.1.0-beta.1). Empty: the version in package.json'
+        type: string
+        required: false
+      channel:
+        description: 'Promote to a channel after the upload (none: upload only, promote later)'
+        type: choice
+        default: none
+        options:
+          - none
+          - beta
+          - stable
+      core_resources:
+        description: 'Also upload the core resources (project, template, variable, notice) to the registry'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  TARGETS: darwin-arm64,darwin-x64,linux-x64,linux-arm64
+
+jobs:
+  release:
+    name: Release ${{ inputs.version || '(package.json version)' }}${{ inputs.channel != 'none' && format(' to {0}', inputs.channel) || '' }}
+    # Signing and notarizing need macOS (codesign, pkgbuild, xcrun)
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Set the version
+        id: version
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          if [ -n "$VERSION_INPUT" ]; then
+            # The version script (oclif readme) is for releases made by hand: skip it
+            npm version "$VERSION_INPUT" --no-git-tag-version --ignore-scripts --allow-same-version
+          fi
+
+          version=$(node -p "require('./package.json').version")
+          if [ "$CHANNEL" = stable ] && [[ "$version" == *-* ]]; then
+            echo "::error::$version is a prerelease: promote it to beta, or release a version without a suffix to stable."
+            exit 1
+          fi
+
+          # oclif names the uploads with the short commit SHA; promote needs the same one
+          sha=$(git rev-parse --short HEAD)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Releasing \`$version\` (\`$sha\`) from \`$GITHUB_REF_NAME\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Load release credentials
+        run: |
+          node .github/scripts/deploy-secrets.mjs env \
+            APPLE_DEVELOPER_ID_P12_BASE64 APPLE_DEVELOPER_ID_P12_PASSWORD \
+            APPLE_NOTARY_KEY_BASE64 APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID \
+            AWS_ACCESS_KEY_ID=RELEASES_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=RELEASES_S3_SECRET_ACCESS_KEY \
+            'AWS_S3_ENDPOINT=RELEASES_S3_ENDPOINT?' 'AWS_REGION=RELEASES_S3_REGION?'
+
+      - name: Import the signing certificates
+        run: |
+          # A keychain of its own, deleted at the end of the job. pkgbuild finds it through OSX_KEYCHAIN (oclif pack
+          # macos), codesign (scripts/codesign.sh) through the search list.
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          echo "::add-mask::$keychain_password"
+          certificates="$RUNNER_TEMP/developer-id.p12"
+
+          printf '%s' "$APPLE_DEVELOPER_ID_P12_BASE64" | base64 --decode > "$certificates"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificates" -k "$keychain" -P "$APPLE_DEVELOPER_ID_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$certificates"
+
+          # Both identities named in package.json (oclif.macos) must be in it
+          identities=$(security find-identity -v "$keychain")
+          for identity in "$(node -p "require('./package.json').oclif.macos['application-certificate']")" \
+                          "$(node -p "JSON.parse(require('./package.json').oclif.macos.sign)")"; do
+            if ! grep -qF "$identity" <<< "$identities"; then
+              echo "::error::The certificates in APPLE_DEVELOPER_ID_P12_BASE64 don't include \"$identity\"."
+              exit 1
+            fi
+          done
+
+          echo "OSX_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Build and sign
+        run: npm run pkg
+
+      - name: Notarize
+        run: |
+          key_file="$RUNNER_TEMP/notary-key.p8"
+          printf '%s' "$APPLE_NOTARY_KEY_BASE64" | base64 --decode > "$key_file"
+          APPLE_NOTARY_KEY_FILE="$key_file" npm run notarize
+
+      - name: Upload
+        run: npm run upload
+
+      - name: Promote to ${{ inputs.channel }}
+        if: ${{ inputs.channel != 'none' }}
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          ./node_modules/.bin/oclif promote -r .build --version "$VERSION" --sha "$SHA" --channel "$CHANNEL" \
+            --macos --targets "$TARGETS" --xz
+          echo "Promoted to \`$CHANNEL\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the keychain and keys
+        if: ${{ always() }}
+        run: |
+          [ -n "$OSX_KEYCHAIN" ] && security delete-keychain "$OSX_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/developer-id.p12"
+
+  core-resources:
+    name: Upload core resources
+    needs: release
+    if: ${{ inputs.core_resources }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Load registry credentials
+        run: node .github/scripts/deploy-secrets.mjs env SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY 'REINDEX_API_KEY?'
+
+      - name: Upload
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          # A prerelease CLI uploads the beta resources
+          if [[ "$VERSION" == *-* ]]; then
+            npm run upload:core-resources -- --prerelease
+          else
+            npm run upload:core-resources
+          fi
