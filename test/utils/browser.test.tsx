@@ -6,7 +6,7 @@ import type { TemplateSummary } from '../../src/api/dashboard/types.js';
 import type { BrowseKind } from '../../src/browse/browser.js';
 import type { ResourceBrowserResults, ResourceSummary } from '../../src/browse/resource-catalog.js';
 import type { TemplateBrowserResults } from '../../src/templates/template-browser.js';
-import { BrowserPrompt } from '../../src/ui/components/browser/browser.js';
+import { BrowserPrompt, fixedLines } from '../../src/ui/components/browser/browser.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -183,5 +183,15 @@ describe('BrowserPrompt', () => {
     expect(frame).not.toContain('Templates');
     expect(frame.indexOf('Package managers')).toBeLessThan(frame.indexOf('Languages & runtimes'));
     expect(frame).not.toContain('tab ');
+  });
+});
+
+describe('fixedLines', () => {
+  // A frame as tall as the terminal pushes its first line into the history on every redraw
+  it('counts the wrapped message, the notice and the details around the list', () => {
+    const base = fixedLines(undefined, 80, false, true);
+    expect(fixedLines('a '.repeat(60).trim(), 80, false, true)).toBe(base + 3); // two lines and a margin
+    expect(fixedLines(undefined, 80, true, true)).toBe(base + 2);
+    expect(fixedLines(undefined, 80, false, false)).toBe(base - 7);
   });
 });

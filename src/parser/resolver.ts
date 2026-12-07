@@ -342,7 +342,7 @@ export const CodifyResolver = {
     const kinds = offer.kinds.filter((kind) => kind !== 'resource' || offer.getResourceDefinitions);
     const choices = kinds.length > 1 ? 'a template or a resource' : (kinds[0] === 'resource' ? 'a resource' : 'a template');
     const source = await CodifyResolver.browse(offer, {
-      message: `${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} Choose ${choices} instead, or press esc to cancel.`,
+      message: `${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} Choose ${choices} instead.`,
       query,
     });
     if (!source) {

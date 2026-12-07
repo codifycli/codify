@@ -8,6 +8,7 @@ import { ConfigType } from '../../../entities/config.js';
 import { categoryLabel, type ResourceBrowserResults, type ResourceSummary } from '../../../browse/resource-catalog.js';
 import { displayName, type TemplateBrowserResults } from '../../../templates/template-browser.js';
 import { ACCENT, Badge, HEADING, KeyHints } from '../../theme.js';
+import { wrapWords } from '../parameter-list/parameter-list.js';
 import { POINTER } from '../widgets/SelectInput.js';
 
 // Wait for the user to stop typing before searching
@@ -90,8 +91,11 @@ export function BrowserPrompt(props: {
   const isLoaded = (tab === 'resource' || !request.searchTemplates || templates.results || templates.error)
     && (tab === 'template' || !request.searchResources || resources.results || resources.error);
 
-  // Room for the header, search, detail pane and footer
-  const visibleRows = Math.max(4, Math.min(14, height - 17));
+  // Short terminals drop the details before the list gets too short to use
+  const roomWithDetails = height - fixedLines(request.message, columns, Boolean(view.notice), true);
+  const showDetails = roomWithDetails >= 4;
+  const room = showDetails ? roomWithDetails : height - fixedLines(request.message, columns, Boolean(view.notice), false);
+  const visibleRows = Math.max(3, Math.min(14, room));
   const pageSize = Math.max(1, visibleRows - 2);
 
   useInput((input, key) => {
@@ -191,8 +195,8 @@ export function BrowserPrompt(props: {
         {view.footer && flat.length > 0 && start + visibleRows >= rows.length && <Text dimColor>  {view.footer}</Text>}
       </Box>
 
-      {current?.kind === 'template' && <TemplateDetails showKind={tab === 'all'} template={current.template} />}
-      {current?.kind === 'resource' && <ResourceDetails resource={current.resource} showKind={tab === 'all'} />}
+      {showDetails && current?.kind === 'template' && <TemplateDetails showKind={tab === 'all'} template={current.template} />}
+      {showDetails && current?.kind === 'resource' && <ResourceDetails resource={current.resource} showKind={tab === 'all'} />}
 
       <Box marginTop={1}>
         <KeyHints hints={[
@@ -204,6 +208,22 @@ export function BrowserPrompt(props: {
       </Box>
     </Box>
   );
+}
+
+/**
+ * The lines around the list: message, tabs, search, notice, more indicators, details and key hints. The frame must stay
+ * shorter than the terminal: when it fills the screen, its first line scrolls into the history before Ink can erase it,
+ * and every redraw (each key, each search) leaves a copy of it there.
+ */
+export function fixedLines(message: string | undefined, columns: number, hasNotice: boolean, hasDetails: boolean): number {
+  const messageLines = message ? wrapWords(message, columns).length + 1 : 0;
+  const header = 1 + 2 + 1; // tabs or title, search (and its margin), the list's margin
+  const notice = hasNotice ? 2 : 0;
+  const moreIndicators = 2; // ↑ more, and ↓ more or the footer
+  const details = hasDetails ? 1 + 2 + 4 : 0; // margin, border, name, description, installs or asks for, runs scripts
+  const hints = 2;
+  const spare = 1;
+  return messageLines + header + notice + moreIndicators + details + hints + spare;
 }
 
 function nextTabHint(tabs: BrowseTab[], tab: BrowseTab): string {
