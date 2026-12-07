@@ -15,18 +15,6 @@ export function applyEntryLabel(entry: ApplyResultEntry): string {
   }
 }
 
-export function applyEntryInkColor(entry: ApplyResultEntry): string {
-  if (entry.status === 'failed') return 'red';
-  if (entry.status === 'skipped') return 'gray';
-  switch (entry.operation) {
-    case ResourceOperation.CREATE: return 'green';
-    case ResourceOperation.DESTROY: return 'red';
-    case ResourceOperation.MODIFY:
-    case ResourceOperation.RECREATE: return '#d4a017';
-    default: return 'white';
-  }
-}
-
 export function applyEntryChalkColor(entry: ApplyResultEntry): (s: string) => string {
   if (entry.status === 'failed') return chalk.red;
   if (entry.status === 'skipped') return chalk.gray;

@@ -1,10 +1,11 @@
+import { ResourceOperation } from '@codifycli/schemas';
 import { Box, Text } from 'ink';
 import React from 'react';
 
 import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
-import { templateOriginLabel } from '../../template-origin.js';
+import { STEP_GUTTER_WIDTH, Step } from '../../theme.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
 import { ResourceText } from './resource-text.js';
@@ -15,14 +16,30 @@ export function PlanComponent(props: {
   const filteredPlan = props.plan.filterNoopResources();
   const hasAutoAdded = filteredPlan.resources.some((p) => requiredByOf(props.plan, p).length > 0);
 
-  return <Box flexDirection="column">
-    <Box borderColor="green" borderStyle="round">
-      <Text>Codify Plan</Text>
-    </Box>
-    <Text>{props.plan.project.templateName ? `Template: ${props.plan.project.templateName}` : `Path: ${props.plan.project.codifyFiles}`}</Text>
-    <Text>The following actions will be performed: </Text>
-    <Text> </Text>
-    <Box flexDirection="column" marginLeft={1}>{
+  const count = (...operations: ResourceOperation[]) =>
+    filteredPlan.resources.filter((p) => operations.includes(p.operation)).length;
+  const created = count(ResourceOperation.CREATE);
+  const modified = count(ResourceOperation.MODIFY, ResourceOperation.RECREATE);
+  const destroyed = count(ResourceOperation.DESTROY);
+  const templateName = props.plan.project.templateName;
+  // "2 to create, 1 to modify, 1 to destroy", each in its operation's color
+  const summary = ([[created, 'create', 'green'], [modified, 'modify', 'yellow'], [destroyed, 'destroy', 'red']] as const)
+    .filter(([n]) => n > 0);
+
+  const title = <Text>
+    <Text bold>Plan</Text>
+    {summary.map(([n, text, color], idx) => <Text key={text}>
+      {idx > 0 ? <Text dimColor>,</Text> : ' '}
+      <Text color={color}>{` ${n} to ${text}`}</Text>
+    </Text>)}
+    {templateName && <Text dimColor>{`  ${templateName}`}</Text>}
+  </Text>;
+  const columns = (process.stdout.columns ?? 100) - STEP_GUTTER_WIDTH;
+
+  // The diamond and the line down the left set the plan apart from the steps before it (and join it to the question)
+  return <Box flexDirection="column" marginTop={1}><Step title={title}>
+    <Box height={1}/>
+    <Box flexDirection="column">{
         filteredPlan.resources.map((p, idx) =>
           <Box flexDirection="column" key={idx} marginBottom={1}>
             <Box gap={1}>
@@ -33,18 +50,17 @@ export function PlanComponent(props: {
               <Text color={AUTO_ADDED_COLOR}>{'  ↳ '}</Text>
               <Text dimColor>{formatRequiredBy(requiredByOf(props.plan, p))}</Text>
             </Text>}
-            {templateOriginLabel(props.plan, p) && <Text dimColor>{templateOriginLabel(props.plan, p)}</Text>}
-            {!(requiredByOf(props.plan, p).length > 0 && p.parameters.length === 0) && <Text>{prettyFormatResourcePlan(p)}</Text>}
+            {!(requiredByOf(props.plan, p).length > 0 && p.parameters.length === 0) && <Text>{prettyFormatResourcePlan(p, columns)}</Text>}
           </Box>
         )
     }</Box>
-    {hasAutoAdded && <Box marginBottom={1} marginLeft={1}>
+    {hasAutoAdded && <Box marginBottom={1}>
       <Text><Text color={AUTO_ADDED_COLOR}>*</Text><Text dimColor> {AUTO_ADDED_HINT}</Text></Text>
     </Box>}
-    {props.plan.warnings.length > 0 && <Box flexDirection="column" marginLeft={1}>
+    {props.plan.warnings.length > 0 && <Box flexDirection="column">
       <Text bold color="yellow">Warnings</Text>
       {props.plan.warnings.map((w, idx) => <Text color="yellow" key={idx}>- {w}</Text>)}
     </Box>}
     <NoticeList notices={props.plan.notices} />
-  </Box>
+  </Step></Box>
 }

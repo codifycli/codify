@@ -1,57 +1,25 @@
 import { PlanResponseData, ResourceOperation } from '@codifycli/schemas';
-import { Box, Text } from 'ink';
+import { Text } from 'ink';
 import React from 'react';
 
-import { ResourceOperationSymbol } from './operation-symbol.js';
+const OPERATIONS: Record<ResourceOperation, { background: string; text: string }> = {
+  [ResourceOperation.CREATE]: { background: 'green', text: 'will be created' },
+  [ResourceOperation.DESTROY]: { background: 'red', text: 'will be destroyed' },
+  [ResourceOperation.MODIFY]: { background: 'yellow', text: 'will be modified' },
+  [ResourceOperation.NOOP]: { background: '#D3D3D3', text: 'will not be modified' },
+  [ResourceOperation.RECREATE]: { background: 'yellow', text: 'will be re-created' },
+};
 
+/** The resource on a bar in its operation's color (` homebrew will be created `): the color says what happens */
 export function ResourceText(props: {
   plan: PlanResponseData
 }) {
-  const { plan } = props;
-  const { operation, resourceName, resourceType } = plan;
-
+  const { operation, resourceName, resourceType } = props.plan;
   const fullyQualifiedName = resourceType + (resourceName ? `.${resourceName}` : '');
-  let backgroundColor = '';
-  let operationName = '';
+  const { background, text } = OPERATIONS[operation];
 
-  switch (operation) {
-    case ResourceOperation.NOOP: {
-      backgroundColor = '#D3D3D3';
-      operationName = 'not be modified'
-      break;
-    }
-
-    case ResourceOperation.CREATE: {
-      backgroundColor = 'green'
-      operationName = 'be created'
-      break;
-    }
-
-    case ResourceOperation.DESTROY: {
-      backgroundColor = 'red'
-      operationName = 'be destroyed'
-      break;
-    }
-
-    case ResourceOperation.MODIFY: {
-      backgroundColor = 'yellow'
-      operationName = 'be modified'
-      break;
-    }
-
-    case ResourceOperation.RECREATE: {
-      backgroundColor = 'yellow'
-      operationName = 'be re-created'
-      break;
-    }
-  }
-
-  return <Box>
-    <Text backgroundColor={backgroundColor}>
-      <ResourceOperationSymbol resourceOperation={operation}/>
-      <Text> </Text>
-      <Text bold>{fullyQualifiedName}</Text>
-      <Text> will {operationName}</Text>
-    </Text>
-  </Box>
+  return <Text backgroundColor={background} color="white">
+    <Text bold>{` ${fullyQualifiedName}`}</Text>
+    <Text>{` ${text} `}</Text>
+  </Text>
 }

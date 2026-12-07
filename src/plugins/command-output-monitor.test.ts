@@ -6,6 +6,8 @@ import {
   CommandOutputMonitor,
   isPromptLike,
   LOG_LINES,
+  PREVIEW_AFTER_MS,
+  PREVIEW_LINES,
   PROMPT_IDLE_MS,
   RECENT_LINES,
   SLOW_RESOURCE_AFTER_MS,
@@ -35,6 +37,7 @@ describe('CommandOutputMonitor', () => {
     ctx.off(Event.OUTPUT, onOutput);
     ctx.off(Event.SLOW_RESOURCE, onSlowResource);
     VerbosityLevel.set(0);
+    ctx.previewsCommands = false;
     vi.useRealTimers();
   });
 
@@ -81,11 +84,57 @@ describe('CommandOutputMonitor', () => {
     expect(shown).toEqual(['\u001B[1G⠙\u001B[0K']);
   });
 
-  it('Always prints the commands that run', () => {
+  it('Prints every command without a preview, and only sudo commands (or all in verbose mode) with one', () => {
     start('brew install git', { cwd: '/tmp' });
-    start('apt-get install -y curl', { key: 'cli:1', requiresRoot: true });
+    expect(shown).toEqual(['Running command: brew install git (/tmp)\n']);
 
-    expect(shown).toEqual(['Running command: brew install git (/tmp)\n', 'Running command: sudo apt-get install -y curl\n']);
+    ctx.previewsCommands = true;
+    shown = [];
+    start('brew install jq', { key: 'cli:3' });
+    start('apt-get install -y curl', { key: 'cli:1', requiresRoot: true });
+    expect(shown).toEqual(['Running command: sudo apt-get install -y curl\n']);
+
+    VerbosityLevel.set(3);
+    shown = [];
+    start('brew install git', { cwd: '/tmp', key: 'cli:2' });
+    expect(shown).toEqual(['Running command: brew install git (/tmp)\n']);
+  });
+
+  it('Previews the resource being applied after a moment, and says when it takes more than a minute', async () => {
+    monitor.watch('nvm');
+    start('nvm install 22', { stop() {}, write() {} });
+    output('Downloading...\n');
+    expect(states).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(PREVIEW_AFTER_MS);
+    expect(states.at(-1)).toMatchObject({
+      command: { acceptsInput: true, canStop: true, command: 'nvm install 22' },
+      lines: ['Downloading...'],
+      slow: false,
+    });
+
+    await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
+    expect(states.at(-1)).toMatchObject({ slow: true });
+  });
+
+  it('Previews the last commands started during a plan', async () => {
+    const commands: Array<null | string[]> = [];
+    const onPreview = (list: null | string[]) => commands.push(list);
+    ctx.on(Event.COMMAND_PREVIEW, onPreview);
+
+    const preview = monitor.watchCommands();
+    for (let i = 1; i <= 7; i++) {
+      start(`check ${i}`, { key: `default:${i}`, requiresRoot: i === 7 });
+    }
+
+    expect(commands).toEqual([]);
+    await vi.advanceTimersByTimeAsync(PREVIEW_AFTER_MS);
+    expect(commands.at(-1)).toHaveLength(PREVIEW_LINES);
+    expect(commands.at(-1)).toEqual(['check 3', 'check 4', 'check 5', 'check 6', 'sudo check 7']);
+
+    preview.finish();
+    expect(commands.at(-1)).toBeNull();
+    ctx.off(Event.COMMAND_PREVIEW, onPreview);
   });
 
   it('Shows a preview of a resource that takes more than a minute, without printing anything', async () => {
@@ -125,11 +174,11 @@ describe('CommandOutputMonitor', () => {
     expect(states.at(-1)).toBeNull();
   });
 
-  it('Does not show a preview for resources that finish within a minute', async () => {
+  it('Does not show a preview for resources that finish right away', async () => {
     const handle = monitor.watch('nvm');
     output('Installing...\n');
 
-    await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS - 1);
+    await vi.advanceTimersByTimeAsync(PREVIEW_AFTER_MS - 1);
     handle.finish();
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
 
@@ -167,14 +216,14 @@ describe('CommandOutputMonitor', () => {
     output('Password:');
     await vi.advanceTimersByTimeAsync(PROMPT_IDLE_MS);
 
-    expect(states).toEqual([]);
+    expect(states.some((state) => state?.waitingForInput)).toBe(false);
   });
 
   it('Does not show a preview while the user is interacting with a command that has the terminal', async () => {
     monitor.watch('github-cli');
     const command = start('gh auth login', { hasTerminal: true });
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS * 2);
-    expect(states).toEqual([]);
+    expect(states.every((state) => state === null)).toBe(true);
 
     ctx.commandFinished(command.key, 0);
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);

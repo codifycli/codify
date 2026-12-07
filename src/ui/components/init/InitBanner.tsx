@@ -4,17 +4,18 @@ import EventEmitter from 'node:events';
 import React from 'react';
 
 import { RenderEvent } from '../../reporters/reporter.js';
+import { KeyHints } from '../../theme.js';
 
-// "Codify" in the cfonts `tiny` font, colored left to right with the `morning` gradient of gradient-string
-// (#ff5f6d -> #ffc371, HSV), the same output ink-big-text + ink-gradient rendered.
+// "Codify" in the cfonts `tiny` font, colored left to right with the logo's gradient (codify-mark.svg: deep blue,
+// sky blue, teal, mint).
 const LOGO_LINES = [
   ' █▀▀ █▀█ █▀▄ █ █▀▀ █▄█',
   ' █▄▄ █▄█ █▄▀ █ █▀   █ ',
 ];
 
 const LOGO_COLORS = [
-  '#ff5f6d', '#ff6069', '#ff6165', '#ff6362', '#ff6962', '#ff6e63', '#ff7464', '#ff7a65', '#ff7f66', '#ff8567', '#ff8a68',
-  '#ff9068', '#ff9569', '#ff9a6a', '#ffa06b', '#ffa56c', '#ffaa6d', '#ffaf6e', '#ffb46e', '#ffb96f', '#ffbe70', '#ffc371',
+  '#2b668b', '#33739b', '#3a7faa', '#428cba', '#4998c9', '#51a5d9', '#59b1e8', '#58bcee', '#55c5ee', '#51ceef', '#4ed8f0',
+  '#4ae1f1', '#4ce7ee', '#55e8e8', '#5ee9e2', '#67eadc', '#70ecd6', '#79edd0', '#82eec9', '#8befc3', '#94f1bd', '#9df2b7',
 ];
 
 function Logo() {
@@ -44,6 +45,6 @@ export function InitBanner(props: { emitter: EventEmitter }) {
         <Text bold>Codify will scan your system for any supported programs or settings and automatically generate configs for you.</Text>
       </Box>
     }</StaticOutput>
-    <Text dimColor>Press Enter to continue</Text>
+    <KeyHints hints={[['enter', 'continue']]} />
   </Box>
 }

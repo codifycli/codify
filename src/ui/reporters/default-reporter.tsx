@@ -35,6 +35,7 @@ import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableLabel } from '../variable-prompt-formatter.js';
 import { SecretRedactor } from '../../utils/secret-redactor.js';
+import { VerbosityLevel } from '../../utils/verbosity-level.js';
 
 // Set when the process exits on its own (Ink unmounts the app then too)
 let exiting = false;
@@ -72,7 +73,6 @@ export class DefaultReporter implements Reporter {
   private renderEmitter = new EventEmitter();
   private inkWrite: ((data: string) => void) | null = null;
   private progressState: ProgressState | null = null
-  private verbosityToggleCallback: (() => void) | null = null;
   private sudoPasswordSubmittedCallback: ((password: string) => Promise<boolean>) | null = null;
   private inkSuspendTerminal: SuspendTerminal | null = null;
   private terminalSuspension: TerminalSuspension | null = null;
@@ -118,14 +118,13 @@ export class DefaultReporter implements Reporter {
 
     this.onCtx(Event.OUTPUT, (args) => this.log(args));
     this.onCtx(Event.SLOW_RESOURCE, (state) => store.set(store.slowResource, state));
+    this.onCtx(Event.COMMAND_PREVIEW, (commands) => store.set(store.commandPreview, commands));
+    // The progress view previews the commands: they're only printed in verbose runs (and with sudo)
+    ctx.previewsCommands = this.embedded || Boolean(process.stdout.isTTY);
     this.onCtx(Event.PROCESS_START, (name) => this.onProcessStartEvent(name))
     this.onCtx(Event.PROCESS_FINISH, (name) => this.onProcessFinishEvent(name))
     this.onCtx(Event.SUB_PROCESS_START, (name, additionalName) => this.onSubprocessStartEvent(name, additionalName));
     this.onCtx(Event.SUB_PROCESS_FINISH, (name, additionalName, status) => this.onSubprocessFinishEvent(name, additionalName, status));
-
-    this.renderEmitter.on(RenderEvent.TOGGLE_VERBOSITY, () => {
-      this.verbosityToggleCallback?.();
-    });
 
     this.renderEmitter.on(RenderEvent.SUDO_PASSWORD_TOGGLE, () => {
       this.handleInlineSudoPassword();
@@ -153,10 +152,6 @@ export class DefaultReporter implements Reporter {
   private onCtx(event: Event, listener: (...args: any[]) => void): void {
     ctx.on(event, listener);
     this.ctxListeners.push([event, listener]);
-  }
-
-  onVerbosityToggle(callback: () => void): void {
-    this.verbosityToggleCallback = callback;
   }
 
   onSudoPasswordSubmitted(callback: (password: string) => Promise<boolean>): void {
@@ -432,7 +427,7 @@ export class DefaultReporter implements Reporter {
   }
 
   async promptSudo(pluginName: string, data: CommandRequestData): Promise<string | undefined> {
-    ctx.log(`Plugin: "${pluginName}" requires root access to run command: "sudo ${data.command}"`);
+    // The prompt names the command, and `Running command: sudo ...` is printed when it runs
     const title = `Plugin: "${pluginName}" requires root access to run command: "sudo ${data.command}"`;
 
     // Saving is only offered when a cache is registered (i.e. not in secure mode)
@@ -451,6 +446,7 @@ export class DefaultReporter implements Reporter {
   }
 
   async displayPlan(plan: Plan): Promise<void> {
+    store.set(store.planChanges, plan.filterNoopResources().resources.length);
     await this.updateRenderState(RenderStatus.DISPLAY_PLAN, plan);
   }
 
@@ -523,6 +519,11 @@ export class DefaultReporter implements Reporter {
     await this.updateRenderState(RenderStatus.PLUGIN_ERROR, [error.message]);
   }
 
+  /** Progress steps ("Parsing configs started") repeat what the spinners show: printed without a terminal or when verbose */
+  private logStep(message: string): void {
+    if (!ctx.previewsCommands || VerbosityLevel.get() > 0) ctx.log(message);
+  }
+
   private log(log: string): void {
     if (this.silent) return;
 
@@ -532,7 +533,8 @@ export class DefaultReporter implements Reporter {
       // rely on for terminal capability probing.
       process.stdout.write(log);
     } else {
-      this.inkWrite?.(chalk.cyan(stripAnsi(log)));
+      // Dim: progress messages and command output are background detail, the accent is for what needs attention
+      this.inkWrite?.(chalk.dim(stripAnsi(log)));
     }
   }
 
@@ -626,13 +628,13 @@ export class DefaultReporter implements Reporter {
       subProgresses: [],
     };
 
-    ctx.log(`${label} started`)
+    this.logStep(`${label} started`)
     store.set(store.progressState, this.progressState);
   }
 
   private onProcessFinishEvent(name: ProcessName): void {
     const label = ProgressLabelMapping[name];
-    ctx.log(`${label} finished successfully`)
+    this.logStep(`${label} finished successfully`)
 
     this.progressState!.status = ProgressStatus.FINISHED;
     store.set(store.progressState, structuredClone(this.progressState));
@@ -640,7 +642,7 @@ export class DefaultReporter implements Reporter {
 
   private onSubprocessStartEvent(name: SubProcessName, additionalName?: string): void {
     const label = ProgressLabelMapping[name] + (additionalName ? ' ' + additionalName : '');
-    ctx.log(`${label} started`)
+    this.logStep(`${label} started`)
 
     this.progressState?.subProgresses?.push({
       label,
@@ -669,20 +671,19 @@ export class DefaultReporter implements Reporter {
 
     if (status === SubprocessFinishStatus.FAILED) {
       subProgress.status = ProgressStatus.FAILED;
-      ctx.log(`${label} failed`);
+      this.logStep(`${label} failed`);
     } else if (status === SubprocessFinishStatus.SKIPPED) {
       subProgress.status = ProgressStatus.SKIPPED;
-      ctx.log(`${label} skipped`);
+      this.logStep(`${label} skipped`);
     } else {
       subProgress.status = ProgressStatus.FINISHED;
-      ctx.log(`${label} finished successfully`);
+      this.logStep(`${label} finished successfully`);
     }
 
     store.set(store.progressState, structuredClone(this.progressState));
   }
 
   private async handleInlineSudoPassword(): Promise<void> {
-    ctx.log('Prompting sudo to save password for rest of requests');
     const result = await this.promptSudoPassword({ cancellable: true, savable: false });
 
     if (result != null) {
@@ -725,7 +726,6 @@ export class DefaultReporter implements Reporter {
       const isValid = await SudoUtils.validate(password);
 
       if (isValid) {
-        ctx.log('Sudo password successful!');
         await SudoUtils.invalidate();
         return { password, save };
       }

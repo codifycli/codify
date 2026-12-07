@@ -87,7 +87,8 @@ export class DestroyOrchestrator {
     }
 
     if (!args.autoApprove && !args.autoApproveAll) {
-      const confirm = await reporter.promptConfirmation('Do you want to destroy?')
+      const changes = plan.filterNoopResources().resources.length;
+      const confirm = await reporter.promptConfirmation(`Destroy ${changes} ${changes === 1 ? 'resource' : 'resources'}?`)
       if (!confirm) {
         return 'declined';
       }
@@ -96,14 +97,6 @@ export class DestroyOrchestrator {
     ctx.processStarted(ProcessName.DESTROY)
 
     const filteredPlan = plan.filterNoopResources()
-
-    let currentVerbosity = args.verbosityLevel ?? 0;
-    if (reporter instanceof DefaultReporter) {
-      reporter.onVerbosityToggle(async () => {
-        currentVerbosity = currentVerbosity === 0 ? 3 : 0;
-        await pluginManager.setVerbosityLevel(currentVerbosity);
-      });
-    }
 
     const inhibitor = args.allowSleep ? null : SleepInhibitor.start();
     if (inhibitor && reporter instanceof DefaultReporter) {

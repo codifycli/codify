@@ -25,6 +25,7 @@ import { ParameterList, ParameterListProps } from './parameter-list/parameter-li
 import { PlanComponent } from './plan/plan.js';
 import { ProgressDisplay } from './progress/progress-display.js';
 import { VariablePrompt } from './widgets/VariablePrompt.js';
+import { Badge, STEP_QUESTION, Step } from '../theme.js';
 import { ApplyComplete } from './widgets/ApplyComplete.js';
 import { DestroyItemsPrompt } from './widgets/DestroyItemsPrompt.js';
 import type { DestroyItemsRequest } from '../../orchestrators/destroy-items.js';
@@ -100,13 +101,12 @@ export function DefaultComponent(props: {
     }
     {
       renderStatus === RenderStatus.PROMPT_CONFIRMATION && (
-        <Box flexDirection="column">
-          <Text>{renderData as string}</Text>
+        <Step end symbol={STEP_QUESTION} title={<Text bold>{renderData as string}</Text>}>
           <SelectInput items={[
             { label: 'Yes', value: 'yes' },
             { label: 'No', value: 'no' },
           ]} onSelect={(value) => emitter.emit(RenderEvent.PROMPT_RESULT, value.value === 'yes')}/>
-        </Box>
+        </Step>
       )
     }
     {
@@ -180,9 +180,12 @@ export function DefaultComponent(props: {
     {
       renderStatus === RenderStatus.PROMPT_INIT_RESULT_SELECTION && (
         <Box flexDirection='column'>
-          <Text>Codify found the following supported resources on your system.</Text>
-          <Text> </Text>
-          <Text bold> Select resources to import:</Text>
+          <Box marginBottom={1}>
+            <Text>
+              <Badge>Import</Badge>
+              <Text bold>{`  Found ${(renderData as string[]).length} supported resources on your system`}</Text>
+            </Text>
+          </Box>
           <MultiSelect
             defaultSelected={(renderData as string[]).map((o) => ({ label: o, value: o }))}
             items={(renderData as string[]).map((o) => ({ label: o, value: o })).sort((a, b) => a.label.localeCompare(b.label))}

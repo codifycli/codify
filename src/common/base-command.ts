@@ -14,6 +14,7 @@ import { enableDebug, isDebugEnabled } from '../utils/debug.js';
 import { OsUtils } from '../utils/os-utils.js';
 import { spawnSafe } from '../utils/spawn.js';
 import { SudoUtils } from '../utils/sudo.js';
+import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { PluginError, prettyPrintError } from './errors.js';
 
 export abstract class BaseCommand extends Command {
@@ -45,6 +46,11 @@ export abstract class BaseCommand extends Command {
     // Also enables the debug logs of plugins (they inherit process.env.DEBUG)
     if (isDebugEnabled('codify') || flags.debug) {
       enableDebug('*');
+    }
+
+    // Set before the first progress event (the plugin manager sets it again from the same flags)
+    if (flags.debug || (flags as { verbose?: boolean }).verbose) {
+      VerbosityLevel.set(3);
     }
 
     const reporterType = this.getReporterType(flags)

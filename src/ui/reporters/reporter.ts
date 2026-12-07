@@ -32,7 +32,6 @@ export enum RenderEvent {
   PROMPT_SUDO_GRANTED = 'promptSudoGranted',
   SUDO_PROMPT_RESULT = 'promptSudoResult',
   STATE_TRANSITION = 'stateTransition',
-  TOGGLE_VERBOSITY = 'toggleVerbosity',
   SUDO_PASSWORD_TOGGLE = 'sudoPasswordToggle',
   SUDO_PASSWORD_CANCEL = 'sudoPasswordCancel',
   RENDER_STATE_COMMITTED = 'renderStateCommitted',

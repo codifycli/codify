@@ -1,6 +1,8 @@
 import { Text } from 'ink';
 import React, { useEffect, useState } from 'react';
 
+import { ACCENT } from '../../theme.js';
+
 // The `dots` spinner from cli-spinners (MIT, Sindre Sorhus)
 export const DOTS_SPINNER = {
   interval: 80,
@@ -18,12 +20,15 @@ type Props = {
     type?: keyof typeof SPINNERS;
 
     label?: string;
+
+    /** Bold label (the step that is running) */
+    bold?: boolean;
 };
 
 /**
  * Spinner.
  */
-function Spinner({ type = 'dots', label }: Props) {
+function Spinner({ type = 'dots', label, bold }: Props) {
     const [frame, setFrame] = useState(0);
     const spinner = SPINNERS[type];
 
@@ -40,7 +45,7 @@ function Spinner({ type = 'dots', label }: Props) {
         };
     }, [spinner]);
 
-    return <Text><Text color='blue'>{spinner.frames[frame]}</Text> {label}</Text>;
+    return <Text><Text color={ACCENT}>{spinner.frames[frame]}</Text> <Text bold={bold}>{label}</Text></Text>;
 }
 
 export default Spinner;
