@@ -7,7 +7,7 @@ import { type BrowseItem, Browser, type BrowseRequest, type BrowseTab, itemName,
 import { ConfigType } from '../../../entities/config.js';
 import { categoryLabel, type ResourceBrowserResults, type ResourceSummary } from '../../../browse/resource-catalog.js';
 import { displayName, type TemplateBrowserResults } from '../../../templates/template-browser.js';
-import { ACCENT, Badge, KeyHints } from '../../theme.js';
+import { ACCENT, Badge, HEADING, KeyHints } from '../../theme.js';
 import { POINTER } from '../widgets/SelectInput.js';
 
 // Wait for the user to stop typing before searching
@@ -149,23 +149,25 @@ export function BrowserPrompt(props: {
   const isByCategory = tab === 'resource' && !resources.results?.searched;
   const columnsShown = { byCategory: isByCategory, source: columns >= 90 };
   const placeholder = tab === 'all'
-    ? 'search templates and resources'
-    : `search ${TAB_LABELS[tab].toLowerCase()}`;
+    ? 'templates and resources'
+    : (tabs.length > 1 ? TAB_LABELS[tab].toLowerCase() : 'type to search');
 
   return (
     <Box flexDirection="column">
       {request.message && <Box marginBottom={1}><Text color="yellow">{request.message}</Text></Box>}
       <Text>
-        {tabs.map((t, i) => (
-          <Text key={t}>
-            {i > 0 && '  '}
-            {t === tab ? <Badge>{TAB_LABELS[t]}</Badge> : <Text dimColor>{TAB_LABELS[t]}</Text>}
-          </Text>
-        ))}
+        {tabs.length > 1
+          ? tabs.map((t, i) => (
+            <Text key={t}>
+              {i > 0 && '  '}
+              {t === tab ? <Badge>{TAB_LABELS[t]}</Badge> : <Text>{TAB_LABELS[t]}</Text>}
+            </Text>
+          ))
+          : <Text bold>Codify {TAB_LABELS[tab].toLowerCase()}</Text>}
         {request.osLabel && <Text dimColor>  for {request.osLabel}</Text>}
       </Text>
       <Box marginTop={1}>
-        <Text color={ACCENT}>{POINTER} </Text>
+        <Text bold>Search: </Text>
         {query ? <Text>{query}</Text> : <Text dimColor>{placeholder}</Text>}
         <Text inverse> </Text>
         {loading && <Text dimColor>  searching…</Text>}
@@ -177,7 +179,7 @@ export function BrowserPrompt(props: {
         {view.notice && flat.length > 0 && <Box marginBottom={1}><Text dimColor>{view.notice}</Text></Box>}
         {start > 0 && <Text dimColor>  ↑ more</Text>}
         {shown.map((row, i) => row.kind === 'header'
-          ? <Box key={`h-${row.label}`} marginTop={i === 0 ? 0 : 1}><Text bold dimColor>{row.label.toUpperCase()}</Text></Box>
+          ? <Box key={`h-${row.label}`} marginTop={i === 0 ? 0 : 1}><Text bold color={HEADING}>{row.label}</Text></Box>
           : <ItemRow
               columns={columnsShown}
               item={row.item}
@@ -212,7 +214,7 @@ function ItemRow(props: { columns: { byCategory: boolean; source: boolean }; ite
   const { columns, item, nameWidth, selected } = props;
   return (
     <Box>
-      <Box flexShrink={0} width={2}><Text color={ACCENT}>{selected ? POINTER : ' '}</Text></Box>
+      <Box flexShrink={0} width={2}><Text bold color={ACCENT}>{selected ? POINTER : ' '}</Text></Box>
       <Box flexShrink={0} width={nameWidth}>
         <Text bold={selected} color={selected ? ACCENT : undefined} wrap="truncate">{itemName(item)}</Text>
       </Box>
@@ -224,10 +226,8 @@ function ItemRow(props: { columns: { byCategory: boolean; source: boolean }; ite
 }
 
 function TemplateColumns({ showSource, template }: { showSource: boolean; template: TemplateSummary }) {
-  const stats = [
-    template.applyCount > 0 ? `${template.applyCount} ${template.applyCount === 1 ? 'apply' : 'applies'}` : null,
-    template.ratingCount > 0 && template.ratingAvg !== null ? `★ ${template.ratingAvg.toFixed(1)}` : null,
-  ].filter(Boolean).join(' · ');
+  // The number of applies only orders Popular: on every row it made the list too busy
+  const stats = template.ratingCount > 0 && template.ratingAvg !== null ? `★ ${template.ratingAvg.toFixed(1)}` : '';
 
   return (
     <>
@@ -240,7 +240,7 @@ function TemplateColumns({ showSource, template }: { showSource: boolean; templa
 
 function Details({ children }: { children: React.ReactNode }) {
   return (
-    <Box borderBottom={false} borderColor="gray" borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" marginTop={1} paddingLeft={1}>
+    <Box alignSelf="flex-start" borderColor="gray" borderStyle="round" flexDirection="column" marginTop={1} paddingX={1}>
       {children}
     </Box>
   );
@@ -279,11 +279,6 @@ function ResourceDetails({ resource, showKind }: { resource: ResourceSummary; sh
       </Text>
       {resource.description && <Text wrap="truncate-end">{resource.description}</Text>}
       {resource.asksFor.length > 0 && <Text wrap="truncate-end"><Text dimColor>Asks for</Text> {resource.asksFor.join(', ')}</Text>}
-      {resource.templateCount > 0 && (
-        <Text dimColor wrap="truncate-end">
-          Used by {resource.templateCount} {resource.templateCount === 1 ? 'template' : 'templates'}
-        </Text>
-      )}
     </Details>
   );
 }
