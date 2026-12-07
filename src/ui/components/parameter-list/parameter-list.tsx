@@ -495,7 +495,7 @@ export function ParameterList(props: ParameterListProps) {
       <Box marginTop={1}>
         {isWide || !help
           ? <KeyHints hints={[['↑↓', 'move'], ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
-          : <Text><Text dimColor>{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
+          : <Text><Text dimColor>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
       </Box>
     </Box>
   );
@@ -507,7 +507,7 @@ function HelpPanel(props: { help: FocusedHelp; width: number }) {
   return (
     <>
       <Box flexDirection="column">
-        <Text bold>{help.label}</Text>
+        <Text><Text bold>{help.label}</Text>{help.optional && <Text dimColor>  optional</Text>}</Text>
         {help.description && <Text dimColor>{wrapWords(help.description, width).join('\n')}</Text>}
       </Box>
       <Text>{wrapWords(help.hint, width).join('\n')}</Text>
@@ -961,7 +961,7 @@ function groupSummary(field: ParameterListField, fieldIdx: number, state: FormSt
     .join(' · ');
 }
 
-type FocusedHelp = { description?: string; hint: string; label: string };
+type FocusedHelp = { description?: string; hint: string; label: string; optional?: boolean };
 
 /** What the focused line is and what to do there */
 function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: FormState): FocusedHelp {
@@ -971,9 +971,8 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
     return {
       label: line.label,
       description: field.description,
-      hint: state.open.has(line.fieldIdx)
-        ? 'Enter to close'
-        : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})${field.optional ? ' · optional' : ''}`,
+      hint: state.open.has(line.fieldIdx) ? 'Enter to close' : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})`,
+      optional: field.optional,
     };
   }
 
@@ -991,14 +990,14 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
   if (input.item) {
     hint.push('leave the item empty and press Enter to finish the list');
   } else if (input.optional) {
-    hint.push('optional, Enter to skip');
+    hint.push('Enter to skip');
   }
 
   if (input.sensitive) {
     hint.push('hidden as you type');
   }
 
-  return { label: input.label, description: input.description, hint: hint.join(' · ') };
+  return { label: input.label, description: input.description, hint: hint.join(' · '), optional: input.optional && !input.item };
 }
 
 /** The key of the header of the resource a line is in */
