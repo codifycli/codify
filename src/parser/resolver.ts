@@ -6,7 +6,8 @@ import { DashboardApiClient } from '../api/dashboard/index.js';
 import type { RegistryTemplate } from '../api/dashboard/types.js';
 import { InvalidTargetsError, NoCodifyFilesError } from '../common/errors.js';
 import { LoginHelper } from '../connect/login-helper.js';
-import { TemplateBrowser } from '../templates/template-browser.js';
+import { Browser, type BrowseKind } from '../browse/browser.js';
+import type { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { closestMatch } from '../utils/levenshtein.js';
 import { type CodifySource, CodifySourceType, templateSource, type TemplateSourceTarget } from './entities.js';
@@ -22,8 +23,11 @@ export interface ResolveArgs {
   allowTemplates?: boolean;
   // Return null instead of throwing when nothing is found.
   allowEmpty?: boolean;
-  // No location and no codify file in the current directory: let the user pick a template (codify apply / plan)
-  offerTemplateBrowser?: boolean;
+  // No location and no codify file in the current directory: let the user pick a template or a resource (codify apply
+  // / plan, interactive only)
+  offerBrowser?: boolean;
+  // The plugins' resources, for the browser (starts the plugins). Without it the browser only lists templates.
+  getResourceDefinitions?: () => Promise<ResourceDefinitionMap>;
 }
 
 /** How the arguments of `codify apply` / `codify plan` are read when --resource or --template is passed */
@@ -36,9 +40,18 @@ export interface ResolveTargetsArgs {
   kind?: TargetKind;
   // The resource types of the plugins. Only called when a target can be a resource type (it starts the plugins).
   getResourceTypes: () => Promise<string[]>;
-  // A single target that isn't found: let the user pick a template instead of failing (codify apply / plan). Never
-  // for targets that look like files: those are most likely a misspelled file name.
-  offerTemplateBrowser?: boolean;
+  // A single target that isn't found: let the user pick a template or a resource instead of failing (codify apply /
+  // plan). Never for targets that look like files: those are most likely a misspelled file name.
+  offerBrowser?: boolean;
+  // The plugins' resources, for the browser. Without it the browser only lists templates.
+  getResourceDefinitions?: () => Promise<ResourceDefinitionMap>;
+}
+
+/** Where the browser can be offered, and what it lists */
+export interface BrowserOffer {
+  getResourceDefinitions?: () => Promise<ResourceDefinitionMap>;
+  kinds: BrowseKind[];
+  reporter: Reporter;
 }
 
 type TemplateLookup = { error: unknown } | { template: null | RegistryTemplate };
@@ -54,8 +67,8 @@ type TemplateLookup = { error: unknown } | { template: null | RegistryTemplate }
  *
  * If a directory (or the current directory when no location is given) has no codify files:
  *   5. Logged in               → the user's default dashboard document
- *   6. Otherwise               → null if `allowEmpty` is set, the template the user picks if
- *                                `offerTemplateBrowser` is set (and no location was given), else NoCodifyFilesError
+ *   6. Otherwise               → null if `allowEmpty` is set, the template or resource the user picks if
+ *                                `offerBrowser` is set (and no location was given), else NoCodifyFilesError
  */
 export const CodifyResolver = {
   async resolve(args: ResolveArgs, reporter: Reporter): Promise<CodifySource | null> {
@@ -109,15 +122,17 @@ export const CodifyResolver = {
       throw new InvalidTargetsError('At least one file, resource type or template must be specified.');
     }
 
+    // The browser is only an alternative to a single name that isn't found. It lists the kind that was asked for.
+    const offer = (kinds: BrowseKind[]): BrowserOffer | undefined => (args.offerBrowser && targets.length === 1
+      ? { getResourceDefinitions: args.getResourceDefinitions, kinds, reporter }
+      : undefined);
+
     if (args.kind === 'resource') {
-      return CodifyResolver.resolveResourceTypes(targets, await args.getResourceTypes());
+      return CodifyResolver.resolveResourceTypes(targets, await args.getResourceTypes(), offer(['resource']));
     }
 
-    // The template browser is only an alternative to a single name that isn't found
-    const browser = args.offerTemplateBrowser && targets.length === 1 ? reporter : undefined;
-
     if (args.kind === 'template') {
-      return CodifyResolver.resolveTemplateName(targets, browser);
+      return CodifyResolver.resolveTemplateName(targets, offer(['template']));
     }
 
     const files: string[] = [];
@@ -137,21 +152,21 @@ export const CodifyResolver = {
       return CodifyResolver.resolve({ location: targets[0] }, reporter);
     }
 
-    return CodifyResolver.resolveResourcesOrTemplate(targets, args.getResourceTypes, browser);
+    return CodifyResolver.resolveResourcesOrTemplate(targets, args.getResourceTypes, offer(['template', 'resource']));
   },
 
   /**
    * Every target is a template name (--template). With `browser` (a single target), the user can pick another one if it
    * isn't found.
    */
-  async resolveTemplateName(targets: string[], browser?: Reporter): Promise<CodifySource> {
+  async resolveTemplateName(targets: string[], browser?: BrowserOffer): Promise<CodifySource> {
     const templates = await Promise.all(targets.map((name) => DashboardApiClient.getTemplate(name)));
     const missing = targets.filter((_, i) => !templates[i]);
     if (missing.length > 0) {
       const error = new InvalidTargetsError(missing.length === 1
         ? `No template named "${missing[0]}" was found in the Codify registry.`
         : `No templates named ${quoteList(missing)} were found in the Codify registry.`);
-      return browser ? CodifyResolver.offerTemplate(browser, error, missing[0]) : Promise.reject(error);
+      return browser ? CodifyResolver.offerBrowser(browser, error, missing[0]) : Promise.reject(error);
     }
 
     return {
@@ -163,12 +178,12 @@ export const CodifyResolver = {
 
   /**
    * Targets that are not files: resource types and templates (any number of each). With `browser`, the user can pick a
-   * template when the (single) target isn't found.
+   * template or a resource when the (single) target isn't found.
    */
   async resolveResourcesOrTemplate(
     targets: string[],
     getResourceTypes: () => Promise<string[]>,
-    browser?: Reporter,
+    browser?: BrowserOffer,
   ): Promise<CodifySource> {
     // Templates are looked up while the plugins start. For names that turn out to be resource types the result is
     // only used for the hint, so errors (ex: offline) are kept instead of thrown.
@@ -194,7 +209,7 @@ export const CodifyResolver = {
       if (!lookup.template) {
         const error = NoCodifyFilesError.targetNotFound(name, name.startsWith('@') ? undefined : closestMatch(name, resourceTypes));
         if (browser) {
-          return CodifyResolver.offerTemplate(browser, error, name);
+          return CodifyResolver.offerBrowser(browser, error, name);
         }
 
         throw error;
@@ -223,12 +238,17 @@ export const CodifyResolver = {
     return { type: CodifySourceType.TEMPLATE, targets: ordered, templateNameClashes };
   },
 
-  /** Every target must be a resource type of the plugins (--resource) */
-  resolveResourceTypes(targets: string[], resourceTypes: string[]): CodifySource {
+  /** Every target must be a resource type of the plugins (--resource). With `browser`, the user can pick another one. */
+  async resolveResourceTypes(targets: string[], resourceTypes: string[], browser?: BrowserOffer): Promise<CodifySource> {
     for (const target of targets) {
       if (!resourceTypes.includes(target)) {
         const suggestion = closestMatch(target, resourceTypes);
-        throw new InvalidTargetsError(`"${target}" is not a resource type supported by the plugins${suggestion ? `. Did you mean "${suggestion}"?` : '.'}`);
+        const error = new InvalidTargetsError(`"${target}" is not a resource type supported by the plugins${suggestion ? `. Did you mean "${suggestion}"?` : '.'}`);
+        if (browser) {
+          return CodifyResolver.offerBrowser(browser, error, target);
+        }
+
+        throw error;
       }
     }
 
@@ -305,32 +325,59 @@ export const CodifyResolver = {
 
     const error = NoCodifyFilesError.emptyDir(path.resolve(dir));
     // Only for the current directory: a directory passed with --path is most likely a mistyped path
-    if (args.offerTemplateBrowser && !args.location) {
-      return CodifyResolver.offerTemplate(reporter, error);
+    if (args.offerBrowser && !args.location) {
+      return CodifyResolver.offerBrowser({
+        getResourceDefinitions: args.getResourceDefinitions, kinds: ['template', 'resource'], reporter,
+      }, error);
     }
 
     throw error;
   },
 
   /**
-   * Opens the template browser instead of failing with `error`: resolves the template the user picks. Throws `error`
+   * Opens the browser instead of failing with `error`: resolves the template or resource the user picks. Throws `error`
    * if the reporter can't show the browser (not interactive, json output) or the user cancels.
    */
-  async offerTemplate(reporter: Reporter, error: Error, query?: string): Promise<CodifySource> {
-    const selected = await TemplateBrowser.select(reporter, {
-      message: `${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} Choose a template instead, or press esc to cancel.`,
+  async offerBrowser(offer: BrowserOffer, error: Error, query?: string): Promise<CodifySource> {
+    const kinds = offer.kinds.filter((kind) => kind !== 'resource' || offer.getResourceDefinitions);
+    const choices = kinds.length > 1 ? 'a template or a resource' : (kinds[0] === 'resource' ? 'a resource' : 'a template');
+    const source = await CodifyResolver.browse(offer, {
+      message: `${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} Choose ${choices} instead, or press esc to cancel.`,
       query,
     });
-    if (!selected) {
+    if (!source) {
       throw error;
     }
 
-    const template = await DashboardApiClient.getTemplate(selected.fullName);
-    if (!template) {
-      throw new InvalidTargetsError(`The template "${selected.fullName}" is no longer available.`);
+    return source;
+  },
+
+  /**
+   * Lets the user pick a template or a resource (codify template, codify resource, and the fallbacks above). Resolves
+   * null if the browser can't be shown or the user cancels.
+   */
+  async browse(offer: BrowserOffer, options: { message?: string; query?: string } = {}): Promise<CodifySource | null> {
+    const item = await Browser.select(offer.reporter, {
+      getResourceDefinitions: offer.getResourceDefinitions
+        ? async () => (await offer.getResourceDefinitions!()).values()
+        : undefined,
+      kinds: offer.kinds,
+      ...options,
+    });
+    if (!item) {
+      return null;
     }
 
-    return templateSource(template, selected.fullName);
+    if (item.kind === 'resource') {
+      return { type: CodifySourceType.RESOURCES, resourceTypes: [item.resource.type], templateNameClashes: [] };
+    }
+
+    const template = await DashboardApiClient.getTemplate(item.template.fullName);
+    if (!template) {
+      throw new InvalidTargetsError(`The template "${item.template.fullName}" is no longer available.`);
+    }
+
+    return templateSource(template, item.template.fullName);
   },
 };
 

@@ -7,6 +7,8 @@ import { SubProcessName, ctx } from '../events/context.js';
 import { CodifyParser } from '../parser/index.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { CodifyResolver, type CodifySource, CodifySourceType, type TargetKind } from '../parser/resolver.js';
+import type { BrowseKind } from '../browse/browser.js';
+import { NothingSelectedError } from './errors.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { TemplateExpander, templateExpander, templateLoader } from '../templates/template-expander.js';
@@ -48,9 +50,12 @@ export interface InitializeArgs {
   documentId?: string;
   // Saved secrets approved on the dashboard for this run: not asked again
   approvedSecrets?: string[];
-  // A target (or the current directory) without a config: let the user pick a template instead of failing
-  // (codify apply / plan, interactive only)
-  offerTemplateBrowser?: boolean;
+  // A target (or the current directory) without a config: let the user pick a template or a resource instead of
+  // failing (codify apply / plan, interactive only)
+  offerBrowser?: boolean;
+  // Open the browser right away and apply what the user picks (codify template, codify resource). Used instead of
+  // targets. Throws NothingSelectedError when the user cancels.
+  browse?: { kinds: BrowseKind[]; query?: string };
   // --auto-approve-all: approves template commands and saved secrets
   autoApproveTemplateCommands?: boolean;
   autoApproveAll?: boolean;
@@ -90,7 +95,7 @@ export class PluginInitOrchestrator {
     const { project, resolvedVariables } = await PluginInitOrchestrator.parseProject(
       args,
       reporter,
-      async (project) => [...(await initializePlugins(project)).keys()],
+      initializePlugins,
     );
 
     const definitions = await initializePlugins(project);
@@ -110,8 +115,9 @@ export class PluginInitOrchestrator {
   private static async parseProject(
     args: InitializeArgs,
     reporter: Reporter,
-    getResourceTypes: (project: Project | null) => Promise<string[]>,
+    getResourceDefinitions: (project: Project | null) => Promise<ResourceDefinitionMap>,
   ): Promise<{ project: Project; resolvedVariables: ResolvedVariable[] }> {
+    const getResourceTypes = async (project: Project | null) => [...(await getResourceDefinitions(project)).keys()];
     if (args.forceEmptyProject) {
       return { project: Project.empty(), resolvedVariables: [] };
     }
@@ -122,19 +128,9 @@ export class PluginInitOrchestrator {
       return { project, resolvedVariables };
     }
 
-    const source = args.targets && args.targets.length > 0
-      ? await CodifyResolver.resolveTargets({
-        targets: args.targets,
-        kind: args.targetKind,
-        getResourceTypes: () => getResourceTypes(null),
-        offerTemplateBrowser: args.offerTemplateBrowser,
-      }, reporter)
-      : await CodifyResolver.resolve({
-        location: args.path,
-        allowTemplates: args.allowTemplates,
-        allowEmpty: args.allowEmptyProject,
-        offerTemplateBrowser: args.offerTemplateBrowser,
-      }, reporter);
+    // Only the plugins of the default project: a target that isn't found has no file to declare plugins
+    const defaultDefinitions = () => getResourceDefinitions(null);
+    const source = await PluginInitOrchestrator.resolveSource(args, reporter, defaultDefinitions);
 
     ctx.subprocessStarted(SubProcessName.PARSE);
     let project = await PluginInitOrchestrator.parseSource(source);
@@ -165,6 +161,39 @@ export class PluginInitOrchestrator {
       project: args.transformProject ? await args.transformProject(project) : project,
       resolvedVariables,
     };
+  }
+
+  private static async resolveSource(
+    args: InitializeArgs,
+    reporter: Reporter,
+    getResourceDefinitions: () => Promise<ResourceDefinitionMap>,
+  ): Promise<CodifySource | null> {
+    if (args.browse) {
+      const source = await CodifyResolver.browse({ getResourceDefinitions, kinds: args.browse.kinds, reporter }, { query: args.browse.query });
+      if (!source) {
+        throw new NothingSelectedError(args.browse.kinds.length === 1 ? `No ${args.browse.kinds[0]} selected.` : undefined);
+      }
+
+      return source;
+    }
+
+    if (args.targets && args.targets.length > 0) {
+      return CodifyResolver.resolveTargets({
+        targets: args.targets,
+        kind: args.targetKind,
+        getResourceTypes: async () => [...(await getResourceDefinitions()).keys()],
+        getResourceDefinitions,
+        offerBrowser: args.offerBrowser,
+      }, reporter);
+    }
+
+    return CodifyResolver.resolve({
+      location: args.path,
+      allowTemplates: args.allowTemplates,
+      allowEmpty: args.allowEmptyProject,
+      offerBrowser: args.offerBrowser,
+      getResourceDefinitions,
+    }, reporter);
   }
 
   /**

@@ -1,0 +1,300 @@
+import { Box, Text, useInput, useWindowSize } from 'ink';
+import React, { useEffect, useRef, useState } from 'react';
+
+import type { TemplateSummary } from '../../../api/dashboard/types.js';
+
+import { type BrowseItem, Browser, type BrowseRequest, type BrowseTab, itemName, resourceColumn } from '../../../browse/browser.js';
+import { ConfigType } from '../../../entities/config.js';
+import { categoryLabel, type ResourceBrowserResults, type ResourceSummary } from '../../../browse/resource-catalog.js';
+import { displayName, type TemplateBrowserResults } from '../../../templates/template-browser.js';
+import { ACCENT, Badge, KeyHints } from '../../theme.js';
+import { POINTER } from '../widgets/SelectInput.js';
+
+// Wait for the user to stop typing before searching
+export const SEARCH_DEBOUNCE_MS = 200;
+const MAX_RESOURCE_TYPES = 8;
+const CORE_BLOCKS = new Set<string>([ConfigType.PROJECT, ConfigType.TEMPLATE, ConfigType.VARIABLE, ConfigType.NOTICE]);
+
+const TAB_LABELS: Record<BrowseTab, string> = { all: 'All', resource: 'Resources', template: 'Templates' };
+
+type Row =
+  | { index: number; item: BrowseItem; kind: 'item' }
+  | { kind: 'header'; label: string };
+
+type Loaded<T> = { error: null | string; results: null | T };
+
+/**
+ * Browse and search templates and resources, and pick one: `codify template`, `codify resource`, and `codify apply`
+ * when the target isn't found. With several kinds, tab switches between All and each kind. Typing searches, up/down
+ * move, enter picks the highlighted item, esc cancels. Keeps the live area within the terminal's height.
+ */
+export function BrowserPrompt(props: {
+  onCancel: () => void;
+  onSelect: (item: BrowseItem) => void;
+  request: BrowseRequest;
+}) {
+  const { onCancel, onSelect, request } = props;
+  const { columns, rows: height } = useWindowSize();
+  const tabs: BrowseTab[] = request.kinds.length > 1 ? ['all', ...request.kinds] : [...request.kinds];
+  const [tab, setTab] = useState<BrowseTab>(tabs[0]);
+  const [query, setQuery] = useState(request.query ?? '');
+  const [templates, setTemplates] = useState<Loaded<TemplateBrowserResults>>({ error: null, results: null });
+  const [resources, setResources] = useState<Loaded<ResourceBrowserResults>>({ error: null, results: null });
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState(0);
+  const firstSearch = useRef(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const searches: Array<Promise<void>> = [];
+    const run = <T, >(search: ((q: string, signal: AbortSignal) => Promise<T>) | undefined, set: (value: Loaded<T>) => void) => {
+      if (!search) return;
+      searches.push(search(query, controller.signal)
+        .then((results) => {
+          if (!controller.signal.aborted) set({ error: null, results });
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) set({ error: error instanceof Error ? error.message : String(error), results: null });
+        }));
+    };
+
+    setLoading(true);
+    const timer = setTimeout(() => {
+      run(request.searchTemplates, setTemplates);
+      run(request.searchResources, setResources);
+      Promise.all(searches).finally(() => {
+        if (controller.signal.aborted) {
+        	return;
+        }
+
+        setSelected(0);
+        setLoading(false);
+      });
+    }, firstSearch.current ? 0 : SEARCH_DEBOUNCE_MS);
+    firstSearch.current = false;
+
+    // A newer query replaces this one (its results would be stale)
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
+
+  const view = Browser.view(tab, query, templates.results, resources.results);
+  const flat = view.sections.flatMap((s) => s.items);
+  const rows = buildRows(view.sections);
+  const errors = [
+    tab !== 'resource' && templates.error ? `Couldn't load the templates: ${templates.error}` : null,
+    tab !== 'template' && resources.error ? `Couldn't load the resources: ${resources.error}` : null,
+  ].filter((e): e is string => e !== null);
+  const isLoaded = (tab === 'resource' || !request.searchTemplates || templates.results || templates.error)
+    && (tab === 'template' || !request.searchResources || resources.results || resources.error);
+
+  // Room for the header, search, detail pane and footer
+  const visibleRows = Math.max(4, Math.min(14, height - 17));
+  const pageSize = Math.max(1, visibleRows - 2);
+
+  useInput((input, key) => {
+    if (key.escape) {
+      onCancel();
+      return;
+    }
+
+    if (key.tab) {
+      if (tabs.length > 1) {
+        const next = tabs.indexOf(tab) + (key.shift ? -1 : 1);
+        setTab(tabs[(next + tabs.length) % tabs.length]);
+        setSelected(0);
+      }
+
+      return;
+    }
+
+    if (key.return) {
+      const item = flat[selected];
+      if (item) onSelect(item);
+      return;
+    }
+
+    if (key.upArrow || key.downArrow || key.pageUp || key.pageDown) {
+      const step = key.pageUp || key.pageDown ? pageSize : 1;
+      const direction = key.upArrow || key.pageUp ? -1 : 1;
+      setSelected((current) => Math.max(0, Math.min(flat.length - 1, current + (direction * step))));
+      return;
+    }
+
+    if (key.backspace || key.delete) {
+      setQuery((current) => current.slice(0, -1));
+      return;
+    }
+
+    // Clear the search
+    if (key.ctrl && input === 'u') {
+      setQuery('');
+      return;
+    }
+
+    // eslint-disable-next-line no-control-regex -- typed text only
+    const text = input.replaceAll(/[\u0000-\u001F\u007F]/g, '');
+    if (text && !key.ctrl && !key.meta) {
+      setQuery((current) => current + text);
+    }
+  });
+
+  const selectedRow = rows.findIndex((row) => row.kind === 'item' && row.index === selected);
+  const start = Math.max(0, Math.min(rows.length - visibleRows, selectedRow - Math.floor(visibleRows / 2)));
+  const shown = rows.slice(start, start + visibleRows);
+  const current = flat[selected];
+  const nameWidth = Math.min(30, Math.max(12, ...flat.map((item) => itemName(item).length + 2)));
+  const isByCategory = tab === 'resource' && !resources.results?.searched;
+  const columnsShown = { byCategory: isByCategory, source: columns >= 90 };
+  const placeholder = tab === 'all'
+    ? 'search templates and resources'
+    : `search ${TAB_LABELS[tab].toLowerCase()}`;
+
+  return (
+    <Box flexDirection="column">
+      {request.message && <Box marginBottom={1}><Text color="yellow">{request.message}</Text></Box>}
+      <Text>
+        {tabs.map((t, i) => (
+          <Text key={t}>
+            {i > 0 && '  '}
+            {t === tab ? <Badge>{TAB_LABELS[t]}</Badge> : <Text dimColor>{TAB_LABELS[t]}</Text>}
+          </Text>
+        ))}
+        {request.osLabel && <Text dimColor>  for {request.osLabel}</Text>}
+      </Text>
+      <Box marginTop={1}>
+        <Text color={ACCENT}>{POINTER} </Text>
+        {query ? <Text>{query}</Text> : <Text dimColor>{placeholder}</Text>}
+        <Text inverse> </Text>
+        {loading && <Text dimColor>  searching…</Text>}
+      </Box>
+
+      <Box flexDirection="column" marginTop={1}>
+        {errors.map((error) => <Text color="red" key={error}>{error}</Text>)}
+        {isLoaded && errors.length === 0 && flat.length === 0 && <Text dimColor>Nothing to show yet.</Text>}
+        {view.notice && flat.length > 0 && <Box marginBottom={1}><Text dimColor>{view.notice}</Text></Box>}
+        {start > 0 && <Text dimColor>  ↑ more</Text>}
+        {shown.map((row, i) => row.kind === 'header'
+          ? <Box key={`h-${row.label}`} marginTop={i === 0 ? 0 : 1}><Text bold dimColor>{row.label.toUpperCase()}</Text></Box>
+          : <ItemRow
+              columns={columnsShown}
+              item={row.item}
+              key={`${row.item.kind}-${itemName(row.item)}-${row.index}`}
+              nameWidth={nameWidth}
+              selected={row.index === selected}
+            />)}
+        {start + visibleRows < rows.length && <Text dimColor>  ↓ more</Text>}
+        {view.footer && flat.length > 0 && start + visibleRows >= rows.length && <Text dimColor>  {view.footer}</Text>}
+      </Box>
+
+      {current?.kind === 'template' && <TemplateDetails showKind={tab === 'all'} template={current.template} />}
+      {current?.kind === 'resource' && <ResourceDetails resource={current.resource} showKind={tab === 'all'} />}
+
+      <Box marginTop={1}>
+        <KeyHints hints={[
+          ['↑↓', 'move'],
+          ...(tabs.length > 1 ? [['tab', nextTabHint(tabs, tab)] as [string, string]] : []),
+          ['enter', 'choose'],
+          ['esc', 'cancel'],
+        ]} />
+      </Box>
+    </Box>
+  );
+}
+
+function nextTabHint(tabs: BrowseTab[], tab: BrowseTab): string {
+  return TAB_LABELS[tabs[(tabs.indexOf(tab) + 1) % tabs.length]].toLowerCase();
+}
+
+function ItemRow(props: { columns: { byCategory: boolean; source: boolean }; item: BrowseItem; nameWidth: number; selected: boolean }) {
+  const { columns, item, nameWidth, selected } = props;
+  return (
+    <Box>
+      <Box flexShrink={0} width={2}><Text color={ACCENT}>{selected ? POINTER : ' '}</Text></Box>
+      <Box flexShrink={0} width={nameWidth}>
+        <Text bold={selected} color={selected ? ACCENT : undefined} wrap="truncate">{itemName(item)}</Text>
+      </Box>
+      {item.kind === 'template'
+        ? <TemplateColumns showSource={columns.source} template={item.template} />
+        : <Box flexShrink={1}><Text dimColor wrap="truncate">{resourceColumn(item.resource, columns.byCategory)}</Text></Box>}
+    </Box>
+  );
+}
+
+function TemplateColumns({ showSource, template }: { showSource: boolean; template: TemplateSummary }) {
+  const stats = [
+    template.applyCount > 0 ? `${template.applyCount} ${template.applyCount === 1 ? 'apply' : 'applies'}` : null,
+    template.ratingCount > 0 && template.ratingAvg !== null ? `★ ${template.ratingAvg.toFixed(1)}` : null,
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <>
+      {showSource && <Box flexShrink={0} width={34}><Text dimColor wrap="truncate">{template.fullName}</Text></Box>}
+      <Text dimColor>{stats}</Text>
+      {template.scriptCount > 0 && <Text color="yellow">{stats ? ' · ' : ''}runs scripts</Text>}
+    </>
+  );
+}
+
+function Details({ children }: { children: React.ReactNode }) {
+  return (
+    <Box borderBottom={false} borderColor="gray" borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" marginTop={1} paddingLeft={1}>
+      {children}
+    </Box>
+  );
+}
+
+function TemplateDetails({ showKind, template }: { showKind: boolean; template: TemplateSummary }) {
+  // Core blocks (variable, notice, ...) are part of the template, not something it installs
+  const types = template.resourceTypes.filter((type) => !CORE_BLOCKS.has(type));
+  const installs = types.length > MAX_RESOURCE_TYPES
+    ? `${types.slice(0, MAX_RESOURCE_TYPES).join(', ')} +${types.length - MAX_RESOURCE_TYPES} more`
+    : types.join(', ');
+
+  return (
+    <Details>
+      <Text>
+        <Text bold>{displayName(template)}</Text>
+        <Text dimColor>  {showKind ? 'template · ' : ''}{template.fullName}{template.version ? `@${template.version}` : ''}</Text>
+      </Text>
+      {template.description && <Text wrap="truncate-end">{template.description}</Text>}
+      {installs && <Text wrap="truncate-end"><Text dimColor>Installs</Text> {installs}</Text>}
+      {template.scriptCount > 0 && (
+        <Text color="yellow" wrap="truncate-end">
+          Runs {template.scriptCount === 1 ? 'a script' : `${template.scriptCount} scripts`}: you'll be asked to approve {template.scriptCount === 1 ? 'it' : 'them'} first.
+        </Text>
+      )}
+    </Details>
+  );
+}
+
+function ResourceDetails({ resource, showKind }: { resource: ResourceSummary; showKind: boolean }) {
+  return (
+    <Details>
+      <Text>
+        <Text bold>{resource.type}</Text>
+        <Text dimColor>  {showKind ? 'resource · ' : ''}{categoryLabel(resource.category)}</Text>
+      </Text>
+      {resource.description && <Text wrap="truncate-end">{resource.description}</Text>}
+      {resource.asksFor.length > 0 && <Text wrap="truncate-end"><Text dimColor>Asks for</Text> {resource.asksFor.join(', ')}</Text>}
+      {resource.templateCount > 0 && (
+        <Text dimColor wrap="truncate-end">
+          Used by {resource.templateCount} {resource.templateCount === 1 ? 'template' : 'templates'}
+        </Text>
+      )}
+    </Details>
+  );
+}
+
+function buildRows(sections: Array<{ items: BrowseItem[]; label: string }>): Row[] {
+  const rows: Row[] = [];
+  let index = 0;
+  for (const section of sections) {
+    rows.push({ kind: 'header', label: section.label });
+    for (const item of section.items) rows.push({ index: index++, item, kind: 'item' });
+  }
+
+  return rows;
+}

@@ -3,8 +3,10 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { TemplateSummary } from '../../src/api/dashboard/types.js';
+import type { BrowseKind } from '../../src/browse/browser.js';
+import type { ResourceBrowserResults, ResourceSummary } from '../../src/browse/resource-catalog.js';
 import type { TemplateBrowserResults } from '../../src/templates/template-browser.js';
-import { TemplateBrowserPrompt } from '../../src/ui/components/template-browser/template-browser.js';
+import { BrowserPrompt } from '../../src/ui/components/browser/browser.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -35,11 +37,41 @@ const ESCAPE = '\u001B';
 // Wait for what the test needs instead of a fixed time: rendering is much slower on busy CI machines
 const WAIT = { interval: 10, timeout: 5000 };
 
-async function setup(search: (query: string) => Promise<TemplateBrowserResults>, query?: string) {
+function resource(type: string, overrides: Partial<ResourceSummary> = {}): ResourceSummary {
+  return { asksFor: [], category: null, description: null, keywords: [], templateCount: 0, type, ...overrides };
+}
+
+const resources: ResourceBrowserResults = {
+  popular: [resource('nvm', { category: 'languages-runtimes', templateCount: 9 })],
+  resources: [
+    resource('homebrew', { category: 'package-managers', description: 'macOS package manager' }),
+    resource('nvm', { asksFor: ['Node versions', 'Global'], category: 'languages-runtimes', description: 'Node.js versions', templateCount: 9 }),
+  ],
+  searched: false,
+};
+
+const TAB = '\t';
+
+async function setup(
+  search: (query: string) => Promise<TemplateBrowserResults>,
+  query?: string,
+  options: { kinds?: BrowseKind[]; searchResources?: (query: string) => Promise<ResourceBrowserResults> } = {},
+) {
   const onSelect = vi.fn();
   const onCancel = vi.fn();
+  const kinds = options.kinds ?? ['template'];
   const instance = render(
-    <TemplateBrowserPrompt onCancel={onCancel} onSelect={onSelect} request={{ osLabel: 'macOS', query, search }} />,
+    <BrowserPrompt
+      onCancel={onCancel}
+      onSelect={onSelect}
+      request={{
+        kinds,
+        osLabel: 'macOS',
+        query,
+        searchResources: kinds.includes('resource') ? (options.searchResources ?? (async () => resources)) : undefined,
+        searchTemplates: kinds.includes('template') ? search : undefined,
+      }}
+    />,
   );
 
   // The first search finished (it shows "searching…" until then) and the keys are read
@@ -52,7 +84,7 @@ async function setup(search: (query: string) => Promise<TemplateBrowserResults>,
   return { ...instance, onCancel, onSelect, waitForFrame };
 }
 
-describe('TemplateBrowserPrompt', () => {
+describe('BrowserPrompt', () => {
   afterEach(() => {
     cleanup();
   });
@@ -62,6 +94,7 @@ describe('TemplateBrowserPrompt', () => {
     const frame = lastFrame()!;
 
     expect(frame).toContain('Templates   for macOS');
+    expect(frame).not.toContain('Resources');
     expect(frame.indexOf('POPULAR')).toBeLessThan(frame.indexOf('WEB'));
     expect(frame.indexOf('WEB')).toBeLessThan(frame.indexOf('ALL TEMPLATES'));
     expect(frame).toContain('4 applies');
@@ -77,7 +110,7 @@ describe('TemplateBrowserPrompt', () => {
     expect(lastFrame()).toContain("Runs 2 scripts: you'll be asked to approve them first.");
 
     stdin.write(ENTER);
-    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith(listing.templates[0]), WAIT);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith({ kind: 'template', template: listing.templates[0] }), WAIT);
   });
 
   it('searches as the user types (after a pause)', async () => {
@@ -118,5 +151,37 @@ describe('TemplateBrowserPrompt', () => {
     });
 
     expect(lastFrame()).toContain("Couldn't load the templates: offline");
+  });
+
+  it('shows templates and resources on the All tab, and switches tabs with tab', async () => {
+    const { lastFrame, onSelect, stdin, waitForFrame } = await setup(async () => listing, undefined, { kinds: ['template', 'resource'] });
+    const frame = lastFrame()!;
+
+    expect(frame).toContain('All   Templates  Resources');
+    expect(frame.indexOf('POPULAR TEMPLATES')).toBeLessThan(frame.indexOf('POPULAR RESOURCES'));
+    expect(frame).toContain('tab templates');
+
+    stdin.write(TAB);
+    await waitForFrame('ALL TEMPLATES');
+    stdin.write(TAB);
+    await waitForFrame('PACKAGE MANAGERS');
+    expect(lastFrame()).toContain('macOS package manager');
+
+    stdin.write(ARROW_DOWN);
+    await waitForFrame('Asks for Node versions, Global');
+    expect(lastFrame()).toContain('Used by 9 templates');
+
+    stdin.write(ENTER);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith({ kind: 'resource', resource: resources.resources[1] }), WAIT);
+  });
+
+  it('lists only resources by category without tabs', async () => {
+    const { lastFrame } = await setup(async () => listing, undefined, { kinds: ['resource'] });
+    const frame = lastFrame()!;
+
+    expect(frame).toContain('Resources   for macOS');
+    expect(frame).not.toContain('Templates');
+    expect(frame.indexOf('PACKAGE MANAGERS')).toBeLessThan(frame.indexOf('LANGUAGES & RUNTIMES'));
+    expect(frame).not.toContain('tab ');
   });
 });

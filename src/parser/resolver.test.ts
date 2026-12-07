@@ -292,7 +292,7 @@ describe('CodifyResolver.resolveTargets', () => {
   });
 });
 
-describe('CodifyResolver: template browser instead of "not found"', () => {
+describe('CodifyResolver: browser instead of "not found"', () => {
   const resourceTypes = ['nvm', 'pyenv'];
   const picked = {
     id: 't3', name: 'python-data', profileName: 'codify', fullName: '@codify/python-data', displayName: 'Python data',
@@ -300,6 +300,9 @@ describe('CodifyResolver: template browser instead of "not found"', () => {
     ratingCount: 0, scriptCount: 0, resourceTypes: ['pyenv'], version: '1.0.0',
   };
   const pickedTemplate = { ...template, id: 't3', name: 'python-data', fullName: '@codify/python-data' };
+  const pickedItem = { kind: 'template' as const, template: picked };
+  const definitions = new Map(resourceTypes.map((type) => [type, { type, dependencies: [], primaryParameters: ['versions'] }]));
+  const getResourceDefinitions = async () => definitions as never;
   const getResourceTypes = async () => resourceTypes;
 
   beforeEach(() => {
@@ -318,13 +321,13 @@ describe('CodifyResolver: template browser instead of "not found"', () => {
   });
 
   it('opens the browser with the name that was not found and applies the template the user picks', async () => {
-    const promptTemplateSelection = vi.fn(() => picked);
+    const promptBrowse = vi.fn(() => pickedItem);
     const result = await CodifyResolver.resolveTargets(
-      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
-      new MockReporter({ promptTemplateSelection }),
+      { targets: ['pythn'], getResourceTypes, offerBrowser: true },
+      new MockReporter({ promptBrowse }),
     );
 
-    expect(promptTemplateSelection).toHaveBeenCalledWith(expect.objectContaining({
+    expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({
       query: 'pythn',
       message: expect.stringContaining('No Codify file, directory, resource type or template found matching "pythn"'),
     }));
@@ -334,68 +337,68 @@ describe('CodifyResolver: template browser instead of "not found"', () => {
 
   it('keeps the error when the user cancels the browser', async () => {
     await expect(CodifyResolver.resolveTargets(
-      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
-      new MockReporter({ promptTemplateSelection: () => null }),
+      { targets: ['pythn'], getResourceTypes, offerBrowser: true },
+      new MockReporter({ promptBrowse: () => null }),
     )).rejects.toThrow(NoCodifyFilesError);
   });
 
   it('keeps the error for reporters without the browser (json, plain)', async () => {
     const reporter = new MockReporter();
     // @ts-expect-error - a reporter that doesn't implement the optional method
-    reporter.promptTemplateSelection = undefined;
+    reporter.promptBrowse = undefined;
 
     await expect(CodifyResolver.resolveTargets(
-      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
+      { targets: ['pythn'], getResourceTypes, offerBrowser: true },
       reporter,
     )).rejects.toThrow(NoCodifyFilesError);
   });
 
   it('does not open the browser unless the command asks for it', async () => {
-    const promptTemplateSelection = vi.fn(() => picked);
+    const promptBrowse = vi.fn(() => pickedItem);
     await expect(CodifyResolver.resolveTargets(
       { targets: ['pythn'], getResourceTypes },
-      new MockReporter({ promptTemplateSelection }),
+      new MockReporter({ promptBrowse }),
     )).rejects.toThrow(NoCodifyFilesError);
-    expect(promptTemplateSelection).not.toHaveBeenCalled();
+    expect(promptBrowse).not.toHaveBeenCalled();
   });
 
   it('does not open the browser for paths: the file name is most likely misspelled', async () => {
-    const promptTemplateSelection = vi.fn(() => picked);
+    const promptBrowse = vi.fn(() => pickedItem);
     for (const target of ['./missing.codify.jsonc', 'configs/missing', 'setup.jsonc']) {
       await expect(CodifyResolver.resolveTargets(
-        { targets: [target], getResourceTypes, offerTemplateBrowser: true },
-        new MockReporter({ promptTemplateSelection }),
+        { targets: [target], getResourceTypes, offerBrowser: true },
+        new MockReporter({ promptBrowse }),
       )).rejects.toThrow();
     }
 
-    expect(promptTemplateSelection).not.toHaveBeenCalled();
+    expect(promptBrowse).not.toHaveBeenCalled();
   });
 
   it('does not open the browser when there are several targets', async () => {
-    const promptTemplateSelection = vi.fn(() => picked);
+    const promptBrowse = vi.fn(() => pickedItem);
     await expect(CodifyResolver.resolveTargets(
-      { targets: ['nvm', 'pythn'], getResourceTypes, offerTemplateBrowser: true },
-      new MockReporter({ promptTemplateSelection }),
+      { targets: ['nvm', 'pythn'], getResourceTypes, offerBrowser: true },
+      new MockReporter({ promptBrowse }),
     )).rejects.toThrow(NoCodifyFilesError);
-    expect(promptTemplateSelection).not.toHaveBeenCalled();
+    expect(promptBrowse).not.toHaveBeenCalled();
   });
 
   it('opens the browser for --template names that are not found', async () => {
-    const promptTemplateSelection = vi.fn(() => picked);
+    const promptBrowse = vi.fn(() => pickedItem);
     const result = await CodifyResolver.resolveTargets(
-      { targets: ['pythn'], kind: 'template', getResourceTypes, offerTemplateBrowser: true },
-      new MockReporter({ promptTemplateSelection }),
+      { targets: ['pythn'], kind: 'template', getResourceTypes, offerBrowser: true },
+      new MockReporter({ promptBrowse }),
     );
 
-    expect(promptTemplateSelection).toHaveBeenCalledWith(expect.objectContaining({ query: 'pythn' }));
+    expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({ query: 'pythn' }));
     expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, targets: [{ location: '@codify/python-data' }] });
   });
 
   it('opens the browser when the current directory has no codify file', async () => {
-    const promptTemplateSelection = vi.fn(() => picked);
-    const result = await CodifyResolver.resolve({ offerTemplateBrowser: true }, new MockReporter({ promptTemplateSelection }));
+    const promptBrowse = vi.fn(() => pickedItem);
+    const result = await CodifyResolver.resolve({ offerBrowser: true }, new MockReporter({ promptBrowse }));
 
-    expect(promptTemplateSelection).toHaveBeenCalledWith(expect.objectContaining({
+    expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('No Codify files found in /project'),
       query: undefined,
     }));
@@ -404,20 +407,46 @@ describe('CodifyResolver: template browser instead of "not found"', () => {
 
   it('does not open the browser for a directory passed with --path', async () => {
     vol.fromJSON({ '/project/other/.keep': '' });
-    const promptTemplateSelection = vi.fn(() => picked);
+    const promptBrowse = vi.fn(() => pickedItem);
 
     await expect(CodifyResolver.resolve(
-      { location: '/project/other', offerTemplateBrowser: true },
-      new MockReporter({ promptTemplateSelection }),
+      { location: '/project/other', offerBrowser: true },
+      new MockReporter({ promptBrowse }),
     )).rejects.toThrow(NoCodifyFilesError);
-    expect(promptTemplateSelection).not.toHaveBeenCalled();
+    expect(promptBrowse).not.toHaveBeenCalled();
   });
 
   it('fails clearly if the picked template disappeared in the meantime', async () => {
     vi.mocked(DashboardApiClient.getTemplate).mockResolvedValue(null);
     await expect(CodifyResolver.resolveTargets(
-      { targets: ['pythn'], getResourceTypes, offerTemplateBrowser: true },
-      new MockReporter({ promptTemplateSelection: () => picked }),
+      { targets: ['pythn'], getResourceTypes, offerBrowser: true },
+      new MockReporter({ promptBrowse: () => pickedItem }),
     )).rejects.toThrow('The template "@codify/python-data" is no longer available.');
+  });
+  it('offers templates and resources when the plugins are available, and applies the resource the user picks', async () => {
+    const promptBrowse = vi.fn(() => ({
+      kind: 'resource' as const,
+      resource: { asksFor: [], category: null, description: null, keywords: [], templateCount: 0, type: 'pyenv' },
+    }));
+    const result = await CodifyResolver.resolveTargets(
+      { targets: ['pythn'], getResourceTypes, getResourceDefinitions, offerBrowser: true },
+      new MockReporter({ promptBrowse }),
+    );
+
+    expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({
+      kinds: ['template', 'resource'],
+      message: expect.stringContaining('Choose a template or a resource instead'),
+    }));
+    expect(result).toEqual({ type: CodifySourceType.RESOURCES, resourceTypes: ['pyenv'], templateNameClashes: [] });
+  });
+
+  it('only offers resources for --resource names that are not found', async () => {
+    const promptBrowse = vi.fn(() => null);
+    await expect(CodifyResolver.resolveTargets(
+      { targets: ['pyenvv'], kind: 'resource', getResourceTypes, getResourceDefinitions, offerBrowser: true },
+      new MockReporter({ promptBrowse }),
+    )).rejects.toThrow('"pyenvv" is not a resource type supported by the plugins. Did you mean "pyenv"?');
+
+    expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['resource'], query: 'pyenvv' }));
   });
 });

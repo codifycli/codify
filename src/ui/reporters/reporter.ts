@@ -9,9 +9,8 @@ import { ResourceConfig } from '../../entities/resource-config.js';
 import { ResourceInfo } from '../../entities/resource-info.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
-import type { TemplateSummary } from '../../api/dashboard/types.js';
 import type { DestroyItemsRequest, DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
-import type { TemplateBrowserRequest } from '../../templates/template-browser.js';
+import type { BrowseItem, BrowseRequest } from '../../browse/browser.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
@@ -123,11 +122,11 @@ export interface Reporter {
   promptVariableForm?(form: VariableForm): Promise<Record<string, unknown>>;
 
   /**
-   * Optional: lets the user browse and search the marketplace's templates and pick one (codify template, or when the
-   * target of codify apply / plan isn't found). Resolves null if the user cancels or the browser can't be shown here.
-   * Reporters without it (not interactive) keep the error.
+   * Optional: lets the user browse and search templates and resources and pick one (codify template, codify resource,
+   * or when the target of codify apply / plan isn't found). Resolves null if the user cancels or the browser can't be
+   * shown here. Reporters without it (not interactive) keep the error.
    */
-  promptTemplateSelection?(request: TemplateBrowserRequest): Promise<null | TemplateSummary>;
+  promptBrowse?(request: BrowseRequest): Promise<BrowseItem | null>;
 
   /**
    * Optional: before destroying a resource that manages a list of items (ex: homebrew formulae), asks which items to

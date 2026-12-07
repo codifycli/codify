@@ -400,6 +400,19 @@ export class InvalidTargetsError extends CodifyError {
   }
 }
 
+/** The user closed the browser of `codify template` / `codify resource` without picking anything */
+export class NothingSelectedError extends CodifyError {
+  name = 'NothingSelectedError'
+
+  constructor(message = 'Nothing selected.') {
+    super(message);
+  }
+
+  formattedMessage(): string {
+    return this.message;
+  }
+}
+
 export class TemplateError extends CodifyError {
   name = 'TemplateError'
   templateSource: string;

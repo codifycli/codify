@@ -1,5 +1,4 @@
 import type { TemplateSummary } from '../api/dashboard/types.js';
-import type { Reporter } from '../ui/reporters/reporter.js';
 
 import { DashboardApiClient } from '../api/dashboard/index.js';
 
@@ -21,34 +20,7 @@ export type TemplateBrowserResults = {
   searched: boolean;
 }
 
-export type TemplateBrowserRequest = {
-  // Initial search (ex: the name that wasn't found)
-  query?: string;
-  // Shown above the browser (ex: why it was opened)
-  message?: string;
-  // The OS the templates are filtered by, for display (macOS, Linux)
-  osLabel?: string;
-  search: (query: string, signal: AbortSignal) => Promise<TemplateBrowserResults>;
-}
-
 export const TemplateBrowser = {
-  /**
-   * Asks the user to pick a template from the marketplace. Resolves null if the reporter can't show the browser (not
-   * interactive, json output, embedded in the chat) or the user cancelled.
-   */
-  async select(reporter: Reporter, options: { message?: string; query?: string } = {}): Promise<null | TemplateSummary> {
-    if (!reporter.promptTemplateSelection) {
-      return null;
-    }
-
-    const os = currentOs();
-    return reporter.promptTemplateSelection({
-      ...options,
-      osLabel: os === 'Darwin' ? 'macOS' : os,
-      search: async (query, signal) => TemplateBrowser.search(query, { os, signal }),
-    });
-  },
-
   /**
    * Without a query: the most applied templates, then all the others. With a query: the matches, by relevance, or
    * every template if nothing matches (ex: a misspelled name), so there is always something to pick.
@@ -83,8 +55,3 @@ export function displayName(template: TemplateSummary): string {
   return template.displayName ? template.displayName : template.name;
 }
 
-function currentOs(): 'Darwin' | 'Linux' | undefined {
-  if (process.platform === 'darwin') return 'Darwin';
-  if (process.platform === 'linux') return 'Linux';
-  return undefined;
-}

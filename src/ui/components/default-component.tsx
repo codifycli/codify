@@ -14,8 +14,8 @@ import { RenderStatus, store, useAtomValue } from '../store/index.js';
 import { StaticOutput } from './static-output.js';
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { VariableFormPrompt } from './variable-form/variable-form.js';
-import type { TemplateBrowserRequest } from '../../templates/template-browser.js';
-import { TemplateBrowserPrompt } from './template-browser/template-browser.js';
+import type { BrowseRequest } from '../../browse/browser.js';
+import { BrowserPrompt } from './browser/browser.js';
 import { FileModificationDisplay } from './file-modification/file-modification.js';
 import { ImportResultComponent } from './import/import-result.js';
 import { ImportWarning } from './import/import-warning.js';
@@ -226,11 +226,11 @@ export function DefaultComponent(props: {
       )
     }
     {
-      renderStatus === RenderStatus.PROMPT_TEMPLATE_BROWSER && (
-        <TemplateBrowserPrompt
+      renderStatus === RenderStatus.PROMPT_BROWSER && (
+        <BrowserPrompt
           onCancel={() => emitter.emit(RenderEvent.PROMPT_RESULT, null)}
-          onSelect={(template) => emitter.emit(RenderEvent.PROMPT_RESULT, template)}
-          request={renderData as TemplateBrowserRequest}
+          onSelect={(item) => emitter.emit(RenderEvent.PROMPT_RESULT, item)}
+          request={renderData as BrowseRequest}
         />
       )
     }

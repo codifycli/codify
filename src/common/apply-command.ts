@@ -1,7 +1,9 @@
+import type { BrowseKind } from '../browse/browser.js';
 import type { TargetKind } from '../parser/resolver.js';
 
 import { ApplyOrchestrator } from '../orchestrators/apply.js';
 import { isAutoApproveAll } from './approval-flags.js';
+import { NothingSelectedError } from './errors.js';
 import { BaseCommand } from './base-command.js';
 import { MissingParametersResolver } from './resolve-missing-parameters.js';
 import { loadRunValues } from './variable-flags.js';
@@ -17,24 +19,30 @@ export type ApplyFlags = {
   yes: boolean;
 }
 
-/** Commands that end with an apply: `codify apply` and `codify template` (applies the template the user picks). */
+/**
+ * Commands that end with an apply: `codify apply`, and `codify template` / `codify resource` (apply what the user picks
+ * in the browser).
+ */
 export abstract class ApplyCommand extends BaseCommand {
   /**
    * Applies the targets and exits.
    */
   protected async apply(args: {
+    // Open the browser first and apply what the user picks (instead of targets)
+    browse?: { kinds: BrowseKind[]; query?: string };
     flags: ApplyFlags;
     raw: Array<{ input: string; type: string }>;
     targetKind?: TargetKind;
     targets: string[];
   }): Promise<void> {
-    const { flags, raw, targetKind, targets } = args;
+    const { browse, flags, raw, targetKind, targets } = args;
     const outcome = await ApplyOrchestrator.run({
       path: flags.path,
       targets,
       targetKind,
-      // A name that isn't found (or no codify file here) opens the template browser (interactive only)
-      offerTemplateBrowser: true,
+      browse,
+      // A name that isn't found (or no codify file here) opens the browser (interactive only)
+      offerBrowser: true,
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
       autoApprove: flags.yes,
       autoApproveAll: isAutoApproveAll(flags, raw),
@@ -44,7 +52,14 @@ export abstract class ApplyCommand extends BaseCommand {
       ...(await loadRunValues(flags)),
       rememberAnswers: true,
       // secure: flags.secure,
-    }, this.reporter);
+    }, this.reporter).catch(async (error: unknown) => {
+      if (!(error instanceof NothingSelectedError)) throw error;
+
+      await this.reporter.hide();
+      console.log(error.message);
+      await this.trackCompleted('cancelled');
+      process.exit(0);
+    });
 
     if (outcome.status === 'no-changes') {
       console.log('No changes necessary. Exiting');
