@@ -1,6 +1,6 @@
 import { DashboardApiClient } from '../api/dashboard/index.js';
 
-const LIMIT = 10;
+const LIMIT = 30;
 const MAX_CACHED = 200;
 
 /**

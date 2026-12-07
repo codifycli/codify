@@ -2,7 +2,7 @@ import { Console } from 'node:console';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ParameterList, ParameterListResource } from '../../src/ui/components/parameter-list/parameter-list.js';
+import { layoutSuggestions, ParameterList, ParameterListResource, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -55,7 +55,8 @@ async function setup(overrides: Partial<React.ComponentProps<typeof ParameterLis
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
   const instance = render(
-    <ParameterList maxVisibleLines={100} onCancel={onCancel} onSubmit={onSubmit} resources={resources} title="Missing values" {...overrides} />
+    // 80 columns: the narrow layout, without the help panel (tested on its own below)
+    <ParameterList columns={80} maxVisibleLines={100} onCancel={onCancel} onSubmit={onSubmit} resources={resources} title="Missing values" {...overrides} />
   );
   // Ink attaches its stdin listener in an effect after the first render
   await tick();
@@ -74,7 +75,7 @@ describe('ParameterList', () => {
     const frame = lastFrame()!;
 
     expect(frame).toContain('Missing values');
-    expect(frame).toContain('git-repositories.work · 1 value needed');
+    expect(frame).toMatch(/git-repositories\.work\s+1 value needed/);
     // Existing values are shown with readable labels, without JSON syntax
     expect(lineContaining(frame, 'Parent directory')).toMatch(/Parent directory\s+~\/work$/);
     expect(frame).not.toContain('"parentDirectory"');
@@ -89,19 +90,48 @@ describe('ParameterList', () => {
     expect(frame).not.toContain('AKIA-existing');
   });
 
-  it('Shows the description and an example for the focused field only', async () => {
+  it('Shows descriptions in place of empty values and what to type for the focused field in the footer', async () => {
     const { stdin, lastFrame } = await setup();
 
-    expect(lastFrame()).toContain('Remote repository URLs to clone.');
+    // Focused and empty: the description follows the cursor
+    expect(lineContaining(lastFrame()!, 'Repositories')).toContain('Remote repository URLs to clone.');
     expect(lastFrame()).toContain('Separate items with spaces');
     expect(lastFrame()).not.toContain('Enter a number');
 
     await type(stdin, KEYS.down);
-    expect(lastFrame()).not.toContain('Remote repository URLs to clone.');
+    // Still empty, so still described
+    expect(lineContaining(lastFrame()!, 'Repositories')).toContain('Remote repository URLs to clone.');
+    expect(lastFrame()).not.toContain('Separate items with spaces');
     expect(lastFrame()).toContain('Enter a number');
 
     await type(stdin, KEYS.down);
     expect(lastFrame()).toContain('Enter text · hidden as you type');
+  });
+
+  it('Shows the focused field\'s description and what to type in a panel on wide terminals', async () => {
+    const { stdin, lastFrame } = await setup({ columns: 100 });
+    const panel = (frame: string) => frame.split('\n').map((l) => l.split('│')[1] ?? '').join('\n');
+    const form = (frame: string) => frame.split('\n').map((l) => l.split('│')[0]).join('\n');
+
+    expect(panel(lastFrame()!)).toContain('Repositories');
+    expect(panel(lastFrame()!)).toContain('Remote repository URLs to clone.');
+    expect(panel(lastFrame()!)).toContain('Separate items with spaces');
+    // The form itself only marks empty values
+    expect(form(lastFrame()!)).not.toContain('Remote repository URLs to clone.');
+    expect(lineContaining(form(lastFrame()!), 'Port')).toContain('___');
+
+    await type(stdin, KEYS.down);
+    expect(panel(lastFrame()!)).not.toContain('Remote repository URLs to clone.');
+    expect(panel(lastFrame()!)).toContain('Enter a number');
+  });
+
+  it('Wraps the panel at spaces', () => {
+    expect(wrapWords('Node.js versions to install. Use "lts" or "latest"', 20)).toEqual([
+      'Node.js versions to',
+      'install. Use "lts"',
+      'or "latest"',
+    ]);
+    expect(wrapWords('averyveryverylongword x', 10)).toEqual(['averyveryv', 'erylongwor', 'd x']);
   });
 
   it('Moves with up / down, types into the focused field and submits from the last field', async () => {
@@ -193,7 +223,7 @@ describe('ParameterList', () => {
     });
 
     const lines = lastFrame()!.split('\n');
-    const header = lines.findIndex((l) => l.includes('homebrew · 1 value needed'));
+    const header = lines.findIndex((l) => /homebrew\s+1 value needed/.test(l));
     expect(lines[header + 1]).toContain('Added automatically · required by cursor, ollama');
   });
 
@@ -223,9 +253,9 @@ describe('ParameterList', () => {
       }],
     });
 
-    expect(lastFrame()).toContain('homebrew · 2 optional');
+    expect(lastFrame()).not.toContain('value needed');
     expect(lastFrame()).toContain('optional, Enter to skip');
-    expect(lineContaining(lastFrame()!, 'Casks')).toContain('(optional)');
+    expect(lineContaining(lastFrame()!, 'Casks')).toMatch(/Casks\s+·$/);
 
     await type(stdin, KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['', '']);
@@ -254,7 +284,7 @@ describe('ParameterList', () => {
       expect(lines[field + 1]).toContain('ripgrep  ripgrep-all  ripsecrets');
       // Items already in the list are not suggested again
       expect(lines[field + 1]).not.toContain('git');
-      expect(lastFrame()).toContain('Tab for a suggestion');
+      expect(lines[field + 2]).toContain('Tab next · Shift+Tab previous');
       expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything());
 
       await type(stdin, KEYS.tab, KEYS.tab);
@@ -267,6 +297,24 @@ describe('ParameterList', () => {
       expect(onSubmit).toHaveBeenCalledWith(['git ripgrep', '']);
     });
 
+    it('shows a spinner while the suggestions are looked up', async () => {
+      let resolve!: (items: string[]) => void;
+      const slow = vi.fn(() => new Promise<string[]>((r) => { resolve = r; }));
+      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: slow });
+
+      await type(stdin, 'rip');
+      expect(lineAfter(lastFrame()!, 'Formulae')).toContain('Looking up suggestions…');
+      await wait();
+      resolve(['ripgrep']);
+      await wait();
+      expect(lineAfter(lastFrame()!, 'Formulae')).toContain('ripgrep');
+      expect(lastFrame()).not.toContain('Looking up suggestions…');
+
+      // Typing looks them up again
+      await type(stdin, 'g');
+      expect(lineAfter(lastFrame()!, 'Formulae')).toContain('Looking up suggestions…');
+    });
+
     it('shows no suggestions for fields without completions or when the lookup fails', async () => {
       const failing = vi.fn(async () => {
         throw new Error('offline');
@@ -275,14 +323,56 @@ describe('ParameterList', () => {
 
       await type(stdin, 'rip');
       await wait();
-      expect(lastFrame()).not.toContain('Tab for a suggestion');
+      expect(lastFrame()).not.toContain('Shift+Tab previous');
+      expect(lastFrame()).not.toContain('Looking up suggestions…');
 
       await type(stdin, KEYS.down, 'x');
       await wait();
       expect(failing).toHaveBeenCalledTimes(1);
     });
+
+    it('keeps the value typed in the suggestions when it is one', async () => {
+      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
+
+      await type(stdin, 'jq');
+      await wait();
+      const lines = lastFrame()!.split('\n');
+      expect(lines[lines.findIndex((l) => l.includes('Formulae')) + 1]).toContain('jq');
+    });
+
+    it('shows one row of suggestions and only cycles through the ones shown', async () => {
+      const many = Array.from({ length: 20 }, (_, i) => `formula-${String(i).padStart(2, '0')}`);
+      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: async () => many });
+
+      await type(stdin, 'f');
+      await wait();
+      const lines = lastFrame()!.split('\n');
+      const field = lines.findIndex((l) => l.includes('Formulae'));
+      expect(lines[field + 1]).toContain('formula-00');
+      expect(lines[field + 2]).toContain('Tab next');
+
+      const shown = lines[field + 1].match(/formula-\d\d/g)!;
+      expect(shown.length).toBeLessThan(many.length);
+      // Shift+Tab from the start goes to the last suggestion shown, not the last one returned
+      await type(stdin, KEYS.shiftTab);
+      expect(lineContaining(lastFrame()!, 'Formulae')).toContain(shown.at(-1));
+    });
+  });
+
+  it('lays suggestions out on the given number of rows', () => {
+    expect(layoutSuggestions(['aaaa', 'bbbb', 'cccc'], 12).map((row) => row.map(({ item }) => item))).toEqual([['aaaa', 'bbbb']]);
+    const rows = layoutSuggestions(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 12, 2);
+    expect(rows.map((row) => row.map(({ item }) => item))).toEqual([['aaaa', 'bbbb'], ['cccc', 'dddd']]);
+    expect(rows[1][0].idx).toBe(2);
+    // A suggestion longer than a row still shows
+    expect(layoutSuggestions(['a-very-long-formula-name'], 12)).toEqual([[{ idx: 0, item: 'a-very-long-formula-name' }]]);
   });
 });
+
+function lineAfter(frame: string, text: string): string {
+  const lines = frame.split('\n');
+  return lines[lines.findIndex((l) => l.includes(text)) + 1] ?? '';
+}
 
 describe('ParameterList groups', () => {
   afterEach(() => {
@@ -360,7 +450,7 @@ describe('ParameterList groups', () => {
 
   it('Opens an object group with Enter and offers the allowed values', async () => {
     const { lastFrame, stdin, onSubmit } = await setup({ resources: [dock] });
-    expect(lastFrame()).toMatch(/Dock\s+▸ \(optional\)/);
+    expect(lastFrame()).toMatch(/Dock\s+▸ ·/);
     expect(lastFrame()).not.toContain('Position');
 
     await type(stdin, KEYS.enter);
