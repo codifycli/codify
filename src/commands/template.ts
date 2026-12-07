@@ -4,6 +4,7 @@ import chalk from 'chalk';
 import type { TemplateSummary } from '../api/dashboard/types.js';
 
 import { ApplyCommand } from '../common/apply-command.js';
+import { currentOs } from '../browse/browser.js';
 import { displayName, TemplateBrowser } from '../templates/template-browser.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import Apply from './apply.js';
@@ -19,7 +20,8 @@ export default class Template extends ApplyCommand {
 `Browse the Codify templates and apply one.
 
 Shows the popular templates first, then every template that supports your OS. Type to
-search, use the arrow keys to move and enter to apply the highlighted template. The plan
+search, use the arrow keys to move and enter to apply the highlighted template. To browse
+resources, use ${chalk.bold.bgMagenta(' codify resource ')}. The plan
 is shown and has to be approved before anything is installed, as with ${chalk.bold.bgMagenta(' codify apply ')}.
 
 Without a terminal (or with ${chalk.bold.bgMagenta(' --output json ')} / ${chalk.bold.bgMagenta(' --output plain ')}), the templates are listed instead.
@@ -49,21 +51,12 @@ For more information, visit: https://codifycli.com/docs/commands/template
       process.exit(0);
     }
 
-    const selected = await TemplateBrowser.select(this.reporter, { query });
-    if (!selected) {
-      await this.reporter.hide();
-      console.log('No template selected.');
-      await this.trackCompleted('cancelled');
-      process.exit(0);
-    }
-
-    await this.apply({ flags, raw, targetKind: 'template', targets: [selected.fullName] });
+    await this.apply({ browse: { kinds: ['template'], query }, flags, raw, targets: [] });
   }
 
   /** Prints the templates (no terminal to browse in): text, or JSON for scripts */
   private async list(query: string | undefined, json: boolean): Promise<void> {
-    const os = process.platform === 'darwin' ? 'Darwin' : (process.platform === 'linux' ? 'Linux' : undefined);
-    const results = await TemplateBrowser.search(query ?? '', { os });
+    const results = await TemplateBrowser.search(query ?? '', { os: currentOs() });
 
     if (json) {
       console.log(JSON.stringify({

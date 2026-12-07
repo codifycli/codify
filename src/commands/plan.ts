@@ -63,8 +63,8 @@ For more information, visit: https://codifycli.com/docs/commands/plan`
       path: flags.path,
       targets,
       targetKind,
-      // A name that isn't found (or no codify file here) opens the template browser (interactive only)
-      offerTemplateBrowser: true,
+      // A name that isn't found (or no codify file here) opens the browser (interactive only)
+      offerBrowser: true,
       // No --secure flag is declared on plan (kept as before)
       secureMode: (flags as { secure?: boolean }).secure,
       autoApproveTemplateCommands: flags['auto-approve-all'],

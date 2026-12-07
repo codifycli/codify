@@ -11,8 +11,7 @@ import { ResourceInfo } from '../../../src/entities/resource-info.js';
 import { FileModificationResult } from '../../../src/generators/index.js';
 import { ImportResult } from '../../../src/orchestrators/import.js';
 import { prettyFormatPlan } from '../../../src/ui/plan-pretty-printer.js';
-import type { TemplateSummary } from '../../../src/api/dashboard/types.js';
-import type { TemplateBrowserRequest } from '../../../src/templates/template-browser.js';
+import type { BrowseItem, BrowseRequest } from '../../../src/browse/browser.js';
 import type { TemplateCommandApprovalRequest } from '../../../src/templates/template-command-approval.js';
 import { PromptType, Reporter } from '../../../src/ui/reporters/reporter.js';
 import type { SecretsApprovalRequest } from '../../../src/variables/secrets-approval.js';
@@ -28,7 +27,7 @@ export interface MockReporterConfig {
   promptSecretsApproval?: (requests: SecretsApprovalRequest[]) => boolean;
   promptOptions?: (message: string, options: string[]) => number;
   // Not configured: the browser is cancelled (resolves null)
-  promptTemplateSelection?: (request: TemplateBrowserRequest) => null | Promise<null | TemplateSummary> | TemplateSummary;
+  promptBrowse?: (request: BrowseRequest) => BrowseItem | null | Promise<BrowseItem | null>;
   promptUserForValues?: (resourceInfo: ResourceInfo[]) => Promise<ResourceConfig[]> | ResourceConfig[];
   promptMissingParameters?: (requests: ResourceMissingParameters[]) => Promise<unknown[][]> | unknown[][];
   promptVariable?: (request: VariablePromptRequest) => Promise<unknown> | unknown;
@@ -96,8 +95,8 @@ export class MockReporter implements Reporter {
     return this.config.promptMissingParameters(requests);
   }
 
-  async promptTemplateSelection(request: TemplateBrowserRequest): Promise<null | TemplateSummary> {
-    return (await this.config?.promptTemplateSelection?.(request)) ?? null;
+  async promptBrowse(request: BrowseRequest): Promise<BrowseItem | null> {
+    return (await this.config?.promptBrowse?.(request)) ?? null;
   }
 
   async promptOptions(message: string, options: string[]): Promise<number> {

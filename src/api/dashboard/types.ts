@@ -52,3 +52,16 @@ export interface TemplateList {
   // Number of matches (can be more than `templates`)
   total: number;
 }
+
+/** A resource of the registry, as listed by GET /v1/resources */
+export interface RegistryResourceSummary {
+  type: string;
+  description: null | string;
+  // ResourceCategory of @codifycli/schemas (ex: package-managers)
+  category: null | string;
+  keywords: string[];
+  // Darwin, Linux. Empty means every OS.
+  os: string[];
+  // Listed templates that use the resource
+  templateCount: number;
+}

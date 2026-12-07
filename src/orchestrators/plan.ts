@@ -14,6 +14,7 @@ import { createStartupShellScriptsIfNotExists } from '../utils/file.js';
 import { RunStats } from '../telemetry/run-stats.js';
 import { ValidateOrchestrator } from './validate.js';
 import { CodifySourceType, type TargetKind } from '../parser/resolver.js';
+import type { BrowseKind } from '../browse/browser.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 
 export interface PlanArgs {
@@ -39,8 +40,10 @@ export interface PlanArgs {
   approvedSecrets?: string[];
   // False for configs written by the Codify agent: they can't use saved variables or secrets
   allowSavedValues?: boolean;
-  // A target (or the current directory) without a config: let the user pick a template instead of failing
-  offerTemplateBrowser?: boolean;
+  // A target (or the current directory) without a config: let the user pick a template or a resource instead of failing
+  offerBrowser?: boolean;
+  // Open the browser right away (codify template, codify resource)
+  browse?: { kinds: BrowseKind[]; query?: string };
 }
 
 export interface PlanOrchestratorResponse {

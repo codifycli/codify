@@ -1,6 +1,6 @@
 import { config } from '../../config.js';
 import { LoginHelper } from '../../connect/login-helper.js';
-import { RemoteDocument, RegistryTemplate, TemplateList, TemplateSort } from './types.js';
+import { RegistryResourceSummary, RemoteDocument, RegistryTemplate, TemplateList, TemplateSort } from './types.js';
 import { UnauthorizedError } from '../../common/errors.js';
 import { parseTemplateRef } from '../../templates/template-ref.js';
 
@@ -87,6 +87,36 @@ export const DashboardApiClient = {
     }
 
     return await res.json() as TemplateList;
+  },
+
+  /**
+   * The resources of the registry (default plugin): description, category, keywords and the number of templates that
+   * use each one. Does not require login.
+   */
+  async listResources(options: { signal?: AbortSignal } = {}): Promise<RegistryResourceSummary[]> {
+    const params = new URLSearchParams();
+    if (config.isBeta) params.set('prerelease', 'true');
+
+    const query = params.size > 0 ? `?${params}` : '';
+    const res = await fetch(`${config.apiUrl}/v1/resources${query}`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      signal: options.signal,
+    });
+
+    if (!res.ok) {
+      throw new Error(`Unable to list resources: ${res.status}`);
+    }
+
+    const json = await res.json() as { resources?: Array<Record<string, unknown>> };
+    return (json.resources ?? []).map((row) => ({
+      type: String(row.type),
+      description: typeof row.description === 'string' ? row.description : null,
+      category: typeof row.category === 'string' ? row.category : null,
+      keywords: Array.isArray(row.keywords) ? row.keywords.filter((k): k is string => typeof k === 'string') : [],
+      os: Array.isArray(row.os) ? row.os.filter((o): o is string => typeof o === 'string') : [],
+      templateCount: Number(row.template_count ?? 0) || 0,
+    }));
   },
 
   /**

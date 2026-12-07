@@ -26,9 +26,8 @@ import { ProgressState, ProgressStatus } from '../components/progress/progress-d
 import { RenderStatus, store } from '../store/index.js';
 import { PromptType, RenderEvent, Reporter } from './reporter.js';
 import chalk from 'chalk';
-import type { TemplateSummary } from '../../api/dashboard/types.js';
 import { describeDestroySelection, type DestroyItemsRequest, type DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
-import type { TemplateBrowserRequest } from '../../templates/template-browser.js';
+import type { BrowseItem, BrowseRequest } from '../../browse/browser.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
@@ -225,24 +224,27 @@ export class DefaultReporter implements Reporter {
     return value;
   }
 
-  async promptTemplateSelection(request: TemplateBrowserRequest): Promise<null | TemplateSummary> {
+  async promptBrowse(request: BrowseRequest): Promise<BrowseItem | null> {
     // The chat drives its own UI, and without a terminal there are no keys to read
     if (this.embedded || !process.stdin.isTTY) {
       return null;
     }
 
     const previousRenderState = this.getRenderState();
-    const template = await this.updateStateAndAwaitEvent<null | TemplateSummary>(
-      () => this.updateRenderState(RenderStatus.PROMPT_TEMPLATE_BROWSER, request),
+    const item = await this.updateStateAndAwaitEvent<BrowseItem | null>(
+      () => this.updateRenderState(RenderStatus.PROMPT_BROWSER, request),
       RenderEvent.PROMPT_RESULT,
     );
 
-    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
-    if (template) {
-      ctx.log(`Template -> ${template.fullName}`);
+    // Cancelled: only a message or the error follows, so the progress isn't shown again
+    if (!item) {
+      await this.hide();
+      return null;
     }
 
-    return template;
+    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
+    ctx.log(item.kind === 'template' ? `Template -> ${item.template.fullName}` : `Resource -> ${item.resource.type}`);
+    return item;
   }
 
   async promptDestroyItems(request: DestroyItemsRequest): Promise<DestroyItemsSelection | null> {
