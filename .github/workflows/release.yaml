@@ -1,4 +1,5 @@
-# Builds, signs, notarizes and uploads the CLI from any branch: Actions > Release > Run workflow.
+# Builds, signs, notarizes and uploads the CLI from any branch: Actions > Release > Run workflow, or a
+# `/release <version> [none|beta|stable]` comment on a pull request (release-comment.yaml).
 # The same steps as `npm run deploy` on a Mac (scripts/pkg.ts, notarize.sh, upload.sh), then optionally promotes the
 # release to a channel (what `codify update` and the install scripts download).
 #
