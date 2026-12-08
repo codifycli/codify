@@ -91,11 +91,13 @@ export const DashboardApiClient = {
 
   /**
    * The resources of the registry (default plugin): description, category, keywords and the number of templates that
-   * use each one. Does not require login.
+   * use each one. With `os`, only the templates for that OS are counted. Does not require login.
    */
-  async listResources(options: { signal?: AbortSignal } = {}): Promise<RegistryResourceSummary[]> {
+  async listResources(options: { os?: 'Darwin' | 'Linux'; signal?: AbortSignal } = {}): Promise<RegistryResourceSummary[]> {
     const params = new URLSearchParams();
     if (config.isBeta) params.set('prerelease', 'true');
+    // The template counts (popularity) of that OS only: homebrew is used by most macOS templates, few Linux ones
+    if (options.os) params.set('os', options.os);
 
     const query = params.size > 0 ? `?${params}` : '';
     const res = await fetch(`${config.apiUrl}/v1/resources${query}`, {
