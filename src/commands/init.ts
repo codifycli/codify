@@ -7,11 +7,13 @@ import { Flags } from '@oclif/core';
 export default class Init extends BaseCommand {
   static strict = false;
 
-  static override description =
-`A helper to quickly get started with Codify.
+  static override summary = 'Start a codify file from what is installed on this machine.'
 
-Use this command to automatically generate Codify configs based on
-the currently installed system resources. By default, the new file 
+  static override description =
+`Start a codify file from what is installed on this machine.
+
+Codify looks at the tools, apps and settings installed here and
+generates a codify file that declares them. By default, the new file
 will be written to ${chalk.bold.bgMagenta(' ~/codify.jsonc ')}.
 
 For more information, visit: https://codifycli.com/docs/commands/init`
