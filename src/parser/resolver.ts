@@ -318,10 +318,16 @@ export const CodifyResolver = {
   async resolveFallback(dir: string, args: ResolveArgs, reporter: Reporter): Promise<CodifySource | null> {
     const error = NoCodifyFilesError.emptyDir(path.resolve(dir));
     // Only for the current directory: a directory passed with --path is most likely a mistyped path
+    // The browser is where a bare `codify apply` starts, so it opens without the error above it
     if (args.offerBrowser && !args.location) {
-      return CodifyResolver.offerBrowser({
+      const source = await CodifyResolver.browse({
         getResourceDefinitions: args.getResourceDefinitions, kinds: ['setup', 'template', 'resource'], reporter,
-      }, error);
+      });
+      if (!source) {
+        throw error;
+      }
+
+      return source;
     }
 
     if (LoginHelper.get()?.isLoggedIn) {
