@@ -62,6 +62,6 @@ export interface RegistryResourceSummary {
   keywords: string[];
   // Darwin, Linux. Empty means every OS.
   os: string[];
-  // Listed templates that use the resource
+  // Listed templates that use the resource (for the OS asked for, if any)
   templateCount: number;
 }

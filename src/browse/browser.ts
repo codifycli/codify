@@ -66,7 +66,7 @@ export const Browser = {
     // The registry's metadata is loaded once: searching resources is local
     let catalog: Promise<ResourceSummary[]> | undefined;
     const loadCatalog = async () => {
-      catalog ??= DashboardApiClient.listResources()
+      catalog ??= DashboardApiClient.listResources({ os })
         // Offline: the resources of the plugins, without descriptions or categories
         .catch(() => [])
         .then((registry) => ResourceCatalog.build(definitions, registry, os));
