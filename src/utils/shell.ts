@@ -40,12 +40,25 @@ export const ShellUtils = {
     return os.platform() === 'linux';
   },
 
+  /** Fails when the shell prints anything on startup, or waits for input (see checkShell) */
   async validateShell(): Promise<void> {
+    const { startupOutput } = await ShellUtils.checkShell();
+    if (startupOutput !== null) {
+      throw new ShellValidationError(false, startupOutput, ShellUtils.getShellRcFiles());
+    }
+  },
+
+  /**
+   * Starts the user's interactive shell like plugins do. Throws ShellValidationError when it doesn't finish (it waits
+   * for input); resolves what it printed on startup (null: nothing). Plugins built with plugin-core >= 3.1 drop that
+   * output from their commands' output, so it only matters for older ones (PluginManager.ignoresShellStartupOutput).
+   */
+  async checkShell(): Promise<{ startupOutput: null | string }> {
     const SENTINEL = 'CODIFY_SHELL_CHECK_OK';
     const shell = ShellUtils.getDefaultShell();
     const output: string[] = [];
 
-    await new Promise<void>((resolve, reject) => {
+    return new Promise<{ startupOutput: null | string }>((resolve, reject) => {
       const mPty = pty.spawn(shell, ['-i', '-c', `echo '${SENTINEL}'`], {
         cols: 80,
         rows: 24,
@@ -70,12 +83,7 @@ export const ShellUtils = {
           .filter(Boolean)
           .filter((l) => !l.includes(`echo '${SENTINEL}'`) && l !== SENTINEL);
 
-        const matchesSentinel = lines.length === 0;
-        if (!matchesSentinel) {
-          reject(new ShellValidationError(false, lines.join('\n'), ShellUtils.getShellRcFiles()));
-        } else {
-          resolve();
-        }
+        resolve({ startupOutput: lines.length === 0 ? null : lines.join('\n') });
       });
     });
   },

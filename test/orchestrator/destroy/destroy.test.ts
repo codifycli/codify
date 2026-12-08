@@ -41,6 +41,7 @@ vi.mock('../../../src/utils/shell.js', async (importOriginal) => {
     ShellUtils: {
       ...actual.ShellUtils,
       validateShell: vi.fn(async () => {}),
+      checkShell: vi.fn(async () => ({ startupOutput: null })),
     },
   }
 })

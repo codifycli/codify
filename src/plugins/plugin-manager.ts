@@ -38,6 +38,8 @@ export class PluginManager {
 
   private plugins = new Map<PluginName, Plugin>()
   private resourceToPluginMapping = new Map<string, string>()
+  // Plugins whose commands never return what the shell prints on startup (plugin-core >= 3.1)
+  private pluginsIgnoringStartupOutput = new Set<PluginName>()
   private pluginToResourceMapping = new Map<string, string[]>()
   private resourceDefinitions = new Map<string, ResourceDefinition>()
   // Plugins loaded from a file path (local development or a private plugin) instead of the registry
@@ -296,10 +298,23 @@ export class PluginManager {
     return PluginResolver.resolveAll(pluginDefinitions);
   }
 
+  /**
+   * True when every plugin drops the shell's startup output (a greeting printed by an rc file) from its commands'
+   * output. Then that output can't be mistaken for a version or a package name, and the shell check lets it pass.
+   */
+  ignoresShellStartupOutput(): boolean {
+    return [...this.plugins.keys()].every((name) => this.pluginsIgnoringStartupOutput.has(name));
+  }
+
   private async initializePlugins(plugins: Plugin[], secureMode: boolean, verbosityLevel: number): Promise<Map<string, ResourceDefinition>> {
     const responses = await Promise.all(
       plugins.map(async (p) => {
         const initializeResult = await p.initialize(secureMode, verbosityLevel);
+        // Not in @codifycli/schemas yet
+        if ((initializeResult as { ignoresShellStartupOutput?: unknown }).ignoresShellStartupOutput === true) {
+          this.pluginsIgnoringStartupOutput.add(p.name);
+        }
+
         return [p.name, initializeResult.resourceDefinitions] as const
       })
     );
