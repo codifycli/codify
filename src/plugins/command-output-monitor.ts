@@ -20,10 +20,11 @@ export const COMMAND_STOP_MESSAGE_CMD = 'commandStop';
  */
 export const OUTPUT_MESSAGE_CMD = 'output';
 
-/** A resource apply taking longer than this is "taking a while" (its preview says so) */
+/** A resource apply taking longer than this is "taking a while" (the Plain reporter prints it) */
 export const SLOW_RESOURCE_AFTER_MS = 60_000;
 
-/** Previews show up after this, so quick resources and checks don't flash on screen */
+/** Output previews (and the plan's commands) show up after this, so quick resources and checks don't flash on screen. A
+ * resource's command is shown as soon as it starts. */
 export const PREVIEW_AFTER_MS = 500;
 
 /** Silence after a line that looks like a prompt before warning that the command may be waiting for input */
@@ -53,7 +54,7 @@ export interface SlowResourceState {
   resourceId: string;
   /** When the resource apply started */
   startedAt: number;
-  /** The command running now, if any */
+  /** The command running now, else the last one the resource ran (it can't be typed into or stopped then) */
   command?: { acceptsInput: boolean; canStop: boolean; command: string; startedAt: number };
   /** Last lines of output, including the line in progress */
   lines: string[];
@@ -68,11 +69,12 @@ export interface SlowResourceState {
  *
  * - Verbose mode: all output is shown (Event.OUTPUT) as the lines a terminal would end up showing (TerminalLines):
  *   spinners and progress bars only show their final state instead of a line per redraw.
- * - Otherwise output is hidden, and the last RECENT_LINES lines of the resource being applied are kept. After
- *   PREVIEW_AFTER_MS its state (Event.SLOW_RESOURCE) is a preview of the command and its last lines under the resource
- *   in the progress view, and the user can interact with the command (attach) or stop it. After SLOW_RESOURCE_AFTER_MS,
- *   or when the output stops on a prompt for PROMPT_IDLE_MS, the resource becomes "slow" (the preview says so; the
- *   Plain reporter only prints slow resources). The state is cleared when the resource finishes.
+ * - Otherwise output is hidden, and the last RECENT_LINES lines of the resource being applied are kept. Its state
+ *   (Event.SLOW_RESOURCE) is a preview under the resource in the progress view: the command it runs, from the moment
+ *   it starts until the next one, and its last lines (after PREVIEW_AFTER_MS). The user can interact with the command
+ *   (attach) or stop it. After SLOW_RESOURCE_AFTER_MS, or when the output stops on a prompt for PROMPT_IDLE_MS, the
+ *   resource becomes "slow" (the Plain reporter only prints slow resources). The state is cleared when the resource
+ *   finishes.
  * - During a plan (watchCommands), the last PREVIEW_LINES commands started are published (Event.COMMAND_PREVIEW):
  *   plans run their checks in parallel, so their output would be mixed.
  * - While attached, the output of the command is shown as it comes (the reporter hands the terminal to it).
@@ -243,6 +245,8 @@ class WatchedResource {
   private visible = false;
   private waitingForInput = false;
   private stopped = false;
+  /** The command the resource ran last: shown until the next one starts */
+  private lastCommand: SlowResourceState['command'];
   private showTimer: NodeJS.Timeout | undefined;
   private slowTimer: NodeJS.Timeout | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
@@ -283,12 +287,9 @@ class WatchedResource {
 
     this.logLines.push(line);
     trim(this.logLines, LOG_LINES);
-    if (hasTerminal) {
-      // The command writes to the terminal itself: the preview is hidden right away
-      this.publishNow();
-    } else {
-      this.schedulePublish();
-    }
+    // The command is shown as soon as it starts (or the preview is hidden right away when it writes to the terminal)
+    this.visible = !hasTerminal || this.visible;
+    this.publishNow();
   }
 
   commandChanged(): void {
@@ -394,6 +395,10 @@ class WatchedResource {
       return;
     }
 
+    if (!this.visible) {
+      return;
+    }
+
     const command = this.monitor.currentCommand();
     // The user is interacting with the command (stdin: true): it has the terminal, the preview comes back after it
     if (command?.hasTerminal) {
@@ -401,13 +406,19 @@ class WatchedResource {
       return;
     }
 
+    if (command) {
+      this.lastCommand = { acceptsInput: false, canStop: false, command: command.command, startedAt: command.startedAt };
+    }
+
     this.monitor.publish({
-      command: command && {
-        acceptsInput: Boolean(command.write),
-        canStop: Boolean(command.stop),
-        command: command.command,
-        startedAt: command.startedAt,
-      },
+      command: command
+        ? {
+          acceptsInput: Boolean(command.write),
+          canStop: Boolean(command.stop),
+          command: command.command,
+          startedAt: command.startedAt,
+        }
+        : this.lastCommand,
       lines: this.recentLines(),
       resourceId: this.id,
       slow: this.slow,
