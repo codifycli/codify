@@ -64,7 +64,7 @@ For more information, visit: https://codifycli.com/docs/commands/resource
    */
   private async list(query: string | undefined, json: boolean): Promise<void> {
     const os = currentOs();
-    const registry = (await DashboardApiClient.listResources())
+    const registry = (await DashboardApiClient.listResources({ os }))
       // Core blocks (variable, notice, ...) are in the registry too, but are only used in files
       .filter((r) => !CORE_BLOCKS.has(r.type))
       .filter((r) => !os || r.os.length === 0 || r.os.includes(os));
