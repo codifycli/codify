@@ -66,6 +66,7 @@ For more information, visit: https://codifycli.com/docs/commands/destory`
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
       rememberAnswers: true,
+      offerDiagnosis: true,
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
       typeIds: args,
       path: flags.path,

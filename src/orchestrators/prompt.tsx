@@ -4,7 +4,7 @@ import SelectInput from '../ui/components/widgets/SelectInput.js';
 import React from 'react';
 
 import { AgentApi, AgentApiError, type AgentThread } from '../prompt/agent-api.js';
-import { PromptAuth } from '../prompt/auth.js';
+import { type AgentAuth, PromptAuth } from '../prompt/auth.js';
 import { ToolHost } from '../prompt/tool-host.js';
 import { ChatApp } from '../prompt/ui/chat-app.js';
 
@@ -13,6 +13,12 @@ export interface PromptArgs {
   resume?: boolean;
   /** Send this as the first message */
   prompt?: string;
+  /** Shown instead of `prompt` in the transcript */
+  promptSummary?: string;
+  /** `diagnose`: started after a failed apply to diagnose it */
+  mode?: 'diagnose';
+  /** Credentials to use (default: the login, else an anonymous session) */
+  auth?: AgentAuth;
 }
 
 export const PromptOrchestrator = {
@@ -21,7 +27,7 @@ export const PromptOrchestrator = {
       throw new Error('codify prompt needs an interactive terminal.');
     }
 
-    const auth = await PromptAuth.get();
+    const auth = args.auth ?? await PromptAuth.get();
     const api = new AgentApi(auth);
 
     let thread: AgentThread | undefined;
@@ -39,6 +45,8 @@ export const PromptOrchestrator = {
         host={host}
         initialMessages={initialMessages}
         initialPrompt={args.prompt}
+        initialPromptSummary={args.promptSummary}
+        mode={args.mode}
         threadId={thread?.id}
       />,
       // Always interactive: we checked for a TTY above. Ink otherwise switches to non-interactive output whenever

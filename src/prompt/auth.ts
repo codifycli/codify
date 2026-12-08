@@ -46,6 +46,25 @@ export const PromptAuth = {
     return { token: session.accessToken, userId: session.userId, isAnonymous: true };
   },
 
+  /**
+   * The credentials the user already has (logged in, or a saved anonymous session), without creating an anonymous
+   * session. Undefined when there are none.
+   */
+  async existing(): Promise<AgentAuth | undefined> {
+    const login = await LoginHelper.load();
+    if (login.isLoggedIn && login.credentials) {
+      return { token: login.credentials.accessToken, userId: login.credentials.userId, isAnonymous: false };
+    }
+
+    if (!(await readAnonymousSession())) return undefined;
+    try {
+      const session = await this.getAnonymousSession();
+      return { token: session.accessToken, userId: session.userId, isAnonymous: true };
+    } catch {
+      return undefined;
+    }
+  },
+
   async getAnonymousSession(now = Date.now() / 1000): Promise<AnonymousSession> {
     const existing = await readAnonymousSession();
     if (existing && existing.expiresAt - EXPIRY_MARGIN_SECONDS > now) {

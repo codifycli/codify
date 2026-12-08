@@ -1,4 +1,5 @@
 import { InitializationResult, PluginInitOrchestrator } from '../common/initialize-plugins.js';
+import { DiagnoseOffer } from '../diagnose/diagnose-offer.js';
 import { RunStats } from '../telemetry/run-stats.js';
 import { Plan } from '../entities/plan.js';
 import { Project } from '../entities/project.js';
@@ -17,6 +18,8 @@ import type { ResolvedVariable } from '../variables/variable-resolver.js';
 
 export interface DestroyArgs {
   typeIds: string[];
+  // After failures, offer to diagnose them with the Codify agent (the destroy command, interactive only)
+  offerDiagnosis?: boolean;
   path?: string;
   secureMode?: boolean;
   verbosityLevel?: number;
@@ -111,6 +114,11 @@ export class DestroyOrchestrator {
 
       await reporter.displayApplyComplete(applyResult);
       RunStats.recordApplyResult(filteredPlan, applyResult, pluginManager);
+
+      if (args.offerDiagnosis && applyResult.isPartialFailure()) {
+        inhibitor?.stop();
+        await DiagnoseOffer.run({ operation: 'destroy', plan: filteredPlan, pluginManager, reporter, result: applyResult });
+      }
 
       return applyResult.isPartialFailure() ? 'failed' : 'destroyed';
     } finally {

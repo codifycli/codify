@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 export type ScriptChunk =
   | { input: unknown; name: string; id: string; type: 'server-tool' | 'tool' }
-  | { text: string; type: 'error' | 'text' };
+  | { text: string; type: 'error' | 'text' | 'tripwire' };
 
 export interface RecordedRequest {
   method: string;
@@ -50,6 +50,14 @@ export async function startFakeAgent(script: ScriptChunk[][]) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' });
       const write = (chunk: object) => res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       write({ type: 'start', messageId: `assistant-${assistantCount}` });
+      // A processor that aborts the run (the usage limit): the server sends its reason as an error, without a step
+      if (chunks[0]?.type === 'tripwire') {
+        write({ type: 'error', errorText: chunks[0].text });
+        write({ type: 'finish', finishReason: 'other' });
+        res.end('data: [DONE]\n\n');
+        return;
+      }
+
       write({ type: 'start-step' });
       for (const chunk of chunks) {
         switch (chunk.type) {
