@@ -9,6 +9,7 @@ import { buildDiagnoseMessage, buildShellDiagnoseMessage, diagnoseSummary } from
 import { DiagnoseOffer, limitHint } from '../../src/diagnose/diagnose-offer.js';
 import { allowanceText, diagnosePrivacyNote, diagnoseQuestion } from '../../src/diagnose/diagnose-request.js';
 import { DiagnoseSettings } from '../../src/diagnose/diagnose-settings.js';
+import { Settings } from '../../src/settings/settings.js';
 
 function failure(type: string, message: string, logs: string[] = []): PluginError {
   const error = new PluginError('default', type, { errorType: 'unknown', message });
@@ -105,6 +106,7 @@ describe('DiagnoseOffer', () => {
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'codify-diagnose-'));
     process.env.HOME = home;
+    Settings.useFile(path.join(home, 'settings.json'));
     process.stdin.isTTY = true;
     process.stdout.isTTY = true;
     delete process.env.CI;
@@ -112,6 +114,7 @@ describe('DiagnoseOffer', () => {
 
   afterEach(async () => {
     process.env.HOME = originalHome;
+    Settings.useFile(undefined);
     process.stdin.isTTY = tty.stdin;
     process.stdout.isTTY = tty.stdout;
     if (tty.ci !== undefined) process.env.CI = tty.ci;

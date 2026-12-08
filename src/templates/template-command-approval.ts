@@ -7,6 +7,7 @@ import { TemplateCommandsDeclinedError } from '../common/errors.js';
 import { Project } from '../entities/project.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { ctx } from '../events/context.js';
+import { Settings } from '../settings/settings.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 
 /**
@@ -133,7 +134,9 @@ export const TemplateCommandApproval = {
     }
 
     const storePath = args.storePath ?? TemplateCommandApproval.defaultStorePath();
-    const store = await readStore(storePath);
+    // With the Approvals setting on "Ask every time", nothing is read or remembered
+    const remember = Settings.get('approvals') === 'remember';
+    const store: ApprovalStoreFile = remember ? await readStore(storePath) : { approvals: {}, version: 1 };
     const unapproved = resources.filter((r) => !store.approvals[approvalKey(r)]);
     if (unapproved.length === 0) {
       return;
@@ -153,7 +156,7 @@ export const TemplateCommandApproval = {
       };
     }
 
-    await writeStore(storePath, store);
+    if (remember) await writeStore(storePath, store);
   },
 
   /**

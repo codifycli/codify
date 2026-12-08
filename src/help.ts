@@ -7,6 +7,7 @@ enum HelpSection {
   INSTALL = 'INSTALL',
   CONFIG = 'CODIFY FILES',
   CLOUD = 'CLOUD',
+  GENERAL = 'GENERAL',
 }
 
 // Installing things (the catalog and the agent) first, then the commands that work with codify files
@@ -31,7 +32,11 @@ const HelpOrganization = {
     'logout',
     'edit',
     'connect',
-  ]
+  ],
+  [HelpSection.GENERAL]: [
+    'settings',
+    'update',
+  ],
 }
 
 export default class CustomHelp extends Help {

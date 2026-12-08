@@ -6,10 +6,11 @@ import path from 'node:path';
 import { config, VERSION } from '../config.js';
 import { LoginHelper } from '../connect/login-helper.js';
 import { ctx } from '../events/context.js';
+import { Settings } from '../settings/settings.js';
 
 export const TELEMETRY_NOTICE = `Codify collects anonymous usage stats to help improve the tool.
 We never collect your configs, file paths or parameter values.
-To opt out, run \`codify telemetry disable\` or set DO_NOT_TRACK=1.`;
+To opt out, turn off Usage stats in \`codify settings\` or set DO_NOT_TRACK=1.`;
 
 export const INSTALL_ID_HEADER = 'X-Codify-Install-Id';
 
@@ -30,7 +31,6 @@ export type TelemetryEvent = {
 }
 
 type TelemetryState = {
-  disabled?: boolean;
   installId?: string;
   noticeShown?: boolean;
 }
@@ -49,7 +49,7 @@ function isSet(name: string): boolean {
  * by the CLI: when logged in, the API reads it from the verified access token. Events are sent to the Codify API, which
  * forwards them to Mixpanel without the IP address.
  *
- * Off with `codify telemetry disable`, DO_NOT_TRACK=1 or CODIFY_TELEMETRY_DISABLED=1. CODIFY_TELEMETRY_DEBUG=1 prints
+ * Off with the Usage stats setting (`codify settings`), DO_NOT_TRACK=1 or CODIFY_TELEMETRY_DISABLED=1. CODIFY_TELEMETRY_DEBUG=1 prints
  * every event (to stderr) instead of sending it.
  */
 export class Telemetry {
@@ -62,24 +62,17 @@ export class Telemetry {
   constructor(
     private readonly statePath = path.join(os.homedir(), '.codify', 'telemetry.json'),
     private readonly fetchImpl: typeof fetch = async (input, init) => fetch(input, init),
-    private readonly env: () => { debug: boolean; disabledByEnv: boolean } = () => ({
+    private readonly env: () => { debug: boolean; disabledByEnv: boolean; disabledBySetting?: boolean } = () => ({
       debug: isSet('CODIFY_TELEMETRY_DEBUG'),
       disabledByEnv: isSet('DO_NOT_TRACK') || isSet('CODIFY_TELEMETRY_DISABLED') || Boolean(process.env.VITEST),
+      disabledBySetting: Settings.get('usage-stats') === 'off',
     }),
   ) {}
 
-  /** Off when disabled by the user, an env var, or under tests. */
+  /** Off when turned off in the settings, by an env var, or under tests. */
   get enabled(): boolean {
-    return !this.env().disabledByEnv && !this.readState().disabled;
-  }
-
-  /** Whether the user turned it off with `codify telemetry disable` (env vars aside) */
-  get disabledByUser(): boolean {
-    return Boolean(this.readState().disabled);
-  }
-
-  get disabledByEnv(): boolean {
-    return this.env().disabledByEnv;
+    const env = this.env();
+    return !env.disabledByEnv && !env.disabledBySetting;
   }
 
   get installId(): string {
@@ -98,15 +91,6 @@ export class Telemetry {
    */
   installIdHeader(): Record<string, string> {
     return this.enabled ? { [INSTALL_ID_HEADER]: this.installId } : {};
-  }
-
-  setDisabled(disabled: boolean): void {
-    this.readState().disabled = disabled;
-    if (disabled) {
-      this.queue = [];
-    }
-
-    this.writeState();
   }
 
   /**

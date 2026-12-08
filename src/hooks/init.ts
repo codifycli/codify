@@ -24,6 +24,7 @@ import {
 import { createDebug } from '../utils/debug.js';
 import { onFinalExit } from '../utils/on-final-exit.js';
 import { configureProxyFromEnv } from '../utils/proxy.js';
+import { Settings } from '../settings/settings.js';
 
 const debug = createDebug('codify:update');
 
@@ -40,7 +41,7 @@ const hook: Hook.Init = async function (opts) {
     debug(`update notice: ${(error as Error).message}`);
   }
 
-  if (opts.config.scopedEnvVarTrue('DISABLE_AUTOUPDATE')) {
+  if (opts.config.scopedEnvVarTrue('DISABLE_AUTOUPDATE') || Settings.get('auto-update') === 'off') {
     return;
   }
 
@@ -94,7 +95,8 @@ const hook: Hook.Init = async function (opts) {
  * Only for installed CLIs (not `bin/dev.js`), in a terminal, outside CI and without `--output json`.
  */
 async function setUpUpdateNotice(config: Interfaces.Config, argv: string[]): Promise<void> {
-  const isDisabled = Boolean(process.env.CI) || config.scopedEnvVarTrue('DISABLE_UPDATE_NOTIFIER');
+  const isDisabled = Boolean(process.env.CI) || config.scopedEnvVarTrue('DISABLE_UPDATE_NOTIFIER')
+    || Settings.get('update-notice') === 'off';
   if (!process.stderr.isTTY || !config.binPath || isDisabled || isJsonOutput(argv)) {
     return;
   }

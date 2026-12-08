@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { Settings } from '../settings/settings.js';
 import { createDebug } from '../utils/debug.js';
 import { compareVersions, parseVersion } from '../utils/semver.js';
 
@@ -94,8 +95,12 @@ export function stripSha(version: string): string {
   return version.replace(/-[\da-f]{7,40}$/u, '');
 }
 
-/** The channel of the installed CLI (the `channel` file written by updates), stable by default */
+/**
+ * The channel to update to: the Channel setting (`codify settings`) when it was saved, else the `channel` file written
+ * by updates, stable by default
+ */
 export async function readChannel(dataDir: string): Promise<string> {
+  if (Settings.isSaved('channel')) return Settings.get('channel');
   const channelPath = path.join(dataDir, 'channel');
   return existsSync(channelPath) ? (await readFile(channelPath, 'utf8')).trim() || 'stable' : 'stable';
 }

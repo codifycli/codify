@@ -16,6 +16,7 @@ import { createGunzip } from 'node:zlib';
 import { PluginCache } from '../plugins/plugin-cache.js';
 import { createDebug } from '../utils/debug.js';
 import { compareVersions, parseVersion } from '../utils/semver.js';
+import { Settings } from '../settings/settings.js';
 import { extractTar } from './tar.js';
 import { determineCurrentVersion, readChannel, updateVersionCheck } from './update-notice.js';
 
@@ -377,6 +378,10 @@ async function waitUntilInactive(cacheDir: string): Promise<void> {
 
 async function setChannel(channel: string, dataDir: string): Promise<void> {
   await writeFile(path.join(dataDir, 'channel'), channel, 'utf8');
+  // `codify update <channel>` also changes the Channel setting, so the next updates stay on it
+  if (Settings.definition('channel')?.options.some((o) => o.value === channel)) {
+    Settings.set('channel', channel);
+  }
 }
 
 async function determineChannel(config: Interfaces.Config, version?: string): Promise<string> {

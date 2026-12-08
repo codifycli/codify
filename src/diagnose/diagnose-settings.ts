@@ -1,35 +1,17 @@
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { Settings } from '../settings/settings.js';
 
-interface Settings {
-  /** The user picked "Don't ask again" */
-  disabled?: boolean;
-}
-
-export function diagnoseSettingsPath(): string {
-  return path.join(os.homedir(), '.codify', 'diagnose.json');
-}
-
-/** Whether to offer AI diagnoses after a failed apply. `CODIFY_DISABLE_DIAGNOSE=1` and "Don't ask again" turn it off. */
+/**
+ * Whether to offer AI diagnoses after a failed apply: the "Offer AI diagnosis" setting (`codify settings`), which
+ * "No, don't ask again" turns off. `CODIFY_DISABLE_DIAGNOSE=1` turns it off too. ~/.codify/diagnose.json, where it was
+ * stored before, is still read until the setting is saved.
+ */
 export const DiagnoseSettings = {
   async isDisabled(): Promise<boolean> {
     if (process.env.CODIFY_DISABLE_DIAGNOSE === '1') return true;
-    return (await read()).disabled === true;
+    return Settings.get('ai-diagnosis') === 'off';
   },
 
   async disable(): Promise<void> {
-    const file = diagnoseSettingsPath();
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, JSON.stringify({ ...(await read()), disabled: true }, null, 2));
+    Settings.set('ai-diagnosis', 'off');
   },
 };
-
-async function read(): Promise<Settings> {
-  try {
-    const parsed = JSON.parse(await fs.readFile(diagnoseSettingsPath(), 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed as Settings : {};
-  } catch {
-    return {};
-  }
-}

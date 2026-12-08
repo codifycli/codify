@@ -2,6 +2,7 @@ import { Args } from '@oclif/core';
 import chalk from 'chalk';
 
 import { isAutoApproveAll } from '../common/approval-flags.js';
+import { Settings } from '../settings/settings.js';
 import { BaseCommand } from '../common/base-command.js';
 import { loadRunValues } from '../common/variable-flags.js';
 import { DestroyOrchestrator } from '../orchestrators/destroy.js';
@@ -53,7 +54,7 @@ For more information, visit: https://codifycli.com/docs/commands/uninstall`
       path: flags.path,
       autoApprove: flags.yes,
       autoApproveAll: isAutoApproveAll(flags, raw),
-      allowSleep: flags['allow-sleep'],
+      allowSleep: flags['allow-sleep'] || Settings.get('keep-awake') === 'off',
     }, this.reporter)
 
     await this.trackCompleted(

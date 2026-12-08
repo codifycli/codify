@@ -3,6 +3,7 @@ import type { RegistryTemplate } from '../api/dashboard/types.js';
 import { config } from '../config.js';
 import { LoginHelper } from '../connect/login-helper.js';
 import { ctx } from '../events/context.js';
+import { Settings } from '../settings/settings.js';
 
 export type UsedTemplate = {
   fullName: string;
@@ -25,11 +26,12 @@ function isSet(name: string): boolean {
  *
  * Only the template, its version and the result are sent (with the user's login when logged in, so they can review
  * the template). Nothing about the machine or the config. Turned off with DO_NOT_TRACK=1 or
- * CODIFY_DISABLE_TEMPLATE_STATS=1. Dashboard documents used as templates are never reported.
+ * CODIFY_DISABLE_TEMPLATE_STATS=1 or the Template stats setting. Dashboard documents used as templates are never reported.
  */
 export class TemplateUsage {
   static get enabled(): boolean {
-    return !isSet('DO_NOT_TRACK') && !isSet('CODIFY_DISABLE_TEMPLATE_STATS') && !process.env.VITEST;
+    return !isSet('DO_NOT_TRACK') && !isSet('CODIFY_DISABLE_TEMPLATE_STATS') && !process.env.VITEST
+      && Settings.get('template-stats') !== 'off';
   }
 
   private readonly used = new Map<string, UsedTemplate>();

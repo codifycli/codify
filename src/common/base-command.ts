@@ -6,6 +6,7 @@ import { CommandRequestData, PressKeyToContinueRequestData } from '@codifycli/sc
 import { LoginHelper } from '../connect/login-helper.js';
 import { ctx, Event } from '../events/context.js';
 import { LoginOrchestrator } from '../orchestrators/login.js';
+import { Settings } from '../settings/settings.js';
 import { type CommandOutcome, RunStats, flagNamesFromArgv } from '../telemetry/run-stats.js';
 import { telemetry } from '../telemetry/telemetry.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
@@ -49,7 +50,7 @@ export abstract class BaseCommand extends Command {
     }
 
     // Set before the first progress event (the plugin manager sets it again from the same flags)
-    if (flags.debug || (flags as { verbose?: boolean }).verbose) {
+    if (flags.debug || (flags as { verbose?: boolean }).verbose || Settings.get('command-output') === 'verbose') {
       VerbosityLevel.set(3);
     }
 
@@ -57,9 +58,11 @@ export abstract class BaseCommand extends Command {
     this.reporter = this.createReporter(reporterType)
 
     let cachedSudoPassword: string | null = flags.sudoPassword ?? null;
+    // --secure, or the "Ask every time" setting: the sudo password is never cached
+    const askSudoEveryTime = flags.secure || Settings.get('sudo-password') === 'every-time';
 
     // Secure mode never caches the sudo password, so no cache is registered with the reporter
-    if (this.reporter instanceof DefaultReporter && !flags.secure) {
+    if (this.reporter instanceof DefaultReporter && !askSudoEveryTime) {
       if (cachedSudoPassword !== null) {
         this.reporter.setSudoPasswordCached();
       }
@@ -82,7 +85,7 @@ export abstract class BaseCommand extends Command {
         let password = undefined;
         // Nothing to ask when Codify runs as root or sudo doesn't need a password (spawnSafe runs it without one)
         if ((data.options.requiresRoot || data.options.requiresSudoAskpass) && !(await SudoUtils.isPasswordless())) {
-          if (flags.secure || cachedSudoPassword === null) {
+          if (askSudoEveryTime || cachedSudoPassword === null) {
             password = (await this.reporter.promptSudo(pluginName, data))
           } else {
             password = cachedSudoPassword
