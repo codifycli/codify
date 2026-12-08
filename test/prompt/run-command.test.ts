@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { runCommandTool, type RunCommandHost } from '../../src/prompt/tools/run-command.js';
+import { SudoUtils } from '../../src/utils/sudo.js';
 
 function host(overrides: Partial<RunCommandHost> = {}): RunCommandHost {
   return {
@@ -37,11 +38,24 @@ describe('runCommandTool', () => {
   });
 
   it('asks for approval and a password before sudo, and stops without a password', async () => {
+    vi.spyOn(SudoUtils, 'isPasswordless').mockResolvedValueOnce(false);
     const h = host({ requestApproval: vi.fn(async () => true) });
     const result = await runCommandTool({ command: 'sudo ls /' }, h);
     expect(h.requestApproval).toHaveBeenCalledWith(expect.objectContaining({ asRoot: true }));
     expect(h.getSudoPassword).toHaveBeenCalledWith('ls /');
     expect(result.declined).toMatch(/password/);
+  });
+
+  it('does not ask for a password when sudo needs none (root, NOPASSWD)', async () => {
+    vi.spyOn(SudoUtils, 'isPasswordless').mockResolvedValue(true);
+    vi.spyOn(SudoUtils, 'isRoot').mockReturnValue(true);
+    const h = host({ requestApproval: vi.fn(async () => true) });
+    const result = await runCommandTool({ command: 'sudo echo codify-root' }, h);
+    expect(h.requestApproval).toHaveBeenCalledWith(expect.objectContaining({ asRoot: true }));
+    expect(h.getSudoPassword).not.toHaveBeenCalled();
+    expect(result.declined).toBeUndefined();
+    expect(result.output).toContain('codify-root');
+    vi.restoreAllMocks();
   });
 
   it('refuses sudo in the middle of a command without asking', async () => {
