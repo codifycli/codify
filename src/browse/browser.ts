@@ -49,6 +49,8 @@ export type BrowseView = {
 /** Items of the All tab's Popular sections, per kind */
 const POPULAR_IN_ALL = 5;
 /** The most recent setups in the All tab (the Your setups tab has every one) */
+// In the All tab, matches of the first kind kept above the other kind's matches by name
+const LEADING_MATCHES = 3;
 const SETUPS_IN_ALL = 3;
 
 export const LOGIN_HINT = 'Your saved setups show here once you log in: codify login';
@@ -115,7 +117,8 @@ export const Browser = {
    * The sections of a tab. Your setups tab: the user's own, then the ones shared with them (or the results). Templates
    * tab: Popular, then every template (or the results). Resources tab: by category (or the results). All tab: the most
    * recent setups (the default first), then the popular templates and resources; when searching, the matching setups
-   * first, then the matches of the other kinds, the kind with an exact match first.
+   * first, then the matches of the other kinds, the kind with an exact match first (only its best 3 when the other kind
+   * also has a match by name; the rest after it).
    */
   view(
     tab: BrowseTab,
@@ -143,12 +146,24 @@ export const Browser = {
     const setupMatches = trimmed && setups?.searched ? setups.setups : [];
     const setupSection = section('Your setups', setupMatches.map(setupItem));
     if (setupMatches.length > 0 || templateMatches.length > 0 || resourceMatches.length > 0) {
-      const templateSection = section('Templates', exactFirst(templateMatches.map(templateItem), trimmed));
-      const resourceSection = section('Resources', resourceMatches.map(resourceItem));
-      const isResourceFirst = resourceMatches.some((r) => isExact(resourceItem(r), trimmed))
-        && templateMatches.every((t) => !isExact(templateItem(t), trimmed));
+      const templateItems = exactFirst(templateMatches.map(templateItem), trimmed);
+      const resourceItems = resourceMatches.map(resourceItem);
+      const isResourceFirst = resourceItems.some((item) => isExact(item, trimmed))
+        && templateItems.every((item) => !isExact(item, trimmed));
+      const [first, second] = isResourceFirst
+        ? [{ items: resourceItems, title: 'Resources' }, { items: templateItems, title: 'Templates' }]
+        : [{ items: templateItems, title: 'Templates' }, { items: resourceItems, title: 'Resources' }];
+
+      // When the other kind has an item named like the search too (git: the github template), the first kind only
+      // keeps its best matches on top, so the other kind isn't pushed off the screen. Its other matches come last.
+      const keep = second.items.some((item) => isNameMatch(item, trimmed)) ? LEADING_MATCHES : first.items.length;
       return {
-        sections: nonEmpty([setupSection, ...(isResourceFirst ? [resourceSection, templateSection] : [templateSection, resourceSection])]),
+        sections: nonEmpty([
+          setupSection,
+          section(first.title, first.items.slice(0, keep)),
+          section(second.title, second.items),
+          section(`More ${first.title.toLowerCase()}`, first.items.slice(keep)),
+        ]),
       };
     }
 
@@ -283,6 +298,17 @@ function isExact(item: BrowseItem, query: string): boolean {
 
   const { template } = item;
   return [template.name, template.fullName, displayName(template)].some((name) => name.toLowerCase() === q);
+}
+
+/** Whether the item's name contains the search (a stronger match than a keyword or the description) */
+function isNameMatch(item: BrowseItem, query: string): boolean {
+  const q = query.toLowerCase();
+  if (!q) return false;
+  if (item.kind === 'resource') return item.resource.type.toLowerCase().includes(q);
+  if (item.kind === 'setup') return item.setup.name.toLowerCase().includes(q);
+
+  const { template } = item;
+  return [template.name, displayName(template)].some((name) => name.toLowerCase().includes(q));
 }
 
 // The server orders by relevance; a template named exactly like the search still goes first

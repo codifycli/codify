@@ -68,6 +68,24 @@ describe('Browser.view', () => {
     expect(names(view)).toEqual([['Templates', ['go', 'golang']], ['Resources', ['go']]]);
   });
 
+  it("doesn't push a template named like the search below every resource that matches", () => {
+    const gitResources = ['git', 'git-lfs', 'git-repositories', 'git-repository', 'github-cli', 'github-cli-auth'].map((t) => resource(t));
+    const view = Browser.view('all', 'git',
+      { popular: [], searched: true, templates: [template('github'), template('kubernetes-sre')], total: 2 },
+      { popular: [], resources: gitResources, searched: true });
+    expect(names(view)).toEqual([
+      ['Resources', ['git', 'git-lfs', 'git-repositories']],
+      ['Templates', ['github', 'kubernetes-sre']],
+      ['More resources', ['git-repository', 'github-cli', 'github-cli-auth']],
+    ]);
+
+    // Templates that only match in their description don't move the resources
+    const weak = Browser.view('all', 'git',
+      { popular: [], searched: true, templates: [template('kubernetes-sre')], total: 1 },
+      { popular: [], resources: gitResources, searched: true });
+    expect(names(weak)).toEqual([['Resources', gitResources.map((r) => r.type)], ['Templates', ['kubernetes-sre']]]);
+  });
+
   it('falls back to the popular items when nothing matches', () => {
     const view = Browser.view('all', 'zzz', templates, resources);
     expect(view.notice).toBe('Nothing matches "zzz". Showing the popular ones.');
