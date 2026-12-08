@@ -7,6 +7,7 @@ import { ApplyResult } from '../../entities/apply-result.js';
 import { type Notice } from '../../notices/notice-evaluator.js';
 import { Plan, ResourcePlan } from '../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../plan-pretty-printer.js';
+import type { ApprovalMessage } from '../template-command-formatter.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
 import { RenderEvent } from '../reporters/reporter.js';
@@ -107,6 +108,21 @@ export function DefaultComponent(props: {
             { label: 'No', value: 'no' },
           ]} onSelect={(value) => emitter.emit(RenderEvent.PROMPT_RESULT, value.value === 'yes')}/>
         </Step>
+      )
+    }
+    {
+      renderStatus === RenderStatus.PROMPT_APPROVAL && (
+        <Box flexDirection="column">
+          <Step title={(renderData as ApprovalMessage).title}>
+            {['', ...(renderData as ApprovalMessage).lines, ''].map((line, idx) => <Text key={idx}>{line || ' '}</Text>)}
+          </Step>
+          <Step end symbol={STEP_QUESTION} title={<Text bold>{(renderData as ApprovalMessage).question}</Text>}>
+            <SelectInput items={[
+              { label: 'Yes', value: 'yes' },
+              { label: 'No', value: 'no' },
+            ]} onSelect={(value) => emitter.emit(RenderEvent.PROMPT_RESULT, value.value === 'yes')}/>
+          </Step>
+        </Box>
       )
     }
     {
