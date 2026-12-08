@@ -2,7 +2,7 @@ import { Console } from 'node:console';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { SetupSummary, TemplateSummary } from '../../src/api/dashboard/types.js';
+import type { DocumentSummary, TemplateSummary } from '../../src/api/dashboard/types.js';
 import type { BrowseKind } from '../../src/browse/browser.js';
 import type { ResourceBrowserResults, ResourceSummary } from '../../src/browse/resource-catalog.js';
 import { SetupCatalog } from '../../src/browse/setup-catalog.js';
@@ -57,7 +57,7 @@ const CTRL_T = '\u0014';
 async function setup(
   search: (query: string) => Promise<TemplateBrowserResults>,
   query?: string,
-  options: { kinds?: BrowseKind[]; searchResources?: (query: string) => Promise<ResourceBrowserResults>; setups?: SetupSummary[] } = {},
+  options: { kinds?: BrowseKind[]; searchResources?: (query: string) => Promise<ResourceBrowserResults>; setups?: DocumentSummary[] } = {},
 ) {
   const onSelect = vi.fn();
   const onCancel = vi.fn();
@@ -189,7 +189,7 @@ describe('BrowserPrompt', () => {
   });
   it('lists the user\'s setups first, the default one selected, and applies the one picked', async () => {
     const days = (n: number) => new Date(Date.now() - (n * 86_400_000)).toISOString();
-    const setups: SetupSummary[] = [
+    const setups: DocumentSummary[] = [
       { id: 'home', isDefault: false, name: 'Home Mac', owned: true, ownerName: null, resources: ['nvm'], updatedAt: days(8) },
       { id: 'work', isDefault: true, name: 'Work laptop', owned: true, ownerName: null, resources: ['homebrew', 'nvm'], updatedAt: days(2) },
     ];
@@ -215,7 +215,7 @@ describe('BrowserPrompt', () => {
     await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith([{ kind: 'setup', setup: setups[0] }]), WAIT);
   });
   it('picks several templates and resources in select mode, across tabs, and applies them in order', async () => {
-    const setups: SetupSummary[] = [
+    const setups: DocumentSummary[] = [
       { id: 'work', isDefault: true, name: 'Work laptop', owned: true, ownerName: null, resources: ['nvm'], updatedAt: null },
     ];
     const { lastFrame, onCancel, onSelect, stdin, waitForFrame } = await setup(async () => listing, undefined, {

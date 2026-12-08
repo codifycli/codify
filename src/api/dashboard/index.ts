@@ -1,6 +1,6 @@
 import { config } from '../../config.js';
 import { LoginHelper } from '../../connect/login-helper.js';
-import { RegistryResourceSummary, RemoteDocument, RegistryTemplate, SetupSummary, TemplateList, TemplateSort } from './types.js';
+import { RegistryResourceSummary, RemoteDocument, RegistryTemplate, DocumentSummary, TemplateList, TemplateSort } from './types.js';
 import { UnauthorizedError } from '../../common/errors.js';
 import { parseTemplateRef } from '../../templates/template-ref.js';
 
@@ -149,27 +149,27 @@ export const DashboardApiClient = {
   },
 
   /** The dashboard documents the user can open, most recently edited first (the browser's setups). Needs a login. */
-  async listSetups(options: { signal?: AbortSignal } = {}): Promise<SetupSummary[]> {
+  async listDocuments(options: { signal?: AbortSignal } = {}): Promise<DocumentSummary[]> {
     const login = LoginHelper.get()?.credentials;
     if (!login) {
       throw new Error('Not logged in');
     }
 
-    const res = await fetch(`${config.apiUrl}/v1/documents/setups`, {
+    const res = await fetch(`${config.apiUrl}/v1/documents?limit=100`, {
       headers: { 'authorization': `Bearer ${login.accessToken}` },
       signal: options.signal,
     });
 
     if (res.status === 401) {
-      throw new UnauthorizedError({ requestName: 'listSetups' });
+      throw new UnauthorizedError({ requestName: 'listDocuments' });
     }
 
     if (!res.ok) {
       throw new Error(`Couldn't load your setups (${res.status})`);
     }
 
-    const json = await res.json() as { setups: SetupSummary[] };
-    return json.setups;
+    const json = await res.json() as { documents: DocumentSummary[] };
+    return json.documents;
   },
 
   async getDefaultDocumentId(): Promise<null | string> {

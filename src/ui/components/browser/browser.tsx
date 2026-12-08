@@ -1,7 +1,7 @@
 import { Box, Text, useInput, useWindowSize } from 'ink';
 import React, { useEffect, useRef, useState } from 'react';
 
-import type { SetupSummary, TemplateSummary } from '../../../api/dashboard/types.js';
+import type { DocumentSummary, TemplateSummary } from '../../../api/dashboard/types.js';
 
 import { type BrowseItem, Browser, type BrowseRequest, type BrowseTab, type BrowseView, itemKey, itemName, resourceColumn, targetName } from '../../../browse/browser.js';
 import { ConfigType } from '../../../entities/config.js';
@@ -351,7 +351,7 @@ function ItemRow(props: {
 }
 
 /** "12 resources · edited 2 days ago", and who shared it */
-export function setupColumn(setup: SetupSummary): string {
+export function setupColumn(setup: DocumentSummary): string {
   const count = setup.resources.length;
   const edited = formatAge(setup.updatedAt);
   return [
@@ -406,7 +406,7 @@ function TemplateDetails({ showKind, template }: { showKind: boolean; template: 
   );
 }
 
-function SetupDetails({ setup }: { setup: SetupSummary }) {
+function SetupDetails({ setup }: { setup: DocumentSummary }) {
   const edited = formatAge(setup.updatedAt);
   const whose = setup.isDefault ? 'your default setup' : (setup.owned ? 'your setup' : `shared by ${setup.ownerName ?? 'someone else'}`);
   return (
