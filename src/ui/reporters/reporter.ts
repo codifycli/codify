@@ -122,11 +122,12 @@ export interface Reporter {
   promptVariableForm?(form: VariableForm): Promise<Record<string, unknown>>;
 
   /**
-   * Optional: lets the user browse and search templates and resources and pick one (codify template, codify resource,
-   * or when the target of codify apply / plan isn't found). Resolves null if the user cancels or the browser can't be
-   * shown here. Reporters without it (not interactive) keep the error.
+   * Optional: lets the user browse and search setups, templates and resources and pick one, or several in select mode
+   * (codify template, codify resource, codify apply / plan without a file or when the target isn't found). Resolves the
+   * picks in the order they were made, or null if the user cancels or the browser can't be shown here. Reporters
+   * without it (not interactive) keep the error.
    */
-  promptBrowse?(request: BrowseRequest): Promise<BrowseItem | null>;
+  promptBrowse?(request: BrowseRequest): Promise<BrowseItem[] | null>;
 
   /**
    * Optional: before destroying a resource that manages a list of items (ex: homebrew formulae), asks which items to

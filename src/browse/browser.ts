@@ -64,7 +64,7 @@ export const Browser = {
     kinds: BrowseKind[];
     message?: string;
     query?: string;
-  }): Promise<BrowseItem | null> {
+  }): Promise<BrowseItem[] | null> {
     const kinds = availableKinds(options.kinds, Boolean(options.getResourceDefinitions));
     if (!reporter.promptBrowse || kinds.length === 0) {
       return null;
@@ -173,6 +173,18 @@ export const Browser = {
     };
   },
 };
+
+/** Identifies an item across searches and tabs (select mode keeps the picks while the lists change) */
+export function itemKey(item: BrowseItem): string {
+  if (item.kind === 'setup') return `setup:${item.setup.id}`;
+  return item.kind === 'template' ? `template:${item.template.fullName}` : `resource:${item.resource.type}`;
+}
+
+/** How a pick is named on the selected line: what `codify apply` would take */
+export function targetName(item: BrowseItem): string {
+  if (item.kind === 'setup') return item.setup.name;
+  return item.kind === 'template' ? item.template.fullName : item.resource.type;
+}
 
 export function itemName(item: BrowseItem): string {
   if (item.kind === 'setup') return item.setup.name;

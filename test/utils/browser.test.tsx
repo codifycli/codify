@@ -52,6 +52,7 @@ const resources: ResourceBrowserResults = {
 };
 
 const TAB = '\t';
+const CTRL_T = '\u0014';
 
 async function setup(
   search: (query: string) => Promise<TemplateBrowserResults>,
@@ -112,7 +113,7 @@ describe('BrowserPrompt', () => {
     expect(lastFrame()).toContain("Runs 2 scripts: you'll be asked to approve them first.");
 
     stdin.write(ENTER);
-    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith({ kind: 'template', template: listing.templates[0] }), WAIT);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith([{ kind: 'template', template: listing.templates[0] }]), WAIT);
   });
 
   it('searches as the user types (after a pause)', async () => {
@@ -174,7 +175,7 @@ describe('BrowserPrompt', () => {
     expect(lastFrame()).not.toContain('Used by');
 
     stdin.write(ENTER);
-    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith({ kind: 'resource', resource: resources.resources[1] }), WAIT);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith([{ kind: 'resource', resource: resources.resources[1] }]), WAIT);
   });
 
   it('lists only resources by category without tabs', async () => {
@@ -211,7 +212,57 @@ describe('BrowserPrompt', () => {
     stdin.write(ARROW_DOWN);
     await waitForFrame('your setup · edited last week');
     stdin.write(ENTER);
-    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith({ kind: 'setup', setup: setups[0] }), WAIT);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith([{ kind: 'setup', setup: setups[0] }]), WAIT);
+  });
+  it('picks several templates and resources in select mode, across tabs, and applies them in order', async () => {
+    const setups: SetupSummary[] = [
+      { id: 'work', isDefault: true, name: 'Work laptop', owned: true, ownerName: null, resources: ['nvm'], updatedAt: null },
+    ];
+    const { lastFrame, onCancel, onSelect, stdin, waitForFrame } = await setup(async () => listing, undefined, {
+      kinds: ['setup', 'template', 'resource'], setups,
+    });
+    expect(lastFrame()).toContain('ctrl+t select several');
+
+    stdin.write(CTRL_T);
+    await waitForFrame('Selecting');
+    const frame = lastFrame() ?? '';
+    expect(frame).not.toContain('Work laptop');
+    expect(frame).not.toContain('Your setups');
+    expect(frame).toContain('◯');
+    expect(frame).toContain('esc stop selecting');
+
+    // The first row is the popular template (web)
+    stdin.write(ENTER);
+    await waitForFrame('Selected (1): @codify/web');
+    expect(lastFrame()).toContain('ctrl+t apply 1');
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Resources tab: the pick is kept
+    stdin.write(TAB);
+    await waitForFrame('tab resources');
+    stdin.write(TAB);
+    await waitForFrame('tab all');
+    stdin.write(ENTER);
+    await waitForFrame('Selected (2): @codify/web, homebrew');
+
+    // Esc leaves select mode and keeps the picks; ctrl+t comes back to them
+    stdin.write(ESCAPE);
+    await waitForFrame('back to the 2 selected');
+    expect(onCancel).not.toHaveBeenCalled();
+    stdin.write(CTRL_T);
+    await waitForFrame('ctrl+t apply 2');
+
+    // Enter on a picked item unpicks it
+    stdin.write(ENTER);
+    await waitForFrame('Selected (1): @codify/web');
+    stdin.write(ENTER);
+    await waitForFrame('Selected (2): @codify/web, homebrew');
+
+    stdin.write(CTRL_T);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith([
+      { kind: 'template', template: listing.popular[0] },
+      { kind: 'resource', resource: resources.resources[0] },
+    ]), WAIT);
   });
 });
 

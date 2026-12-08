@@ -6,7 +6,7 @@ import { DashboardApiClient } from '../api/dashboard/index.js';
 import type { RegistryTemplate } from '../api/dashboard/types.js';
 import { InvalidTargetsError, NoCodifyFilesError } from '../common/errors.js';
 import { LoginHelper } from '../connect/login-helper.js';
-import { availableKinds, Browser, type BrowseKind } from '../browse/browser.js';
+import { availableKinds, type BrowseItem, Browser, type BrowseKind } from '../browse/browser.js';
 import type { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { closestMatch } from '../utils/levenshtein.js';
@@ -357,21 +357,27 @@ export const CodifyResolver = {
   },
 
   /**
-   * Lets the user pick a template or a resource (codify template, codify resource, and the fallbacks above). Resolves
-   * null if the browser can't be shown or the user cancels.
+   * Lets the user pick a setup, a template or a resource, or several templates and resources in select mode (codify
+   * template, codify resource, and the fallbacks above). Several picks are applied together in the order they were
+   * made, like `codify apply <a> <b>`. Resolves null if the browser can't be shown or the user cancels.
    */
   async browse(offer: BrowserOffer, options: { message?: string; query?: string } = {}): Promise<CodifySource | null> {
-    const item = await Browser.select(offer.reporter, {
+    const items = await Browser.select(offer.reporter, {
       getResourceDefinitions: offer.getResourceDefinitions
         ? async () => (await offer.getResourceDefinitions!()).values()
         : undefined,
       kinds: offer.kinds,
       ...options,
     });
-    if (!item) {
+    if (!items || items.length === 0) {
       return null;
     }
 
+    if (items.length > 1) {
+      return CodifyResolver.sourceOfPicks(items);
+    }
+
+    const [item] = items;
     if (item.kind === 'resource') {
       return { type: CodifySourceType.RESOURCES, resourceTypes: [item.resource.type], templateNameClashes: [] };
     }
@@ -387,6 +393,36 @@ export const CodifyResolver = {
     }
 
     return templateSource(template, item.template.fullName);
+  },
+
+  /** Several templates and resources picked in select mode: one project, in the order they were picked */
+  async sourceOfPicks(items: BrowseItem[]): Promise<CodifySource> {
+    const targets = await Promise.all(items.map(async (item): Promise<TemplateSourceTarget> => {
+      if (item.kind === 'resource') {
+        return { resourceType: item.resource.type };
+      }
+
+      if (item.kind === 'setup') {
+        throw new InvalidTargetsError('A setup can\'t be applied together with other setups, templates or resources.');
+      }
+
+      const template = await DashboardApiClient.getTemplate(item.template.fullName);
+      if (!template) {
+        throw new InvalidTargetsError(`The template "${item.template.fullName}" is no longer available.`);
+      }
+
+      return { location: item.template.fullName, template };
+    }));
+
+    if (targets.every((target) => 'resourceType' in target)) {
+      return {
+        type: CodifySourceType.RESOURCES,
+        resourceTypes: targets.map((target) => (target as { resourceType: string }).resourceType),
+        templateNameClashes: [],
+      };
+    }
+
+    return { type: CodifySourceType.TEMPLATE, targets, templateNameClashes: [] };
   },
 };
 
