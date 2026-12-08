@@ -6,7 +6,7 @@ import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, spl
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
-import { KeyHints } from '../../theme.js';
+import { ACCENT, KeyHints } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
 
 export type ParameterListField = {
@@ -495,7 +495,7 @@ export function ParameterList(props: ParameterListProps) {
       <Box marginTop={1}>
         {isWide || !help
           ? <KeyHints hints={[['↑↓', 'move'], ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
-          : <Text><Text dimColor>{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
+          : <Text><Text dimColor>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
       </Box>
     </Box>
   );
@@ -507,7 +507,7 @@ function HelpPanel(props: { help: FocusedHelp; width: number }) {
   return (
     <>
       <Box flexDirection="column">
-        <Text bold>{help.label}</Text>
+        <Text><Text bold>{help.label}</Text>{help.optional && <Text dimColor>  optional</Text>}</Text>
         {help.description && <Text dimColor>{wrapWords(help.description, width).join('\n')}</Text>}
       </Box>
       <Text>{wrapWords(help.hint, width).join('\n')}</Text>
@@ -553,7 +553,7 @@ function SuggestionKeys(props: { indent: number }) {
   return (
     <Text>
       {' '.repeat(2 + (props.indent * INDENT.length))}
-      <Text color="cyan">Tab</Text><Text dimColor> next · </Text><Text color="cyan">Shift+Tab</Text><Text dimColor> previous</Text>
+      <Text>Tab</Text><Text dimColor> next · </Text><Text>Shift+Tab</Text><Text dimColor> previous</Text>
     </Text>
   );
 }
@@ -592,7 +592,7 @@ function LineView(props: {
 
   if (line.kind === 'entry') {
     return (
-      <Text>{'  '}{indent}<Text dimColor>{line.label.padEnd(line.labelWidth)}  </Text>{line.value}</Text>
+      <Text>{'  '}{indent}{line.label.padEnd(line.labelWidth)}  <Text bold>{line.value}</Text></Text>
     );
   }
 
@@ -617,7 +617,7 @@ function LineView(props: {
       <Box>
         {pointer}
         <Text>{indent}</Text>
-        <Text bold={isFocused} color={error ? 'red' : undefined}>{line.label.padEnd(line.labelWidth)}  </Text>
+        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{line.label.padEnd(line.labelWidth)}  </Text>
         <Text dimColor>{isOpen ? '▾' : '▸ '}</Text>
         {isOpen ? null : closedText}
       </Box>
@@ -633,7 +633,7 @@ function LineView(props: {
       {pointer}
       <Text>{indent}</Text>
       <Box flexShrink={0}>
-        <Text bold={isFocused} color={error ? 'red' : undefined}>{input.label.padEnd(line.labelWidth)}  </Text>
+        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{input.label.padEnd(line.labelWidth)}  </Text>
       </Box>
       {isFocused
         ? (
@@ -691,7 +691,7 @@ function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item
       {' '.repeat(suggestionPrefix(indent))}
       {items.map(({ idx, item }) => (
         <Text key={item}>
-          {idx === selected ? <Text color="cyan" inverse>{item}</Text> : <Text dimColor>{item}</Text>}
+          {idx === selected ? <Text color="cyan" inverse>{item}</Text> : <Text>{item}</Text>}
           {'  '}
         </Text>
       ))}
@@ -961,7 +961,7 @@ function groupSummary(field: ParameterListField, fieldIdx: number, state: FormSt
     .join(' · ');
 }
 
-type FocusedHelp = { description?: string; hint: string; label: string };
+type FocusedHelp = { description?: string; hint: string; label: string; optional?: boolean };
 
 /** What the focused line is and what to do there */
 function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: FormState): FocusedHelp {
@@ -971,9 +971,8 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
     return {
       label: line.label,
       description: field.description,
-      hint: state.open.has(line.fieldIdx)
-        ? 'Enter to close'
-        : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})${field.optional ? ' · optional' : ''}`,
+      hint: state.open.has(line.fieldIdx) ? 'Enter to close' : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})`,
+      optional: field.optional,
     };
   }
 
@@ -991,14 +990,14 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
   if (input.item) {
     hint.push('leave the item empty and press Enter to finish the list');
   } else if (input.optional) {
-    hint.push('optional, Enter to skip');
+    hint.push('Enter to skip');
   }
 
   if (input.sensitive) {
     hint.push('hidden as you type');
   }
 
-  return { label: input.label, description: input.description, hint: hint.join(' · ') };
+  return { label: input.label, description: input.description, hint: hint.join(' · '), optional: input.optional && !input.item };
 }
 
 /** The key of the header of the resource a line is in */

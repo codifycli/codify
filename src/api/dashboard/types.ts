@@ -65,3 +65,18 @@ export interface RegistryResourceSummary {
   // Listed templates that use the resource (for the OS asked for, if any)
   templateCount: number;
 }
+
+/** A dashboard document the user can open, as the browser lists it (`GET /v1/documents`) */
+export interface DocumentSummary {
+  id: string;
+  /** The user's default document */
+  isDefault: boolean;
+  name: string;
+  /** The user's own document; otherwise it is shared with them or one of their organizations */
+  owned: boolean;
+  /** Who shared it (null for the user's own) */
+  ownerName: null | string;
+  /** The resource types and template sources it declares, in order */
+  resources: string[];
+  updatedAt: null | string;
+}

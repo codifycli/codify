@@ -224,27 +224,32 @@ export class DefaultReporter implements Reporter {
     return value;
   }
 
-  async promptBrowse(request: BrowseRequest): Promise<BrowseItem | null> {
+  async promptBrowse(request: BrowseRequest): Promise<BrowseItem[] | null> {
     // The chat drives its own UI, and without a terminal there are no keys to read
     if (this.embedded || !process.stdin.isTTY) {
       return null;
     }
 
     const previousRenderState = this.getRenderState();
-    const item = await this.updateStateAndAwaitEvent<BrowseItem | null>(
+    const items = await this.updateStateAndAwaitEvent<BrowseItem[] | null>(
       () => this.updateRenderState(RenderStatus.PROMPT_BROWSER, request),
       RenderEvent.PROMPT_RESULT,
     );
 
     // Cancelled: only a message or the error follows, so the progress isn't shown again
-    if (!item) {
+    if (!items || items.length === 0) {
       await this.hide();
       return null;
     }
 
     await this.updateRenderState(previousRenderState.status, previousRenderState.data);
-    ctx.log(item.kind === 'template' ? `Template -> ${item.template.fullName}` : `Resource -> ${item.resource.type}`);
-    return item;
+    for (const item of items) {
+      ctx.log(item.kind === 'template'
+        ? `Template -> ${item.template.fullName}`
+        : (item.kind === 'setup' ? `Setup -> ${item.setup.name}` : `Resource -> ${item.resource.type}`));
+    }
+
+    return items;
   }
 
   async promptDestroyItems(request: DestroyItemsRequest): Promise<DestroyItemsSelection | null> {

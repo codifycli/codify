@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { TemplateSummary } from '../api/dashboard/types.js';
+import type { DocumentSummary, TemplateSummary } from '../api/dashboard/types.js';
 import type { TemplateBrowserResults } from '../templates/template-browser.js';
 import type { ResourceBrowserResults, ResourceSummary } from './resource-catalog.js';
-import { Browser, type BrowseView, itemName } from './browser.js';
+import { Browser, type BrowseView, itemName, LOGIN_HINT } from './browser.js';
+import { SetupCatalog } from './setup-catalog.js';
 
 function template(name: string, applyCount = 0): TemplateSummary {
   return {
@@ -25,6 +26,15 @@ const resources: ResourceBrowserResults = {
   resources: [resource('homebrew', 'package-managers'), resource('nvm', 'languages-runtimes'), resource('fnm', 'languages-runtimes')],
   searched: false,
 };
+
+function setup(name: string, extra: Partial<DocumentSummary> = {}): DocumentSummary {
+  return { id: name, isDefault: false, name, owned: true, ownerName: null, resources: ['homebrew'], updatedAt: null, ...extra };
+}
+
+const allSetups = [
+  setup('Scratch'), setup('Work laptop', { isDefault: true }), setup('Home Mac'), setup('Linux box'),
+  setup('Acme backend', { owned: false, ownerName: 'Acme' }),
+];
 
 function names(view: BrowseView): Array<[string, string[]]> {
   return view.sections.map((s) => [s.label, s.items.map(itemName)]);
@@ -79,5 +89,28 @@ describe('Browser.view', () => {
   it('shows one list when the registry has no categories', () => {
     expect(names(Browser.view('resource', '', null, { popular: [], resources: [resource('nvm'), resource('fnm')], searched: false })))
       .toEqual([['Resources', ['nvm', 'fnm']]]);
+  });
+
+  it('lists the 3 most recent setups first on the All tab, the default one first', () => {
+    const view = Browser.view('all', '', templates, resources, SetupCatalog.search(allSetups, ''));
+    expect(names(view)[0]).toEqual(['Your setups', ['Work laptop', 'Scratch', 'Home Mac']]);
+    expect(view.footer).toBe('tab to see every setup, template and resource');
+  });
+
+  it('puts matching setups above the other matches', () => {
+    const view = Browser.view('all', 'mac', { ...templates, searched: true, templates: [template('macos-dock')] },
+      resources, SetupCatalog.search(allSetups, 'mac'));
+    expect(names(view)).toEqual([['Your setups', ['Home Mac']], ['Templates', ['macos-dock']]]);
+  });
+
+  it('splits the Your setups tab into the user\'s own and the shared ones', () => {
+    expect(names(Browser.view('setup', '', null, null, SetupCatalog.search(allSetups, '')))).toEqual([
+      ['Yours', ['Work laptop', 'Scratch', 'Home Mac', 'Linux box']],
+      ['Shared with you', ['Acme backend']],
+    ]);
+  });
+
+  it('tells logged out users how to see their setups', () => {
+    expect(Browser.view('all', '', templates, resources, null, { loginHint: true }).footer).toBe(LOGIN_HINT);
   });
 });

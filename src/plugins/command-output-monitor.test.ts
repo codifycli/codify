@@ -100,19 +100,29 @@ describe('CommandOutputMonitor', () => {
     expect(shown).toEqual(['Running command: brew install git (/tmp)\n']);
   });
 
-  it('Previews the resource being applied after a moment, and says when it takes more than a minute', async () => {
+  it('Shows the command of the resource being applied as soon as it starts, and keeps the last one until the next', async () => {
     monitor.watch('nvm');
-    start('nvm install 22', { stop() {}, write() {} });
-    output('Downloading...\n');
-    expect(states).toEqual([]);
-
-    await vi.advanceTimersByTimeAsync(PREVIEW_AFTER_MS);
+    const install = start('nvm install 22', { stop() {}, write() {} });
     expect(states.at(-1)).toMatchObject({
       command: { acceptsInput: true, canStop: true, command: 'nvm install 22' },
-      lines: ['Downloading...'],
+      lines: [],
       slow: false,
     });
 
+    output('Downloading...\n');
+    await vi.advanceTimersByTimeAsync(PREVIEW_AFTER_MS);
+    expect(states.at(-1)).toMatchObject({ lines: ['Downloading...'] });
+
+    // Finished: still named, but it can't be typed into or stopped any more
+    ctx.commandFinished(install.key, 0);
+    output('Done\n');
+    await vi.advanceTimersByTimeAsync(PREVIEW_AFTER_MS);
+    expect(states.at(-1)).toMatchObject({ command: { acceptsInput: false, canStop: false, command: 'nvm install 22' } });
+
+    start('nvm alias default 22');
+    expect(states.at(-1)).toMatchObject({ command: { command: 'nvm alias default 22' } });
+
+    // The Plain reporter still prints resources that take more than a minute
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
     expect(states.at(-1)).toMatchObject({ slow: true });
   });
@@ -147,7 +157,6 @@ describe('CommandOutputMonitor', () => {
     }
 
     output('Downloading 10%\rDownloading 50%');
-    expect(states).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(SLOW_RESOURCE_AFTER_MS);
 

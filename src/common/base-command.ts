@@ -80,8 +80,9 @@ export abstract class BaseCommand extends Command {
     ctx.on(Event.COMMAND_REQUEST, async (pluginName: string, data: CommandRequestData) => {
       try {
         let password = undefined;
-        if (data.options.requiresRoot || data.options.requiresSudoAskpass) {
-          if (flags.secure || !cachedSudoPassword) {
+        // Nothing to ask when Codify runs as root or sudo doesn't need a password (spawnSafe runs it without one)
+        if ((data.options.requiresRoot || data.options.requiresSudoAskpass) && !(await SudoUtils.isPasswordless())) {
+          if (flags.secure || cachedSudoPassword === null) {
             password = (await this.reporter.promptSudo(pluginName, data))
           } else {
             password = cachedSudoPassword

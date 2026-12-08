@@ -1,17 +1,20 @@
 import type { ResourceDefinition } from '@codifycli/schemas';
 
-import type { TemplateSummary } from '../api/dashboard/types.js';
+import type { DocumentSummary, TemplateSummary } from '../api/dashboard/types.js';
 import type { Reporter } from '../ui/reporters/reporter.js';
 
 import { DashboardApiClient } from '../api/dashboard/index.js';
+import { LoginHelper } from '../connect/login-helper.js';
 import { displayName, TemplateBrowser, type TemplateBrowserResults } from '../templates/template-browser.js';
 import { categoryLabel, type ResourceBrowserResults, ResourceCatalog, type ResourceSummary } from './resource-catalog.js';
+import { defaultFirst, type SetupBrowserResults, SetupCatalog } from './setup-catalog.js';
 
-/** What the browser lists: the marketplace's templates and the resources of the plugins */
-export type BrowseKind = 'resource' | 'template';
+/** What the browser lists: the user's dashboard documents (setups), the marketplace's templates and the plugins' resources */
+export type BrowseKind = 'resource' | 'setup' | 'template';
 
 export type BrowseItem =
   | { kind: 'resource'; resource: ResourceSummary }
+  | { kind: 'setup'; setup: DocumentSummary }
   | { kind: 'template'; template: TemplateSummary };
 
 /** The tab being shown: every kind (only when there are several), or one */
@@ -28,6 +31,9 @@ export type BrowseRequest = {
   osLabel?: string;
   searchTemplates?: (query: string, signal: AbortSignal) => Promise<TemplateBrowserResults>;
   searchResources?: (query: string, signal: AbortSignal) => Promise<ResourceBrowserResults>;
+  searchSetups?: (query: string, signal: AbortSignal) => Promise<SetupBrowserResults>;
+  // Setups were asked for but the user isn't logged in: the All tab says how to see them
+  loginHint?: boolean;
 }
 
 export type BrowseSection = { items: BrowseItem[]; label: string };
@@ -42,10 +48,14 @@ export type BrowseView = {
 
 /** Items of the All tab's Popular sections, per kind */
 const POPULAR_IN_ALL = 5;
+/** The most recent setups in the All tab (the Your setups tab has every one) */
+const SETUPS_IN_ALL = 3;
+
+export const LOGIN_HINT = 'Your saved setups show here once you log in: codify login';
 
 export const Browser = {
   /**
-   * Asks the user to pick a template or a resource. Resolves null if the reporter can't show the browser (not
+   * Asks the user to pick a setup, a template or a resource. Setups are only listed when the user is logged in. Resolves null if the reporter can't show the browser (not
    * interactive, json output, embedded in the chat) or the user cancelled. `getResourceDefinitions` starts the plugins:
    * it is called before the browser opens, so the plugins' progress doesn't draw over it.
    */
@@ -54,8 +64,8 @@ export const Browser = {
     kinds: BrowseKind[];
     message?: string;
     query?: string;
-  }): Promise<BrowseItem | null> {
-    const kinds = options.kinds.filter((kind) => kind !== 'resource' || options.getResourceDefinitions);
+  }): Promise<BrowseItem[] | null> {
+    const kinds = availableKinds(options.kinds, Boolean(options.getResourceDefinitions));
     if (!reporter.promptBrowse || kinds.length === 0) {
       return null;
     }
@@ -73,13 +83,27 @@ export const Browser = {
       return catalog;
     };
 
+    // Loaded once (the list is short): searching setups is local
+    let setups: Promise<DocumentSummary[]> | undefined;
+    const loadSetups = async (signal: AbortSignal) => {
+      setups ??= DashboardApiClient.listDocuments({ signal }).catch((error) => {
+        setups = undefined;
+        throw error;
+      });
+      return setups;
+    };
+
     return reporter.promptBrowse({
       kinds,
+      loginHint: options.kinds.includes('setup') && !kinds.includes('setup'),
       message: options.message,
       osLabel: os === 'Darwin' ? 'macOS' : os,
       query: options.query,
       searchResources: kinds.includes('resource')
         ? async (query) => ResourceCatalog.search(await loadCatalog(), query)
+        : undefined,
+      searchSetups: kinds.includes('setup')
+        ? async (query, signal) => SetupCatalog.search(await loadSetups(signal), query)
         : undefined,
       searchTemplates: kinds.includes('template')
         ? async (query, signal) => TemplateBrowser.search(query, { os, signal })
@@ -88,12 +112,24 @@ export const Browser = {
   },
 
   /**
-   * The sections of a tab. Templates tab: Popular, then every template (or the results). Resources tab: by category
-   * (or the results). All tab: the popular templates and resources, or the matches of both kinds, the kind with an exact
-   * match first.
+   * The sections of a tab. Your setups tab: the user's own, then the ones shared with them (or the results). Templates
+   * tab: Popular, then every template (or the results). Resources tab: by category (or the results). All tab: the most
+   * recent setups (the default first), then the popular templates and resources; when searching, the matching setups
+   * first, then the matches of the other kinds, the kind with an exact match first.
    */
-  view(tab: BrowseTab, query: string, templates: null | TemplateBrowserResults, resources: null | ResourceBrowserResults): BrowseView {
+  view(
+    tab: BrowseTab,
+    query: string,
+    templates: null | TemplateBrowserResults,
+    resources: null | ResourceBrowserResults,
+    setups: null | SetupBrowserResults = null,
+    options: { loginHint?: boolean } = {},
+  ): BrowseView {
     const trimmed = query.trim();
+    if (tab === 'setup') {
+      return setupsView(trimmed, setups);
+    }
+
     if (tab === 'template') {
       return templatesView(trimmed, templates);
     }
@@ -104,13 +140,19 @@ export const Browser = {
 
     const templateMatches = trimmed && templates?.searched ? templates.templates : [];
     const resourceMatches = trimmed && resources?.searched ? resources.resources : [];
-    if (templateMatches.length > 0 || resourceMatches.length > 0) {
+    const setupMatches = trimmed && setups?.searched ? setups.setups : [];
+    const setupSection = section('Your setups', setupMatches.map(setupItem));
+    if (setupMatches.length > 0 || templateMatches.length > 0 || resourceMatches.length > 0) {
       const templateSection = section('Templates', exactFirst(templateMatches.map(templateItem), trimmed));
       const resourceSection = section('Resources', resourceMatches.map(resourceItem));
       const isResourceFirst = resourceMatches.some((r) => isExact(resourceItem(r), trimmed))
         && templateMatches.every((t) => !isExact(templateItem(t), trimmed));
-      return { sections: nonEmpty(isResourceFirst ? [resourceSection, templateSection] : [templateSection, resourceSection]) };
+      return {
+        sections: nonEmpty([setupSection, ...(isResourceFirst ? [resourceSection, templateSection] : [templateSection, resourceSection])]),
+      };
     }
+
+    const recentSetups = setups ? defaultFirst(setups.setups).slice(0, SETUPS_IN_ALL) : [];
 
     const popularTemplates = templates
       ? (templates.popular.length > 0 ? templates.popular : templates.templates).slice(0, POPULAR_IN_ALL)
@@ -119,9 +161,12 @@ export const Browser = {
       ? (resources.popular.length > 0 ? resources.popular : resources.resources).slice(0, POPULAR_IN_ALL)
       : [];
     return {
-      footer: 'tab to see every template and resource',
-      notice: trimmed && (templates || resources) ? `Nothing matches "${trimmed}". Showing the popular ones.` : undefined,
+      footer: options.loginHint
+        ? LOGIN_HINT
+        : (setups ? 'tab to see every setup, template and resource' : 'tab to see every template and resource'),
+      notice: trimmed && (templates || resources || setups) ? `Nothing matches "${trimmed}". Showing the popular ones.` : undefined,
       sections: nonEmpty([
+        section('Your setups', recentSetups.map(setupItem)),
         section('Popular templates', popularTemplates.map(templateItem)),
         section('Popular resources', popularResources.map(resourceItem)),
       ]),
@@ -129,13 +174,47 @@ export const Browser = {
   },
 };
 
+/** Identifies an item across searches and tabs (select mode keeps the picks while the lists change) */
+export function itemKey(item: BrowseItem): string {
+  if (item.kind === 'setup') return `setup:${item.setup.id}`;
+  return item.kind === 'template' ? `template:${item.template.fullName}` : `resource:${item.resource.type}`;
+}
+
+/** How a pick is named on the selected line: what `codify apply` would take */
+export function targetName(item: BrowseItem): string {
+  if (item.kind === 'setup') return item.setup.name;
+  return item.kind === 'template' ? item.template.fullName : item.resource.type;
+}
+
 export function itemName(item: BrowseItem): string {
+  if (item.kind === 'setup') return item.setup.name;
   return item.kind === 'template' ? displayName(item.template) : item.resource.type;
+}
+
+/** The kinds that can be listed: setups need a login, resources the plugins */
+export function availableKinds(kinds: BrowseKind[], hasResources: boolean): BrowseKind[] {
+  return kinds.filter((kind) => (kind !== 'resource' || hasResources) && (kind !== 'setup' || Boolean(LoginHelper.get()?.isLoggedIn)));
 }
 
 /** The second column of a row: the category of a resource (its description when listed by category) */
 export function resourceColumn(resource: ResourceSummary, byCategory: boolean): string {
   return byCategory ? (resource.description ?? '') : categoryLabel(resource.category);
+}
+
+function setupsView(query: string, results: null | SetupBrowserResults): BrowseView {
+  if (!results) return { sections: [] };
+
+  if (results.searched) {
+    return { sections: [section(`Results (${results.setups.length})`, results.setups.map(setupItem))] };
+  }
+
+  return {
+    notice: query && results.setups.length > 0 ? `No setups match "${query}". Showing every setup.` : undefined,
+    sections: nonEmpty([
+      section('Yours', results.setups.filter((s) => s.owned).map(setupItem)),
+      section('Shared with you', results.setups.filter((s) => !s.owned).map(setupItem)),
+    ]),
+  };
 }
 
 function templatesView(query: string, results: null | TemplateBrowserResults): BrowseView {
@@ -176,6 +255,10 @@ function resourcesView(query: string, results: null | ResourceBrowserResults): B
   };
 }
 
+function setupItem(setup: DocumentSummary): BrowseItem {
+  return { kind: 'setup', setup };
+}
+
 function templateItem(template: TemplateSummary): BrowseItem {
   return { kind: 'template', template };
 }
@@ -196,6 +279,7 @@ function isExact(item: BrowseItem, query: string): boolean {
   const q = query.toLowerCase();
   if (!q) return false;
   if (item.kind === 'resource') return item.resource.type.toLowerCase() === q;
+  if (item.kind === 'setup') return item.setup.name.toLowerCase() === q;
 
   const { template } = item;
   return [template.name, template.fullName, displayName(template)].some((name) => name.toLowerCase() === q);

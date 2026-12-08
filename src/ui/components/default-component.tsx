@@ -25,7 +25,7 @@ import { ParameterList, ParameterListProps } from './parameter-list/parameter-li
 import { PlanComponent } from './plan/plan.js';
 import { ProgressDisplay } from './progress/progress-display.js';
 import { VariablePrompt } from './widgets/VariablePrompt.js';
-import { Badge, STEP_QUESTION, Step } from '../theme.js';
+import { STEP_QUESTION, Step } from '../theme.js';
 import { ApplyComplete } from './widgets/ApplyComplete.js';
 import { DestroyItemsPrompt } from './widgets/DestroyItemsPrompt.js';
 import type { DestroyItemsRequest } from '../../orchestrators/destroy-items.js';
@@ -180,11 +180,9 @@ export function DefaultComponent(props: {
     {
       renderStatus === RenderStatus.PROMPT_INIT_RESULT_SELECTION && (
         <Box flexDirection='column'>
-          <Box marginBottom={1}>
-            <Text>
-              <Badge>Import</Badge>
-              <Text bold>{`  Found ${(renderData as string[]).length} supported resources on your system`}</Text>
-            </Text>
+          <Box flexDirection='column' marginBottom={1}>
+            <Text bold>{`Codify found ${(renderData as string[]).length} supported resources on your system.`}</Text>
+            <Text>Select the ones to import:</Text>
           </Box>
           <MultiSelect
             defaultSelected={(renderData as string[]).map((o) => ({ label: o, value: o }))}
@@ -229,7 +227,7 @@ export function DefaultComponent(props: {
       renderStatus === RenderStatus.PROMPT_BROWSER && (
         <BrowserPrompt
           onCancel={() => emitter.emit(RenderEvent.PROMPT_RESULT, null)}
-          onSelect={(item) => emitter.emit(RenderEvent.PROMPT_RESULT, item)}
+          onSelect={(items) => emitter.emit(RenderEvent.PROMPT_RESULT, items)}
           request={renderData as BrowseRequest}
         />
       )

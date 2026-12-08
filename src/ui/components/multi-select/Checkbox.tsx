@@ -7,7 +7,7 @@ export function Checkbox(props: { isSelected: boolean }) {
 	const isSelected = props.isSelected ?? false;
 
 	return <Box marginRight={1}>
-		<Text color={ACCENT}>{isSelected ? '◉' : '◯'}</Text>
+		<Text color={isSelected ? ACCENT : undefined}>{isSelected ? '◉' : '◯'}</Text>
 	</Box>
 }
 

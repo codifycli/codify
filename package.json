@@ -100,7 +100,10 @@
       }
     }
   },
-  "repository": "codifycli/codify",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codifycli/codify.git"
+  },
   "scripts": {
     "postinstall": "[ -f node_modules/oclif/lib/tarballs/bin.js ] && tsx scripts/patch-oclif.ts || true",
     "build": "rm -rf dist && tsc -b",

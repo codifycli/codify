@@ -7,7 +7,7 @@ export function Item(props: { description?: string, isHighlighted: boolean, labe
 	const isHighlighted = props.isHighlighted ?? false;
 
 	return <Text>
-		<Text color={isHighlighted ? ACCENT : undefined}>{props.label}</Text>
+		<Text bold={isHighlighted} color={isHighlighted ? ACCENT : undefined}>{props.label}</Text>
 		{props.description && <Text dimColor>{` ${props.description}`}</Text>}
 	</Text>
 }

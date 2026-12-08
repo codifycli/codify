@@ -1,6 +1,11 @@
-# Builds, signs, notarizes and uploads the CLI from any branch: Actions > Release > Run workflow.
+# Builds, signs, notarizes and uploads the CLI from any branch: Actions > Release > Run workflow, or a
+# `/release <version> [none|beta|stable]` comment on a pull request (release-comment.yaml).
 # The same steps as `npm run deploy` on a Mac (scripts/pkg.ts, notarize.sh, upload.sh), then optionally promotes the
-# release to a channel (what `codify update` and the install scripts download).
+# release to a channel (what `codify update` and the install scripts download). A stable release from main also tags
+# the commit v<version> and drafts a GitHub release with the installers and tarballs attached (github_release input).
+# Promoting also publishes the package to npm (npm input): stable under the dist-tag latest, beta under beta. npm auth is
+# trusted publishing (npmjs.com > codify > Settings > Trusted publishing: this repository, workflow release.yaml,
+# environment npm), with the optional NPM_TOKEN deploy secret as a fallback (and to move a dist-tag, see the npm job).
 #
 # Secrets come from the DEPLOY_SECRETS repository secret, set with codify-infrastructure/scripts/deploy-secrets/sync.mjs
 # (see its README).
@@ -22,10 +27,18 @@ on:
           - none
           - beta
           - stable
-      tag:
-        description: 'Create the tag v<version> on the released commit (main only)'
+      github_release:
+        description: 'Stable releases from main: tag v<version> and draft a GitHub release with the binaries (draft), only tag (tag), or neither (none)'
+        type: choice
+        default: draft
+        options:
+          - draft
+          - tag
+          - none
+      npm:
+        description: 'Publish to npm when promoting (stable: dist-tag latest, beta: beta)'
         type: boolean
-        default: false
+        default: true
       core_resources:
         description: 'Also upload the core resources (project, template, variable, notice) to the registry'
         type: boolean
@@ -50,6 +63,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      github_release: ${{ steps.version.outputs.github_release }}
+      npm: ${{ steps.version.outputs.npm }}
+      npm_tag: ${{ steps.version.outputs.npm_tag }}
 
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +82,8 @@ jobs:
         env:
           VERSION_INPUT: ${{ inputs.version }}
           CHANNEL: ${{ inputs.channel }}
-          CREATE_TAG: ${{ inputs.tag }}
+          GITHUB_RELEASE: ${{ inputs.github_release }}
+          NPM: ${{ inputs.npm }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -n "$VERSION_INPUT" ]; then
@@ -80,16 +97,31 @@ jobs:
             exit 1
           fi
 
-          # Checked before the build, so a release isn't uploaded only to fail on the tag
+          # Only stable releases from main are tagged (and drafted on the releases page)
           tag="v$version"
-          if [ "$CREATE_TAG" = true ]; then
-            if [ "$GITHUB_REF" != refs/heads/main ]; then
-              echo "::error::Tags are only created for releases from main (this run is from $GITHUB_REF_NAME)."
-              exit 1
-            fi
-            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
-              echo "::error::The tag $tag already exists. Release another version, or run without Create the tag."
-              exit 1
+          github_release=none
+          if [ "$CHANNEL" = stable ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            github_release="${GITHUB_RELEASE:-draft}"
+          elif [ "${GITHUB_RELEASE:-none}" != none ]; then
+            echo "::notice::No tag or GitHub release: only stable releases from main get one (this run: ${CHANNEL} from $GITHUB_REF_NAME)."
+          fi
+
+          # Checked before the build, so a release isn't uploaded only to fail on the tag
+          if [ "$github_release" != none ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+            echo "::error::The tag $tag already exists. Release another version, or set GitHub release to none."
+            exit 1
+          fi
+
+          # npm: publish the version, or only move the dist-tag to it when it is on npm already (released to beta first)
+          npm=none
+          npm_tag=""
+          if [ "$CHANNEL" != none ] && [ "$NPM" = true ]; then
+            npm_tag=$([ "$CHANNEL" = stable ] && echo latest || echo beta)
+            name=$(node -p "require('./package.json').name")
+            if npm view "$name@$version" version --silent >/dev/null 2>&1; then
+              npm=tag
+            else
+              npm=publish
             fi
           fi
 
@@ -97,6 +129,9 @@ jobs:
           sha=$(git rev-parse --short HEAD)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "github_release=$github_release" >> "$GITHUB_OUTPUT"
+          echo "npm=$npm" >> "$GITHUB_OUTPUT"
+          echo "npm_tag=$npm_tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Releasing \`$version\` (\`$sha\`) from \`$GITHUB_REF_NAME\`" >> "$GITHUB_STEP_SUMMARY"
 
@@ -162,28 +197,109 @@ jobs:
             --macos --targets "$TARGETS" --xz
           echo "Promoted to \`$CHANNEL\`" >> "$GITHUB_STEP_SUMMARY"
 
+      # For the draft GitHub release: the signed and notarized installers and the tarballs, as uploaded
+      - name: Keep the binaries for the GitHub release
+        if: ${{ steps.version.outputs.github_release == 'draft' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries
+          path: |
+            .build/dist/codify-v${{ steps.version.outputs.version }}-*.tar.gz
+            .build/dist/codify-v${{ steps.version.outputs.version }}-*.tar.xz
+            .build/dist/macos/codify-v${{ steps.version.outputs.version }}-*.pkg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
       - name: Remove the keychain and keys
         if: ${{ always() }}
         run: |
           [ -n "$OSX_KEYCHAIN" ] && security delete-keychain "$OSX_KEYCHAIN" || true
           rm -f "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/developer-id.p12"
 
-  tag:
-    name: Tag ${{ needs.release.outputs.tag }}
+  github-release:
+    name: ${{ needs.release.outputs.github_release == 'draft' && 'Tag and draft the release' || 'Tag' }} ${{ needs.release.outputs.tag }}
     needs: release
-    if: ${{ inputs.tag }}
+    if: ${{ needs.release.outputs.github_release == 'tag' || needs.release.outputs.github_release == 'draft' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release.outputs.tag }}
 
     steps:
+      - name: Download the binaries
+        if: ${{ needs.release.outputs.github_release == 'draft' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: binaries
+
+      # Before the release: a draft release doesn't create its tag
       - name: Create the tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
           echo "Tagged \`$GITHUB_SHA\` as \`$TAG\`: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Draft the GitHub release
+        if: ${{ needs.release.outputs.github_release == 'draft' }}
+        run: |
+          mapfile -t files < <(find binaries -type f \( -name '*.pkg' -o -name '*.tar.gz' -o -name '*.tar.xz' \) | sort)
+          url=$(gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "$TAG" --generate-notes)
+          echo "Drafted the release with ${#files[@]} files, publish it when the notes are ready: $url" >> "$GITHUB_STEP_SUMMARY"
+
+  npm:
+    name: npm ${{ needs.release.outputs.npm == 'publish' && 'publish' || 'dist-tag' }} ${{ needs.release.outputs.version }} (${{ needs.release.outputs.npm_tag }})
+    needs: release
+    if: ${{ needs.release.outputs.npm == 'publish' || needs.release.outputs.npm == 'tag' }}
+    runs-on: ubuntu-latest
+    # Trusted publishing on npmjs.com names this environment
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+      VERSION: ${{ needs.release.outputs.version }}
+      NPM_TAG: ${{ needs.release.outputs.npm_tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'npm'
+
+      # Trusted publishing needs npm 11.5.1 or later
+      - run: npm install -g npm@^11.5.1
+
+      - name: Load the npm token
+        run: node .github/scripts/deploy-secrets.mjs env 'NODE_AUTH_TOKEN=NPM_TOKEN?'
+
+      - name: Publish
+        if: ${{ needs.release.outputs.npm == 'publish' }}
+        run: |
+          npm ci
+          # Only on the runner, like the release job: the version isn't committed
+          npm version "$VERSION" --no-git-tag-version --ignore-scripts --allow-same-version >/dev/null
+          # prepublishOnly builds (tsc) and swaps in the npm README, postpublish restores it
+          npm publish --access public --tag "$NPM_TAG"
+          echo "Published \`codify@$VERSION\` to npm as \`$NPM_TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # Trusted publishing only covers npm publish: moving a dist-tag needs the NPM_TOKEN deploy secret
+      - name: Move the dist-tag
+        if: ${{ needs.release.outputs.npm == 'tag' }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ] || [[ "$NODE_AUTH_TOKEN" == XXXXX-* ]]; then
+            echo "::error::codify@$VERSION is on npm already. Moving $NPM_TAG to it needs the NPM_TOKEN deploy secret, or run: npm dist-tag add codify@$VERSION $NPM_TAG"
+            exit 1
+          fi
+          npm dist-tag add "codify@$VERSION" "$NPM_TAG"
+          echo "Moved the npm dist-tag \`$NPM_TAG\` to \`codify@$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
 
   core-resources:
     name: Upload core resources

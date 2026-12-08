@@ -198,7 +198,7 @@ function FieldRow({ field, answers, isFocused, cursor, error }: {
     <Box flexDirection='column'>
       <Text>
         <Text color={markerColor}>{marker}  </Text>
-        <Text bold={isFocused} color={isFocused ? undefined : hasAnswer ? undefined : 'gray'}>{field.label ?? field.name}</Text>
+        <Text bold={isFocused} color={isFocused ? ACCENT : undefined}>{field.label ?? field.name}</Text>
         {isFocused && field.label && field.label !== field.name && <Text dimColor>  {field.name}</Text>}
         {!isFocused && <Text>  {summary(field, answer)}</Text>}
         {isFocused && field.valueType !== VariableValueType.TEXT && <Text dimColor>  {typeLabel(field)}</Text>}
@@ -287,7 +287,7 @@ function Gutter() {
 function summary(field: VariableFormField, answer: unknown): React.ReactNode {
   const isEmpty = answer === undefined || answer === '' || (Array.isArray(answer) && answer.length === 0);
   if (!isEmpty) {
-    return <Text color={ACCENT}>{displayValue(field, answer)}</Text>;
+    return <Text bold>{displayValue(field, answer)}</Text>;
   }
 
   if (field.default !== undefined) {

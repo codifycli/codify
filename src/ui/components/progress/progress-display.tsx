@@ -145,9 +145,9 @@ export function SubProgressDisplay(
 }
 
 /**
- * Preview of the resource being applied, under its row: the last lines of its output and the command it runs. Says
- * when the resource is taking a while, and turns yellow when the command seems to wait for input. Redrawn in place
- * (not <Static>), so noisy commands don't fill the scrollback.
+ * Preview of the resource being applied, under its row: the last lines of its output, then the command it runs, from
+ * the moment it starts. Turns yellow when the command seems to wait for input. Redrawn in place (not <Static>), so
+ * noisy commands don't fill the scrollback.
  */
 export function SlowResourcePreview(props: { state: SlowResourceState }) {
   const { state } = props;
@@ -158,12 +158,8 @@ export function SlowResourcePreview(props: { state: SlowResourceState }) {
   if (state.waitingForInput) {
     const action = state.command?.acceptsInput ? ', press [i] to interact' : '';
     caption = <Text color="yellow" wrap="truncate-end">╰ Looks like it's waiting for input{action}{command ? ` · ${command}` : ''}</Text>;
-  } else if (state.slow) {
-    // The command comes last: long commands are cut, not the message
-    // The message is the line to read (normal text); the connector and the command are details (dim)
-    caption = <Text wrap="truncate-end"><Text dimColor>╰ </Text>Taking a while, here's what it's doing<Text dimColor>{command ? ` · ${command}` : ''}</Text></Text>;
   } else if (command) {
-    caption = <Text dimColor wrap="truncate-end">╰ {command}</Text>;
+    caption = <Text wrap="truncate-end"><Text dimColor>╰ </Text>$ {command}</Text>;
   }
 
   return <Box flexDirection="column" marginLeft={2}>

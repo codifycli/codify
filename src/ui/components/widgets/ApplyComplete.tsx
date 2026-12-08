@@ -100,7 +100,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
                 <Text>{'  '}</Text>
                 <EntrySymbol entry={entry} />
                 <Text dimColor={entry.status === 'skipped'}>{` ${entry.id.padEnd(nameWidth)}  `}</Text>
-                <Text color={entry.status === 'failed' ? 'red' : undefined} dimColor={entry.status !== 'failed'}>{label.padEnd(labelWidth)}</Text>
+                <Text color={entry.status === 'failed' ? 'red' : undefined} dimColor={entry.status === 'skipped'}>{label.padEnd(labelWidth)}</Text>
                 {entry.durationMs !== undefined && <Text dimColor>{formatDuration(entry.durationMs).padStart(6)}</Text>}
               </Text>
             );
