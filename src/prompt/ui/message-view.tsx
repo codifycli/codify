@@ -1,6 +1,7 @@
 import { Box, Text, useWindowSize } from 'ink';
 import React from 'react';
 
+import { renderMarkdown, visibleWidth } from '../../ui/markdown.js';
 import { ApplyResultSummary, describeToolCall, ToolCallSummary } from './tool-summary.js';
 import type { TranscriptItem } from './transcript.js';
 
@@ -38,7 +39,7 @@ export function TranscriptItemView(props: { item: Exclude<TranscriptItem, { kind
     }
 
     case 'text': {
-      return <Box marginTop={item.startsMessage ? 1 : 0}><Text>{item.text}</Text></Box>;
+      return <Box marginTop={item.startsMessage ? 1 : 0}><MarkdownText text={item.text} /></Box>;
     }
 
     case 'tool': {
@@ -87,7 +88,8 @@ export function LivePartsView(props: { parts: Array<{ index: number; part: Messa
     <Box flexDirection="column" marginTop={props.startsMessage ? 1 : 0}>
       {props.parts.map(({ index, part }) => {
         if (part.type === 'text' && part.text?.trim()) {
-          return <Text key={index}>{tailLines(part.text.trim(), Math.max(3, rows - RESERVED_ROWS), columns)}</Text>;
+          const lines = renderMarkdown(part.text.trim(), { width: columns });
+          return <Text key={index}>{tailLines(lines.join('\n'), Math.max(3, rows - RESERVED_ROWS), columns)}</Text>;
         }
 
         if (part.type === 'tool-call' && part.toolName) {
@@ -100,13 +102,19 @@ export function LivePartsView(props: { parts: Array<{ index: number; part: Messa
   );
 }
 
-/** The last lines of `text` that fit in `maxRows` terminal rows of `columns` width */
+/** The agent's text, rendered as markdown at the terminal's width */
+function MarkdownText(props: { text: string }) {
+  const { columns } = useWindowSize();
+  return <Text>{renderMarkdown(props.text, { width: columns }).join('\n')}</Text>;
+}
+
+/** The last lines of `text` (escape codes allowed) that fit in `maxRows` terminal rows of `columns` width */
 export function tailLines(text: string, maxRows: number, columns: number): string {
   const lines = text.split('\n');
   const kept: string[] = [];
   let used = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
-    const height = Math.max(1, Math.ceil(lines[i].length / Math.max(1, columns)));
+    const height = Math.max(1, Math.ceil(visibleWidth(lines[i]) / Math.max(1, columns)));
     if (used + height > maxRows - 1 && kept.length > 0) {
       return ['…', ...kept].join('\n');
     }
