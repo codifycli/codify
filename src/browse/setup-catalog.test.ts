@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SetupSummary } from '../api/dashboard/types.js';
+import type { DocumentSummary } from '../api/dashboard/types.js';
 
 import { SetupCatalog } from './setup-catalog.js';
 
-const setup = (name: string, resources: string[] = [], extra: Partial<SetupSummary> = {}): SetupSummary => ({
+const setup = (name: string, resources: string[] = [], extra: Partial<DocumentSummary> = {}): DocumentSummary => ({
   id: name, isDefault: false, name, owned: true, ownerName: null, resources, updatedAt: null, ...extra,
 });
 
@@ -14,7 +14,7 @@ const setups = [
   setup('Home Mac', ['homebrew']),
 ];
 
-const names = (results: { setups: SetupSummary[] }) => results.setups.map((s) => s.name);
+const names = (results: { setups: DocumentSummary[] }) => results.setups.map((s) => s.name);
 
 describe('SetupCatalog.search', () => {
   it('lists every setup with the default one first', () => {

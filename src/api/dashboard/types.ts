@@ -66,8 +66,8 @@ export interface RegistryResourceSummary {
   templateCount: number;
 }
 
-/** A dashboard document the user can open, as the browser lists it (`GET /v1/documents/setups`) */
-export interface SetupSummary {
+/** A dashboard document the user can open, as the browser lists it (`GET /v1/documents`) */
+export interface DocumentSummary {
   id: string;
   /** The user's default document */
   isDefault: boolean;
