@@ -18,7 +18,7 @@ import path from 'node:path';
 
 import { Event, ctx } from '../events/context.js';
 import { ajv } from '../utils/ajv.js';
-import { CODIFY_SHELL_ENV } from '../utils/shell-env.js';
+import { shellEnv } from '../utils/shell-env.js';
 import {
   COMMAND_FINISHED_MESSAGE_CMD,
   COMMAND_INPUT_MESSAGE_CMD,
@@ -73,8 +73,7 @@ export class PluginProcess {
       {
         detached: secureMode,
         env: {
-          ...process.env,
-          ...CODIFY_SHELL_ENV,
+          ...shellEnv(),
           DEBUG_COLORS: '1',
           FORCE_COLOR: '1',
           NODE_PATH: pluginNodePath,

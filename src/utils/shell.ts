@@ -8,7 +8,7 @@ import { stripVTControlCharacters as stripAnsi } from 'node:util';
 
 import { SHELL_VALIDATION_TIMEOUT_MS, ShellValidationError } from '../common/errors.js';
 import { OsUtils, type Shell } from './os-utils.js';
-import { CODIFY_SHELL_ENV } from './shell-env.js';
+import { shellEnv } from './shell-env.js';
 
 const exec = util.promisify(cp.exec);
 
@@ -49,7 +49,7 @@ export const ShellUtils = {
       const mPty = pty.spawn(shell, ['-i', '-c', `echo '${SENTINEL}'`], {
         cols: 80,
         rows: 24,
-        env: { ...process.env as Record<string, string>, ...CODIFY_SHELL_ENV, TERM_PROGRAM: 'codify' },
+        env: { ...shellEnv(), TERM_PROGRAM: 'codify' },
       });
 
       mPty.onData((data) => output.push(data));
