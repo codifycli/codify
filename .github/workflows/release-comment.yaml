@@ -1,0 +1,108 @@
+# Runs the Release workflow on a pull request's branch from a comment on the pull request:
+#   /release <version> [none|beta|stable]   e.g. /release 2.1.0-beta.1 beta
+# Same as Actions > Release > Run workflow with the pull request's branch picked. Only for people with write access,
+# and only for branches of this repository (never forks: the run gets the deploy secrets).
+#
+# GitHub runs this file from the default branch, so changes to it take effect once merged. The Release workflow
+# itself runs from the pull request's branch.
+
+name: Release from a pull request comment
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  dispatch:
+    if: ${{ github.event.issue.pull_request && startsWith(github.event.comment.body, '/release') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+      # Never interpolated into the script: read from the environment only
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      ACTOR: ${{ github.event.comment.user.login }}
+      WORKFLOW: release.yaml
+
+    steps:
+      - name: Run Release on the pull request's branch
+        run: |
+          reply() {
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$1" --silent
+          }
+          react() {
+            gh api "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content="$1" --silent || true
+          }
+          refuse() {
+            react confused
+            reply "$1"
+            echo "::error::$1"
+            exit 1
+          }
+
+          # Only the first line, split into words (no globbing)
+          set -f
+          read -r -a words <<< "$(head -n 1 <<< "$COMMENT_BODY" | tr -d '\r')"
+          set +f
+          if [ "${words[0]}" != "/release" ]; then
+            echo "Not a /release command."
+            exit 0
+          fi
+
+          react eyes
+
+          permission=$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq .permission 2>/dev/null || echo none)
+          case "$permission" in
+            admin|maintain|write) ;;
+            *) refuse "@$ACTOR \`/release\` needs write access to this repository." ;;
+          esac
+
+          usage='Usage: `/release <version> [none|beta|stable]   e.g. /release 2.1.0-beta.1 beta`'
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+          version="${words[1]#v}"
+          channel="${words[2]:-none}"
+          if [[ ! "$version" =~ $semver ]] || [ ${#words[@]} -gt 3 ]; then
+            refuse "$usage"
+          fi
+          case "$channel" in
+            none|beta|stable) ;;
+            *) refuse "$usage" ;;
+          esac
+          if [ "$channel" = stable ] && [[ "$version" == *-* ]]; then
+            refuse "\`$version\` is a prerelease: it can't be promoted to stable."
+          fi
+          inputs=(-f "inputs[version]=$version" -f "inputs[channel]=$channel")
+          summary="\`$version\`"
+          [ "$channel" = none ] || summary="$summary (promoted to $channel)"
+
+          pr_json=$(gh api "repos/$REPO/pulls/$PR")
+          state=$(jq -r .state <<< "$pr_json")
+          head_repo=$(jq -r '.head.repo.full_name // ""' <<< "$pr_json")
+          branch=$(jq -r .head.ref <<< "$pr_json")
+          head_sha=$(jq -r .head.sha <<< "$pr_json")
+          [ "$state" = open ] || refuse "This pull request is $state."
+          [ "$head_repo" = "$REPO" ] || refuse "\`/release\` only runs for branches of $REPO, not forks."
+
+          # A few seconds early: the runner's clock and GitHub's can differ
+          dispatched_at=$(date -u -d "-10 seconds" +%Y-%m-%dT%H:%M:%SZ)
+          gh api -X POST "repos/$REPO/actions/workflows/$WORKFLOW/dispatches" -f ref="$branch" "${inputs[@]}" --silent \
+            || refuse "Couldn't start the Release workflow on \`$branch\`. See $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
+
+          # The dispatch API doesn't return the run: find it (newest run of the branch started after the dispatch)
+          runs_url="$GITHUB_SERVER_URL/$REPO/actions/workflows/$WORKFLOW?query=branch%3A$(jq -rn --arg b "$branch" '$b|@uri')"
+          run_url=""
+          for _ in $(seq 1 15); do
+            sleep 2
+            run_url=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?event=workflow_dispatch&branch=$(jq -rn --arg b "$branch" '$b|@uri')&per_page=5" \
+              --jq "[.workflow_runs[] | select(.created_at >= \"$dispatched_at\")] | last | .html_url // empty")
+            [ -n "$run_url" ] && break
+          done
+
+          react rocket
+          reply "Started Release ${summary} on \`$branch\` (${head_sha:0:7}): ${run_url:-$runs_url}"
