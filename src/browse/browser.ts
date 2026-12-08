@@ -1,6 +1,6 @@
 import type { ResourceDefinition } from '@codifycli/schemas';
 
-import type { SetupSummary, TemplateSummary } from '../api/dashboard/types.js';
+import type { DocumentSummary, TemplateSummary } from '../api/dashboard/types.js';
 import type { Reporter } from '../ui/reporters/reporter.js';
 
 import { DashboardApiClient } from '../api/dashboard/index.js';
@@ -14,7 +14,7 @@ export type BrowseKind = 'resource' | 'setup' | 'template';
 
 export type BrowseItem =
   | { kind: 'resource'; resource: ResourceSummary }
-  | { kind: 'setup'; setup: SetupSummary }
+  | { kind: 'setup'; setup: DocumentSummary }
   | { kind: 'template'; template: TemplateSummary };
 
 /** The tab being shown: every kind (only when there are several), or one */
@@ -84,9 +84,9 @@ export const Browser = {
     };
 
     // Loaded once (the list is short): searching setups is local
-    let setups: Promise<SetupSummary[]> | undefined;
+    let setups: Promise<DocumentSummary[]> | undefined;
     const loadSetups = async (signal: AbortSignal) => {
-      setups ??= DashboardApiClient.listSetups({ signal }).catch((error) => {
+      setups ??= DashboardApiClient.listDocuments({ signal }).catch((error) => {
         setups = undefined;
         throw error;
       });
@@ -255,7 +255,7 @@ function resourcesView(query: string, results: null | ResourceBrowserResults): B
   };
 }
 
-function setupItem(setup: SetupSummary): BrowseItem {
+function setupItem(setup: DocumentSummary): BrowseItem {
   return { kind: 'setup', setup };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SetupSummary, TemplateSummary } from '../api/dashboard/types.js';
+import type { DocumentSummary, TemplateSummary } from '../api/dashboard/types.js';
 import type { TemplateBrowserResults } from '../templates/template-browser.js';
 import type { ResourceBrowserResults, ResourceSummary } from './resource-catalog.js';
 import { Browser, type BrowseView, itemName, LOGIN_HINT } from './browser.js';
@@ -27,7 +27,7 @@ const resources: ResourceBrowserResults = {
   searched: false,
 };
 
-function setup(name: string, extra: Partial<SetupSummary> = {}): SetupSummary {
+function setup(name: string, extra: Partial<DocumentSummary> = {}): DocumentSummary {
   return { id: name, isDefault: false, name, owned: true, ownerName: null, resources: ['homebrew'], updatedAt: null, ...extra };
 }
 

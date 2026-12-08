@@ -1,10 +1,10 @@
-import type { SetupSummary } from '../api/dashboard/types.js';
+import type { DocumentSummary } from '../api/dashboard/types.js';
 
 /** The user's setups for the browser: every one, or the ones matching the search */
 export type SetupBrowserResults = {
   // False when nothing matched the search (every setup is listed instead)
   searched: boolean;
-  setups: SetupSummary[];
+  setups: DocumentSummary[];
 };
 
 export const SetupCatalog = {
@@ -13,7 +13,7 @@ export const SetupCatalog = {
    * then setups that install a matching resource or template. Without a search (or a match): every setup, the default
    * one first, then the most recently edited.
    */
-  search(setups: SetupSummary[], query: string): SetupBrowserResults {
+  search(setups: DocumentSummary[], query: string): SetupBrowserResults {
     const q = query.trim().toLowerCase();
     if (q) {
       const ranked = setups
@@ -30,7 +30,7 @@ export const SetupCatalog = {
   },
 };
 
-function rank(setup: SetupSummary, q: string): number {
+function rank(setup: DocumentSummary, q: string): number {
   const name = setup.name.toLowerCase();
   if (name.startsWith(q)) return 0;
   if (name.includes(q)) return 1;
@@ -39,6 +39,6 @@ function rank(setup: SetupSummary, q: string): number {
 }
 
 /** The API sorts by last edit: the default setup goes first */
-export function defaultFirst(setups: SetupSummary[]): SetupSummary[] {
+export function defaultFirst(setups: DocumentSummary[]): DocumentSummary[] {
   return [...setups.filter((s) => s.isDefault), ...setups.filter((s) => !s.isDefault)];
 }

@@ -25,7 +25,7 @@ vi.mock('../api/dashboard/index.js', () => ({
   DashboardApiClient: {
     getTemplate: vi.fn(),
     getDefaultDocumentId: vi.fn(),
-    listSetups: vi.fn(),
+    listDocuments: vi.fn(),
   },
 }));
 
