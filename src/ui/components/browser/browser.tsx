@@ -396,7 +396,7 @@ function TemplateDetails({ showKind, template }: { showKind: boolean; template: 
         <Text dimColor>  {showKind ? 'template · ' : ''}{template.fullName}{template.version ? `@${template.version}` : ''}</Text>
       </Text>
       {template.description && <Text wrap="truncate-end">{template.description}</Text>}
-      {installs && <Text wrap="truncate-end"><Text dimColor>Installs</Text> {installs}</Text>}
+      {installs && <Text wrap="truncate-end">Installs <Text dimColor>{installs}</Text></Text>}
       {template.scriptCount > 0 && (
         <Text color="yellow" wrap="truncate-end">
           Runs {template.scriptCount === 1 ? 'a script' : `${template.scriptCount} scripts`}: you'll be asked to approve {template.scriptCount === 1 ? 'it' : 'them'} first.
@@ -415,7 +415,7 @@ function SetupDetails({ setup }: { setup: DocumentSummary }) {
         <Text bold>{setup.name}</Text>
         <Text dimColor>  {whose}{edited ? ` · edited ${edited}` : ''}</Text>
       </Text>
-      {setup.resources.length > 0 && <Text wrap="truncate-end"><Text dimColor>Installs</Text> {installsList(setup.resources)}</Text>}
+      {setup.resources.length > 0 && <Text wrap="truncate-end">Installs <Text dimColor>{installsList(setup.resources)}</Text></Text>}
     </Details>
   );
 }
@@ -434,7 +434,7 @@ function ResourceDetails({ resource, showKind }: { resource: ResourceSummary; sh
         <Text dimColor>  {showKind ? 'resource · ' : ''}{categoryLabel(resource.category)}</Text>
       </Text>
       {resource.description && <Text wrap="truncate-end">{resource.description}</Text>}
-      {resource.asksFor.length > 0 && <Text wrap="truncate-end"><Text dimColor>Asks for</Text> {resource.asksFor.join(', ')}</Text>}
+      {resource.asksFor.length > 0 && <Text wrap="truncate-end">Asks for <Text dimColor>{resource.asksFor.join(', ')}</Text></Text>}
     </Details>
   );
 }

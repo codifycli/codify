@@ -159,7 +159,7 @@ export function SlowResourcePreview(props: { state: SlowResourceState }) {
     const action = state.command?.acceptsInput ? ', press [i] to interact' : '';
     caption = <Text color="yellow" wrap="truncate-end">╰ Looks like it's waiting for input{action}{command ? ` · ${command}` : ''}</Text>;
   } else if (command) {
-    caption = <Text dimColor wrap="truncate-end">╰ $ {command}</Text>;
+    caption = <Text wrap="truncate-end"><Text dimColor>╰ </Text>$ {command}</Text>;
   }
 
   return <Box flexDirection="column" marginLeft={2}>
