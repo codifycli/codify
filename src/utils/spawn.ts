@@ -11,6 +11,7 @@ import { ctx } from '../events/context.js';
 import { OsUtils } from './os-utils.js';
 import { CODIFY_SHELL_ENV } from './shell-env.js';
 import { Shell, ShellUtils } from './shell.js';
+import { SudoUtils } from './sudo.js';
 import { VerbosityLevel } from './verbosity-level.js';
 
 export interface SpawnResult {
@@ -41,7 +42,9 @@ export async function spawn(cmd: string, options?: SpawnOptions, pluginName?: st
 }
 
 export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?: string, password?: string): Promise<SpawnResult> {
-  if ((options?.requiresRoot || options?.requiresSudoAskpass) && !password) {
+  // No password is needed when the CLI runs as root or sudo doesn't ask for one. An empty password is a password.
+  const needsRoot = Boolean(options?.requiresRoot || options?.requiresSudoAskpass);
+  if (needsRoot && password === undefined && !(await SudoUtils.isPasswordless())) {
     throw new Error('Password must be specified!');
   }
 
@@ -50,12 +53,12 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
   }
 
   // Commands run for a plugin print `Running command: ...` through ctx.commandStarted (below)
-  if (!pluginName && ctx.printsCommand(options?.requiresRoot || options?.requiresSudoAskpass)) {
+  if (!pluginName && ctx.printsCommand(needsRoot)) {
     ctx.log(`Running command: ${cmd}` + (options?.cwd ? `(${options?.cwd})` : '') + '\n');
   }
 
   let tmpFile: string | undefined;
-  if (options?.requiresSudoAskpass && password) {
+  if (options?.requiresSudoAskpass && password !== undefined && !SudoUtils.isRoot()) {
     tmpFile = join(tmpdir(), `codify-askpass-${Date.now()}.sh`);
     const escapedPassword = password.replace(/'/g, "'\\''");
     writeFileSync(tmpFile, `#!/bin/bash\necho '${escapedPassword}'`, { mode: 0o700 });
@@ -84,9 +87,14 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
       // zsh autocorrect prompts (e.g. "zsh: correct 'config' to '.config' [nyae]?") will hang
       // the pty waiting for interactive input. Can't be disabled via env var; must unset the options explicitly.
       const disableAutocorrect = ShellUtils.getShell() === Shell.ZSH ? 'unsetopt CORRECT CORRECT_ALL 2>/dev/null; ' : '';
-      const command = options?.requiresRoot
-        ? `sudo -k >/dev/null 2>&1; sudo -S <<< "${password}" -E ${ShellUtils.getDefaultShell()} ${options?.interactive ? '-i' : ''} -c "${(disableAutocorrect + cmd).replaceAll('"', '\\"')}"`
-        : `${disableAutocorrect}${cmd}`;
+      const shellCommand = `${ShellUtils.getDefaultShell()} ${options?.interactive ? '-i' : ''} -c "${(disableAutocorrect + cmd).replaceAll('"', '\\"')}"`;
+      const command = !options?.requiresRoot || SudoUtils.isRoot()
+        // Already root: run it directly (sudo may not be installed, ex: containers)
+        ? `${disableAutocorrect}${cmd}`
+        : password === undefined
+          // Passwordless sudo (checked above): -n fails instead of prompting if that ever changes
+          ? `sudo -n -E ${shellCommand}`
+          : `sudo -k >/dev/null 2>&1; sudo -S <<< "${password}" -E ${shellCommand}`;
       const args = options?.interactive ? ['-i', '-c', command] : ['-c', command]
 
       // Run the command in a pty for interactivity
@@ -107,7 +115,7 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
           hasTerminal: Boolean(options?.stdin),
           key: commandKey,
           pluginName,
-          requiresRoot: Boolean(options?.requiresRoot || options?.requiresSudoAskpass),
+          requiresRoot: needsRoot,
           startedAt: Date.now(),
           stop: () => stopPtyCommand(mPty, () => exited),
           write: options?.stdin ? undefined : (input) => mPty.write(input),

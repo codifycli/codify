@@ -1,5 +1,6 @@
 import { classifyCommand } from './command-policy.js';
 import { spawnSafe } from '../../utils/spawn.js';
+import { SudoUtils } from '../../utils/sudo.js';
 
 const MAX_OUTPUT_CHARS = 20_000;
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -45,9 +46,10 @@ export async function runCommandTool(
   }
 
   let password: string | undefined;
-  if (decision.kind === 'sudo') {
+  // No password to ask when Codify runs as root or sudo doesn't need one
+  if (decision.kind === 'sudo' && !(await SudoUtils.isPasswordless())) {
     password = await host.getSudoPassword(decision.command);
-    if (!password) {
+    if (password === undefined) {
       return { command: args.command, declined: 'The user did not provide a sudo password.' };
     }
   }

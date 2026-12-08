@@ -11,15 +11,35 @@ function spawnWithInput(command: string, args: string[], input?: string): Promis
     const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'ignore'] });
     child.on('error', () => resolve(false));
     child.on('close', (code) => resolve(code === 0));
-    if (input) {
-      child.stdin.end(input + '\n');
-    } else {
+    // An empty password is still a password (accounts without one, PAM nullok): send the empty line
+    if (input === undefined) {
       child.stdin.end();
+    } else {
+      child.stdin.end(input + '\n');
     }
   });
 }
 
+let passwordless: Promise<boolean> | undefined;
+
 export const SudoUtils = {
+  /** The CLI runs as root: commands that need root run directly, without sudo (which may not even be installed). */
+  isRoot(): boolean {
+    return process.getuid?.() === 0;
+  },
+
+  /**
+   * Whether root commands can run without asking for a password: the CLI runs as root (ex: a root user without a
+   * password, containers), or sudo doesn't need one (NOPASSWD in sudoers, common on cloud VMs). `-k` ignores the
+   * cached credentials so a recent `sudo` in the user's terminal doesn't count. Checked once per process.
+   */
+  isPasswordless(): Promise<boolean> {
+    passwordless ??= SudoUtils.isRoot()
+      ? Promise.resolve(true)
+      : execFileAsync('sudo', ['-n', '-k', 'true'], { timeout: 10_000 }).then(() => true, () => false);
+    return passwordless;
+  },
+
   async validate(password?: string): Promise<boolean> {
     try {
       if (OsUtils.isMacOS()) {
@@ -39,5 +59,10 @@ export const SudoUtils = {
     try {
       await execFileAsync('sudo', ['-k']);
     } catch { /* sudo -k never fails meaningfully */ }
+  },
+
+  /** For tests */
+  resetPasswordlessCheck(): void {
+    passwordless = undefined;
   },
 };

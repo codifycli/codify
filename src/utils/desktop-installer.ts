@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { OsUtils } from './os-utils.js';
 import { spawn } from './spawn.js';
+import { SudoUtils } from './sudo.js';
 
 const DESKTOP_APP_PATHS = {
   darwin: '/Applications/CodifyApp.app',
@@ -85,12 +86,14 @@ export async function installDesktopApp(reporter: Reporter, url: string, platfor
       await fs.unlink(tmpFile).catch(() => {});
     }
   } else {
-    const password = await reporter.promptSudo('codify-installer', {
-      command: platform === 'linux_deb' ? `apt install -y ${tmpFile}` : `rpm -i ${tmpFile}`,
-      options: { requiresRoot: true },
-    });
+    const password = await SudoUtils.isPasswordless()
+      ? undefined
+      : await reporter.promptSudo('codify-installer', {
+        command: platform === 'linux_deb' ? `apt install -y ${tmpFile}` : `rpm -i ${tmpFile}`,
+        options: { requiresRoot: true },
+      });
 
-    if (password == null) {
+    if (password === undefined && !(await SudoUtils.isPasswordless())) {
       console.log('Installation cancelled.');
       return;
     }
