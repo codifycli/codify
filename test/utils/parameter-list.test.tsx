@@ -254,11 +254,26 @@ describe('ParameterList', () => {
     });
 
     expect(lastFrame()).not.toContain('value needed');
-    expect(lastFrame()).toContain('optional, Enter to skip');
+    expect(lastFrame()).toContain('optional · ');
+    expect(lastFrame()).toContain('Enter to skip');
     expect(lineContaining(lastFrame()!, 'Casks')).toMatch(/Casks\s+·$/);
 
     await type(stdin, KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['', '']);
+  });
+
+  it('says a field is optional next to its name in the panel', async () => {
+    const { lastFrame } = await setup({
+      columns: 100,
+      resources: [{
+        id: 'homebrew',
+        config: { type: 'homebrew' },
+        fields: [{ path: ['formulae'], type: 'array', itemsType: 'string', optional: true }],
+      }],
+    });
+
+    expect(lineContaining(lastFrame()!, 'optional')).toMatch(/Formulae\s+optional/);
+    expect(lastFrame()).not.toContain('optional,');
   });
 
   describe('suggestions', () => {

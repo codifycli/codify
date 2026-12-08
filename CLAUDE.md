@@ -104,7 +104,7 @@ The `test` command spins up a Tart VM to test Codify configs in isolation:
   - `/reporters/`: Output strategy implementations
   - `/components/`: React components for Ink TUI
   - `/store/`: `Atom` values (`useAtomValue`, `useSyncExternalStore`) shared by the reporters and the UI
-  - `theme.tsx`: the one accent (`ACCENT`, terminal cyan, the logo's teal) for pointers, selection, focused rows, badges (`Badge`: ` Templates `, ` Import `), steps (`Step`: the diamond and gutter of the plan and confirmations) and key hints (`KeyHints`: keys in the accent, actions dim; every prompt's hints use it). Green, yellow and red keep their meaning (create or success, modify or warning, destroy or error); violet is for auto-added resources
+  - `theme.tsx`: the one accent (`ACCENT`, terminal cyan, the logo's teal) for pointers, selection, focused rows, badges (`Badge`: the browser's active tab, the apply form's resource headers) and steps (`Step`: the diamond and gutter of the plan and confirmations). Hierarchy: bold for titles, magenta bold (`HEADING`) for section headings in lists, normal text for names, labels and values, dim only for metadata (descriptions, sources, durations); don't dim content. Key hints (`KeyHints`, every prompt's hints use it): keys in normal text, actions dim. Green, yellow and red keep their meaning (create or success, modify or warning, destroy or error); violet is for auto-added resources
 
 - **`/src/connect/`**: Dashboard integration
   - WebSocket server for persistent connection
