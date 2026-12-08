@@ -91,7 +91,8 @@ export const DashboardApiClient = {
 
   /**
    * The resources of the registry (default plugin): description, category, keywords and the number of templates that
-   * use each one. With `os`, only the templates for that OS are counted. Does not require login.
+   * use each one. With `os`, only the templates for that OS are counted (all of them if the API fails to count per OS).
+   * Does not require login.
    */
   async listResources(options: { os?: 'Darwin' | 'Linux'; signal?: AbortSignal } = {}): Promise<RegistryResourceSummary[]> {
     const params = new URLSearchParams();
@@ -107,6 +108,11 @@ export const DashboardApiClient = {
     });
 
     if (!res.ok) {
+      // An API without the per-OS counts: the counts of every OS still rank better than none (alphabetical)
+      if (options.os && res.status >= 500) {
+        return DashboardApiClient.listResources({ signal: options.signal });
+      }
+
       throw new Error(`Unable to list resources: ${res.status}`);
     }
 
