@@ -21,7 +21,7 @@ export interface TemplateLoader {
  *     optionally pinned to a version with `version`
  */
 export class ApiTemplateLoader implements TemplateLoader {
-  // Templates that were already fetched by the CodifyResolver (`codify apply <template>`), keyed by source. Fetched
+  // Templates that were already fetched by the CodifyResolver (`codify install <template>`), keyed by source. Fetched
   // templates are not cached otherwise: the CLI can be long running (codify connect) and templates change. Within a
   // single run every template is only loaded once by the TemplateExpander.
   private readonly seeded = new Map<string, RegistryTemplate>();

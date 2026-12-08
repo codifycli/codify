@@ -16,6 +16,9 @@ import { wildCardMatch } from '../utils/wild-card-match.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 
 export interface DestroyArgs {
+  // codify destroy: every resource of the codify file (no typeIds). codify uninstall: the resource types and templates
+  // in typeIds (a codify file here, if any, gives the values that identify them).
+  command: 'destroy' | 'uninstall';
   typeIds: string[];
   // After failures, offer to diagnose them with the Codify agent (the destroy command, interactive only)
   offerDiagnosis?: boolean;
@@ -40,13 +43,18 @@ export class DestroyOrchestrator {
   /** Returns how the destroy ended. The command maps it to the exit code. */
   static async run(args: DestroyArgs, reporter: Reporter): Promise<'declined' | 'destroyed' | 'failed' | 'no-changes'> {
     const allIds = args.typeIds?.filter(Boolean) ?? [];
+    if (args.command === 'uninstall' && allIds.length === 0) {
+      throw new Error('Name the resource types or templates to uninstall. Ex: codify uninstall nvm, codify uninstall @codify/python-data');
+    }
+
     ctx.processStarted(ProcessName.PLAN)
 
     const initializationResult = await PluginInitOrchestrator.run({
       ...args,
-      allowEmptyProject: true,
+      // uninstall works without a codify file; destroy needs one (NoCodifyFilesError says what to do instead)
+      allowEmptyProject: args.command === 'uninstall',
       expandTemplates: true,
-      // codify destroy <template>: the resources of the template (with the same variable values as the apply)
+      // codify uninstall <template>: the resources of the template (with the same variable values as the apply)
       templateTargets: (resourceTypes) => allIds.filter((id) => DestroyOrchestrator.isTemplateName(id, resourceTypes)),
     }, reporter);
     const { pluginManager, project } = initializationResult;
@@ -57,7 +65,7 @@ export class DestroyOrchestrator {
     const typeIds = allIds.filter((id) => !templateNames.has(id));
 
     if (typeIds.length === 0 && templateNames.size === 0 && project.isEmpty()) {
-      throw new Error('At least one resource [type] or template must be specified. Ex: "codify destroy homebrew". Or the destroy command must be run in a directory with a valid codify file')
+      throw new Error('The codify file declares no resources. To remove a tool or a template without a codify file, use codify uninstall (ex: codify uninstall nvm).')
     }
 
     const { plan: fullPlan, destroyProject } = (typeIds.length === 0)

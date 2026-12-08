@@ -17,31 +17,26 @@ export type { CodifySource } from './entities.js';
 export { CodifySourceType } from './entities.js';
 
 export interface ResolveArgs {
-  // What the user passed in (path, document id, or template name). Defaults to the current directory.
+  // What the user passed in (path or document id). Defaults to the current directory.
   location?: string;
-  // Allow `location` to resolve to a public template.
-  allowTemplates?: boolean;
   // Return null instead of throwing when nothing is found.
   allowEmpty?: boolean;
-  // No location and no codify file in the current directory: let the user pick one of their setups, a template or a
-  // resource (codify apply / plan, interactive only). The default dashboard document isn't applied without asking.
+  // No location and no codify file in the current directory: let the user pick one of their setups (codify apply /
+  // plan, logged in and interactive only). The default dashboard document isn't applied without asking.
   offerBrowser?: boolean;
-  // The plugins' resources, for the browser (starts the plugins). Without it the browser only lists templates.
-  getResourceDefinitions?: () => Promise<ResourceDefinitionMap>;
 }
 
-/** How the arguments of `codify apply` / `codify plan` are read when --resource or --template is passed */
+/** How the arguments of `codify install` are read when --resource or --template is passed */
 export type TargetKind = 'resource' | 'template';
 
 export interface ResolveTargetsArgs {
-  // The positional arguments (at least one)
+  // The positional arguments of `codify install` (at least one): resource types and templates, never files
   targets: string[];
   // --resource / --template: read every target as this kind. Detected otherwise.
   kind?: TargetKind;
   // The resource types of the plugins. Only called when a target can be a resource type (it starts the plugins).
   getResourceTypes: () => Promise<string[]>;
-  // A single target that isn't found: let the user pick a template or a resource instead of failing (codify apply /
-  // plan). Never for targets that look like files: those are most likely a misspelled file name.
+  // A single target that isn't found: let the user pick a template or a resource instead of failing (codify install)
   offerBrowser?: boolean;
   // The plugins' resources, for the browser. Without it the browser only lists templates.
   getResourceDefinitions?: () => Promise<ResourceDefinitionMap>;
@@ -59,16 +54,18 @@ type TemplateLookup = { error: unknown } | { template: null | RegistryTemplate }
 /**
  * Figures out which Codify config a command should run against.
  *
- * Resolution order:
+ * Files (apply, plan, destroy, import, refresh...), resolution order:
  *   1. A UUID                  → the Codify dashboard document with that id
  *   2. An existing file        → that file
  *   3. An existing directory   → the codify file inside it (the user is prompted if there are several)
- *   4. Anything else           → the public template with that name (only if `allowTemplates` is set)
+ *   4. Anything else           → NoCodifyFilesError (with a hint to `codify install` for names)
  *
  * If a directory (or the current directory when no location is given) has no codify files:
- *   5. `offerBrowser` set and no location → the setup, template or resource the user picks
+ *   5. `offerBrowser` set and no location → the setup the user picks (logged in only)
  *   6. Logged in               → the user's default dashboard document
  *   7. Otherwise               → null if `allowEmpty` is set, else NoCodifyFilesError
+ *
+ * Resource types and templates (`codify install`, `codify browse`): `resolveTargets` and `browse`.
  */
 export const CodifyResolver = {
   async resolve(args: ResolveArgs, reporter: Reporter): Promise<CodifySource | null> {
@@ -93,33 +90,23 @@ export const CodifyResolver = {
       return CodifyResolver.resolveFallback(location, args, reporter);
     }
 
-    // Not on disk. Try the template registry.
-    if (args.allowTemplates) {
-      const template = await DashboardApiClient.getTemplate(location);
-      if (template) {
-        return templateSource(template, location);
-      }
-    }
-
-    throw NoCodifyFilesError.notFound(location);
+    throw NoCodifyFilesError.notFound(location, !CodifyResolver.looksLikeFile(location));
   },
 
   /**
-   * Resolves the arguments of `codify apply` / `codify plan`. Each target is read in this order:
-   *   1. A codify file: a document id, an existing file, a directory with codify files, or anything that looks like a
-   *      path (./x, ~/x, a/b, x.jsonc). Resolved with `resolve`.
-   *   2. A resource type of the plugins (`nvm`)
-   *   3. A template (`@profile/name` is always a template, `name` only when it isn't a resource type)
+   * Resolves the arguments of `codify install`. Each target is read in this order:
+   *   1. A resource type of the plugins (`nvm`)
+   *   2. A template (`@profile/name` is always a template, `name` only when it isn't a resource type)
    *
-   * A file can't be combined with other targets. Templates and resource types can (any number of each, applied in the
-   * order they were passed: the templates are merged like the templates of a file). --resource and
-   * --template (`kind`) skip the detection. A resource type that is also the name of a template is returned in
-   * `templateNameClashes` so that a hint can be shown.
+   * Any number of each, applied in the order they were passed (the templates are merged like the templates of a
+   * file). Codify files belong to `codify apply`: a target that looks like one (a path, a document id) is an error that
+   * says so. --resource and --template (`kind`) skip the detection. A resource type that is also the name of a template
+   * is returned in `templateNameClashes` so that a hint can be shown.
    */
   async resolveTargets(args: ResolveTargetsArgs, reporter: Reporter): Promise<CodifySource | null> {
     const targets = [...new Set(args.targets.filter(Boolean))];
     if (targets.length === 0) {
-      throw new InvalidTargetsError('At least one file, resource type or template must be specified.');
+      throw new InvalidTargetsError('At least one resource type or template must be specified. Ex: codify install nvm');
     }
 
     // The browser is only an alternative to a single name that isn't found. It lists the kind that was asked for.
@@ -135,24 +122,12 @@ export const CodifyResolver = {
       return CodifyResolver.resolveTemplateName(targets, offer(['template']));
     }
 
-    const files: string[] = [];
-    for (const target of targets) {
-      if (await CodifyResolver.isFileTarget(target)) {
-        files.push(target);
-      }
+    const file = targets.find((target) => CodifyResolver.looksLikeFile(target));
+    if (file) {
+      throw new InvalidTargetsError(`"${file}" looks like a codify file. codify install takes resource types and templates (ex: codify install nvm). To apply a file, run: codify apply ${file}`);
     }
 
-    if (files.length > 0) {
-      if (targets.length > 1) {
-        throw new InvalidTargetsError(files.length > 1
-          ? `Only one codify file can be applied at a time. Received: ${quoteList(files)}.`
-          : `"${files[0]}" is a codify file and can't be combined with other arguments (${quoteList(targets.filter((t) => t !== files[0]))}). Declare the resources or the template in the codify file instead.`);
-      }
-
-      return CodifyResolver.resolve({ location: targets[0] }, reporter);
-    }
-
-    return CodifyResolver.resolveResourcesOrTemplate(targets, args.getResourceTypes, offer(['setup', 'template', 'resource']));
+    return CodifyResolver.resolveResourcesOrTemplate(targets, args.getResourceTypes, offer(['template', 'resource']));
   },
 
   /**
@@ -256,11 +231,10 @@ export const CodifyResolver = {
   },
 
   /**
-   * True if the target is a codify file: a document id, an existing file, a directory with codify files, or anything
-   * that looks like a path. A directory without codify files (ex: `docker/` in a repository) is not a file target, so
-   * `codify apply docker` applies the resource.
+   * True if the target can only be a codify file: a document id or anything that looks like a path (./x, ~/x, a/b,
+   * x.jsonc). A bare name (`docker`) is never a file for `codify install`, even with a `docker/` directory here.
    */
-  async isFileTarget(target: string): Promise<boolean> {
+  looksLikeFile(target: string): boolean {
     if (isUuid(target)) {
       return true;
     }
@@ -269,23 +243,8 @@ export const CodifyResolver = {
       return false;
     }
 
-    const isPathLike = target.includes('/') || target.includes('\\') || target.startsWith('.') || target.startsWith('~')
+    return target.includes('/') || target.includes('\\') || target.startsWith('.') || target.startsWith('~')
       || /\.(?:jsonc?|json5|ya?ml)$/.test(target);
-    if (isPathLike) {
-      return true;
-    }
-
-    const stat = await fs.stat(path.resolve(target)).catch(() => null);
-    if (stat?.isFile()) {
-      return true;
-    }
-
-    if (stat?.isDirectory()) {
-      const names = await fs.readdir(target).catch(() => [] as string[]);
-      return names.some((name) => CODIFY_FILE_REGEX.test(name));
-    }
-
-    return false;
   },
 
   /** Returns the codify file in a directory, prompting the user to choose if there are several. */
@@ -317,12 +276,11 @@ export const CodifyResolver = {
    */
   async resolveFallback(dir: string, args: ResolveArgs, reporter: Reporter): Promise<CodifySource | null> {
     const error = NoCodifyFilesError.emptyDir(path.resolve(dir));
-    // Only for the current directory: a directory passed with --path is most likely a mistyped path
-    // The browser is where a bare `codify apply` starts, so it opens without the error above it
+    // Only for the current directory: a directory passed with --path is most likely a mistyped path. The user's
+    // setups are their configs too (templates and resources are for `codify install`). Not logged in: no setups, so
+    // the browser isn't shown and the error says what to do.
     if (args.offerBrowser && !args.location) {
-      const source = await CodifyResolver.browse({
-        getResourceDefinitions: args.getResourceDefinitions, kinds: ['setup', 'template', 'resource'], reporter,
-      });
+      const source = await CodifyResolver.browse({ kinds: ['setup'], reporter });
       if (!source) {
         throw error;
       }
@@ -364,8 +322,8 @@ export const CodifyResolver = {
 
   /**
    * Lets the user pick a setup, a template or a resource, or several templates and resources in select mode (codify
-   * template, codify resource, and the fallbacks above). Several picks are applied together in the order they were
-   * made, like `codify apply <a> <b>`. Resolves null if the browser can't be shown or the user cancels.
+   * browse, codify install, and the fallbacks above). Several picks are applied together in the order they were
+   * made, like `codify install <a> <b>`. Resolves null if the browser can't be shown or the user cancels.
    */
   async browse(offer: BrowserOffer, options: { message?: string; query?: string } = {}): Promise<CodifySource | null> {
     const items = await Browser.select(offer.reporter, {

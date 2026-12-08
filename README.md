@@ -175,14 +175,25 @@ codify apply
 
 ## Common Commands
 
+Install tools and templates without a configuration file:
+
+| Command                    | Description                                              |
+|----------------------------|----------------------------------------------------------|
+| `codify browse`            | Browse the templates and resources you can install       |
+| `codify install <name>`    | Install tools and templates (ex: `codify install nvm`)   |
+| `codify uninstall <name>`  | Remove tools and templates                               |
+| `codify`                   | Ask the Codify agent to set things up for you            |
+
+Work with a configuration file:
+
 | Command             | Description                                                    |
 |---------------------|----------------------------------------------------------------|
-| `codify init`       | Scan your system and generate a configuration file            | 
+| `codify init`       | Scan your system and generate a configuration file            |
 | `codify plan`       | Preview what changes will be made                              |
-| `codify apply`      | Apply the configuration to your system (alias: `install`)      |
+| `codify apply`      | Make your system match the configuration                       |
 | `codify import`     | Add existing resources to your configuration                   |
 | `codify validate`   | Check your configuration file for errors                       |
-| `codify destroy`    | Remove resources managed by Codify (alias: `uninstall`)        |
+| `codify destroy`    | Remove every resource the configuration declares               |
 | `codify connect`    | Connect CLI to the web dashboard for cloud sync                |
 | `codify test`       | Test your configuration in an isolated VM                      |
 

@@ -32,7 +32,7 @@ export type ResourceSummary = {
   // A ResourceCategory, null when the registry doesn't know the resource (ex: a local plugin) or couldn't be reached
   category: null | string;
   keywords: string[];
-  // Labels of the primary parameters: what `codify apply <type>` asks for
+  // Labels of the primary parameters: what `codify install <type>` asks for
   asksFor: string[];
   // Listed templates that use the resource (popularity)
   templateCount: number;

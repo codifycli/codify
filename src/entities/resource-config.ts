@@ -74,7 +74,7 @@ export class ResourceConfig implements ConfigBlock {
   // Set when the CLI added this resource because other resources require its type (ex: homebrew for cursor). Ids of
   // those resources, in the order they were found. Empty for resources declared in a file or a template.
   requiredBy: string[] = [];
-  // Set for resources named on the command line (`codify apply homebrew`). Only they are asked for the optional
+  // Set for resources named on the command line (`codify install homebrew`). Only they are asked for the optional
   // parameters of ResourceDefinition.primaryParameters.
   namedOnCommandLine = false;
 
@@ -92,7 +92,7 @@ export class ResourceConfig implements ConfigBlock {
     this.sourceMapKey = sourceMapKey;
   }
 
-  /** A resource named on the command line (`codify apply homebrew`): no parameters yet */
+  /** A resource named on the command line (`codify install homebrew`): no parameters yet */
   static namedOnCommandLine(type: string): ResourceConfig {
     const resource = new ResourceConfig({ type });
     resource.namedOnCommandLine = true;

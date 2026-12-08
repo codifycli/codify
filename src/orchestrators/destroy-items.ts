@@ -41,7 +41,7 @@ export interface DestroyItemsSelection {
  * definition) take every item with them when they are destroyed. Before a destroy, the user chooses which items to
  * remove, or to remove the resource itself.
  *
- * - Items in the config being destroyed are listed and selected. Otherwise (ex: `codify destroy homebrew`) the items
+ * - Items in the config being destroyed are listed and selected. Otherwise (ex: `codify uninstall homebrew`) the items
  *   installed on the system are listed, none selected.
  * - Removing items is planned as a modify in stateful mode (state: the listed items, desired: without the selected
  *   ones), so the plugin only removes those. Selecting nothing leaves the resource out of the destroy.

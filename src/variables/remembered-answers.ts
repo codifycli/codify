@@ -21,8 +21,8 @@ export interface AnswerMemory {
 
 /**
  * The answers the user gave to the variables of a template or file in the last 3 days. They are offered as the
- * defaults the next time the same variables are asked (ex: running a template again, or `codify destroy <template>`
- * right after `codify apply <template>`). Only for interactive runs: scripts get the same values every time.
+ * defaults the next time the same variables are asked (ex: running a template again, or `codify uninstall <template>`
+ * right after `codify install <template>`). Only for interactive runs: scripts get the same values every time.
  *
  * Keyed by the template (without its version: answers carry over to new versions) or by the file, then by the name of
  * the variable. Sensitive values are never stored (see VariableResolver).
