@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'path';
 import { DestroyOrchestrator } from '../../../src/orchestrators/destroy.js';
 
@@ -85,7 +87,7 @@ describe('Destroy orchestrator tests', () => {
 
     expect(MockOs.get('mock')).to.toMatchObject({ propA: 'current' })
 
-    await DestroyOrchestrator.run({
+    await DestroyOrchestrator.run({ command: 'uninstall',
       typeIds: ['mock'],
       path: path.join(__dirname, 'simple.codify.json')
     }, reporter)
@@ -117,7 +119,7 @@ describe('Destroy orchestrator tests', () => {
       }
     });
 
-    await DestroyOrchestrator.run({
+    await DestroyOrchestrator.run({ command: 'uninstall',
       typeIds: ['mock'],
       path: path.join(__dirname, 'codify.json')
     }, reporter)
@@ -158,7 +160,7 @@ describe('Destroy orchestrator tests', () => {
 
     expect(MockOs.get('mock')).to.toMatchObject({ propA: 'current' })
 
-    await DestroyOrchestrator.run({
+    await DestroyOrchestrator.run({ command: 'uninstall',
       typeIds: ['mock.0'],
       path: path.join(__dirname, 'codify.json')
     }, reporter)
@@ -186,7 +188,7 @@ describe('Destroy orchestrator tests', () => {
     //
     // expect(MockOs.get('mock')).to.toMatchObject({ propA: 'current' })
     //
-    // await DestroyOrchestrator.run({
+    // await DestroyOrchestrator.run({ command: 'uninstall',
     //   ids: ['mock'],
     //   path: '',
     // }, reporter)
@@ -212,7 +214,7 @@ describe('Destroy orchestrator tests', () => {
 
     MockOs.create('mock', { propA: 'current', propB: 1, directory: '~/home' });
 
-    await DestroyOrchestrator.run({ typeIds: ['mock'], path: path.join(__dirname, 'codify.json') }, reporter);
+    await DestroyOrchestrator.run({ command: 'uninstall', typeIds: ['mock'], path: path.join(__dirname, 'codify.json') }, reporter);
 
     expect(promptOptions).toHaveBeenCalledTimes(1);
     expect(promptUserForValues).not.toHaveBeenCalled();
@@ -232,7 +234,7 @@ describe('Destroy orchestrator tests', () => {
 
     MockOs.create('mock', { propA: 'current', propB: 1, directory: '~/home' });
 
-    await DestroyOrchestrator.run({ typeIds: ['mock'], path: path.join(__dirname, 'codify.json') }, reporter);
+    await DestroyOrchestrator.run({ command: 'uninstall', typeIds: ['mock'], path: path.join(__dirname, 'codify.json') }, reporter);
 
     expect(promptUserForValues).toHaveBeenCalledTimes(1);
     expect(MockOs.get('mock')).to.be.undefined;
@@ -244,7 +246,7 @@ describe('Destroy orchestrator tests', () => {
 
     const reporter = new MockReporter({ promptOptions, promptUserForValues });
 
-    await DestroyOrchestrator.run({ typeIds: ['mock'], path: path.join(__dirname, 'codify.json') }, reporter);
+    await DestroyOrchestrator.run({ command: 'uninstall', typeIds: ['mock'], path: path.join(__dirname, 'codify.json') }, reporter);
 
     expect(promptOptions).not.toHaveBeenCalled();
     expect(promptUserForValues).toHaveBeenCalledTimes(1);
@@ -255,4 +257,17 @@ describe('Destroy orchestrator tests', () => {
     MockOs.reset();
   })
 
+  it('codify uninstall needs a resource type or template', async () => {
+    await expect(DestroyOrchestrator.run({ command: 'uninstall', typeIds: [] }, new MockReporter()))
+      .rejects.toThrow('Name the resource types or templates to uninstall. Ex: codify uninstall nvm');
+  });
+
+  it('codify destroy of a file without resources points to codify uninstall', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'codify-destroy-'));
+    const file = path.join(dir, 'codify.json');
+    await fs.writeFile(file, '[]');
+
+    await expect(DestroyOrchestrator.run({ command: 'destroy', typeIds: [], path: file }, new MockReporter()))
+      .rejects.toThrow('The codify file declares no resources. To remove a tool or a template without a codify file, use codify uninstall');
+  });
 })

@@ -148,7 +148,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     return this.source?.type === CodifySourceType.TEMPLATE;
   }
 
-  /** The templates passed on the command line (`codify apply a b`), comma separated. Undefined for files. */
+  /** The templates passed on the command line (`codify install a b`), comma separated. Undefined for files. */
   get templateName(): string | undefined {
     const templates = sourceTemplates(this.source);
     return templates.length > 0 ? templates.map((t) => t.template.name).join(', ') : undefined;

@@ -1,16 +1,14 @@
-import chalk from 'chalk';
-import { BaseCommand } from '../common/base-command.js';
-import { PlanOrchestrator } from '../orchestrators/plan.js';
 import { Args } from '@oclif/core';
-import { MissingParametersResolver } from '../common/resolve-missing-parameters.js';
+import chalk from 'chalk';
 
 import { autoApproveAllFlag } from '../common/approval-flags.js';
-import { parseTargets, targetFlags } from '../common/target-flags.js';
+import { BaseCommand } from '../common/base-command.js';
+import { MissingParametersResolver } from '../common/resolve-missing-parameters.js';
+import { fileArgument } from '../common/target-flags.js';
 import { loadRunValues, varFlag } from '../common/variable-flags.js';
+import { PlanOrchestrator } from '../orchestrators/plan.js';
 
 export default class Plan extends BaseCommand {
-  // Any number of resource types can be passed
-  static strict = false;
   static description =
 `Generate an execution plan to apply changes from a codify.jsonc file.
  
@@ -19,11 +17,8 @@ The plan will not be executed. Behind the scenes, Codify performs a refresh scan
 determine the current configuration and installed resources, then compares them with 
 the desired configuration to compute the execution plan.
 
-The config can be a local file or directory, a Codify dashboard document id, one or more
-resource types, or public template names. Arguments are read in this order: codify file,
-resource type, template. Resource types and templates can be combined:
-resources of later templates that match earlier ones are merged into them. Use
-${chalk.bold.bgMagenta(' --resource ')} or ${chalk.bold.bgMagenta(' --template ')} to skip the detection.
+The file can be a local file or directory, or the id of a setup on the Codify dashboard.
+With no argument, the codify file in the current directory is used.
 
 For scripts: use ${chalk.bold.bgMagenta(' --output json ')} which will skip all prompts and print
  only the final result as a json.
@@ -33,20 +28,17 @@ For more information, visit: https://codifycli.com/docs/commands/plan`
   static examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> -o json',
-    '<%= config.bin %> <%= command.id %> -p ../',
-    '<%= config.bin %> <%= command.id %> nvm pyenv',
-    '<%= config.bin %> <%= command.id %> <template name>',
-    '<%= config.bin %> <%= command.id %> --template <template name>',
+    '<%= config.bin %> <%= command.id %> ../',
+    '<%= config.bin %> <%= command.id %> ./my-setup.codify.jsonc',
   ]
 
   static flags = {
     'var': varFlag,
-    ...targetFlags,
     'auto-approve-all': autoApproveAllFlag,
   }
 
   static args = {
-    targets: Args.string({ description: 'A codify file or directory, a document id, or resource types and template names' }),
+    file: Args.string({ description: 'A codify file or directory, or a dashboard document id' }),
   }
 
   async init(): Promise<void> {
@@ -54,16 +46,12 @@ For more information, visit: https://codifycli.com/docs/commands/plan`
   }
 
   public async run(): Promise<void> {
-    const { flags, raw } = await this.parse(Plan)
-
-    const { targets, targetKind } = parseTargets(flags, raw);
+    const { args, flags } = await this.parse(Plan)
 
     await PlanOrchestrator.run({
       verbosityLevel: flags.debug ? 3 : 0,
-      path: flags.path,
-      targets,
-      targetKind,
-      // A name that isn't found (or no codify file here) opens the browser (interactive only)
+      path: fileArgument(flags, args.file),
+      // No codify file here: the user can pick one of their setups (logged in, interactive only)
       offerBrowser: true,
       // No --secure flag is declared on plan (kept as before)
       secureMode: (flags as { secure?: boolean }).secure,

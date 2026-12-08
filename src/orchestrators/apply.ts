@@ -17,7 +17,7 @@ import type { ResolvedVariable } from '../variables/variable-resolver.js';
 
 export interface ApplyArgs {
   path?: string;
-  // The arguments of the command: one file, one template or resource types. Used instead of path.
+  // codify install: resource types and templates. Used instead of path.
   targets?: string[];
   // --resource / --template: how every target is read. Detected otherwise.
   targetKind?: TargetKind;
@@ -38,9 +38,10 @@ export interface ApplyArgs {
   approvedSecrets?: string[];
   // False for configs written by the Codify agent: they can't use saved variables or secrets
   allowSavedValues?: boolean;
-  // A target (or the current directory) without a config: let the user pick a template or a resource instead of failing
+  // Instead of failing (interactive only): an install target that isn't found opens the browser, no codify file in the
+  // current directory lets the user pick one of their setups
   offerBrowser?: boolean;
-  // Open the browser right away (codify template, codify resource)
+  // Open the browser right away (codify browse, codify install without arguments)
   browse?: { kinds: BrowseKind[]; query?: string };
 }
 

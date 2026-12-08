@@ -135,8 +135,8 @@ describe('Template resource (plan orchestrator)', () => {
     expect(prompt).not.toHaveBeenCalled();
   });
 
-  it('plans a template passed directly to the command (codify apply <template>)', async () => {
-    const { plan, project } = await PlanOrchestrator.run({ path: '@codify/mocks' }, new MockReporter());
+  it('plans a template passed directly to the command (codify install <template>)', async () => {
+    const { plan, project } = await PlanOrchestrator.run({ targets: ['@codify/mocks'] }, new MockReporter());
 
     expect(project.templateName).toBe('@codify/mocks');
     expect(project.resourceConfigs.filter((r) => r.type === 'mock').map((r) => r.parameters.propA)).toEqual(['first', 'middle']);
@@ -220,11 +220,11 @@ describe('Templates passed to destroy (destroy orchestrator)', () => {
     MockOs.reset();
   });
 
-  it('destroys the resources of a template (codify destroy <template>)', async () => {
+  it('destroys the resources of a template (codify uninstall <template>)', async () => {
     MockOs.create('mock', { propA: 'first', propB: 2 });
 
     let planned: Array<{ operation: ResourceOperation }> = [];
-    const status = await DestroyOrchestrator.run({ typeIds: ['@codify/mocks'] }, new MockReporter({
+    const status = await DestroyOrchestrator.run({ command: 'uninstall', typeIds: ['@codify/mocks'] }, new MockReporter({
       validatePlan(plan: Plan) {
         planned = plan.resources
           .filter((r) => r.resourceType === 'mock')

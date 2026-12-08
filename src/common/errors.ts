@@ -359,40 +359,62 @@ export function prettyPrintError(error: unknown): void {
 export class NoCodifyFilesError extends CodifyError {
   name = 'NoCodifyFilesError'
 
-  /** `location` isn't a file, directory, document id or template. */
-  static notFound(location: string): NoCodifyFilesError {
-    return new NoCodifyFilesError(`No Codify file, directory, or template found matching "${location}"`);
+  /**
+   * `location` isn't a file, directory or document id. `isName`: it doesn't look like a path, so it is most likely a
+   * tool or a template (installed with `codify install`).
+   */
+  static notFound(location: string, isName = false): NoCodifyFilesError {
+    const error = new NoCodifyFilesError(`No codify file or directory found at "${location}"`);
+    error.installHint = isName ? location : undefined;
+    return error;
   }
 
-  /** `name` isn't a file, directory, document id, resource type or template. */
+  /** `name` isn't a resource type or template (`codify install`). */
   static targetNotFound(name: string, suggestion?: string): NoCodifyFilesError {
-    return new NoCodifyFilesError(`No Codify file, directory, resource type or template found matching "${name}"${suggestion ? `. Did you mean "${suggestion}"?` : ''}`);
+    const error = new NoCodifyFilesError(`No resource type or template named "${name}"${suggestion ? `. Did you mean "${suggestion}"?` : ''}`);
+    error.isInstallTarget = true;
+    return error;
   }
 
   /** `dir` exists but doesn't contain any codify files. */
   static emptyDir(dir: string): NoCodifyFilesError {
-    return new NoCodifyFilesError(`No Codify files found in ${dir}`);
+    return new NoCodifyFilesError(`No codify files found in ${dir}`);
   }
 
+  // A name passed to a command that takes files: `codify install <name>` is probably what the user meant
+  installHint?: string;
+  // A name passed to `codify install`: the usage of install, not of apply
+  isInstallTarget = false;
+
   formattedMessage(): string {
+    if (this.isInstallTarget) {
+      return `${this.message}\n\n${chalk.white(`Run ${chalk.bold('codify browse')} to see what you can install.`)}`;
+    }
+
     const usage = [
       'Codify looks for files named *codify.jsonc, *codify.json, *codify.json5 or *codify.yaml.',
       '',
-      'Usage:',
-      `  ${chalk.bold('codify apply')}                      Use the Codify file in the current directory`,
-      `  ${chalk.bold('codify apply ./path/to/file')}       Use a specific file or directory`,
-      `  ${chalk.bold('codify apply <template name>')}      Use a public template from the Codify registry`,
-      `  ${chalk.bold('codify apply <type> [<type>...]')}   Apply resources by type (ex: codify apply nvm pyenv)`,
-      `  ${chalk.bold('codify apply <document id>')}        Use a document from the Codify dashboard (requires login)`,
+      'Apply a codify file:',
+      `  ${chalk.bold('codify apply')}                    The codify file in the current directory`,
+      `  ${chalk.bold('codify apply ./path/to/file')}     A specific file or directory`,
+      `  ${chalk.bold('codify apply <document id>')}      A setup from the Codify dashboard (requires login)`,
       '',
-      `Run ${chalk.bold('codify init')} to generate a Codify file from your current machine.`,
+      'Install and remove tools and templates:',
+      `  ${chalk.bold('codify install <name>')}           ex: codify install nvm, codify install @codify/python-data`,
+      `  ${chalk.bold('codify browse')}                   Browse what you can install`,
+      `  ${chalk.bold('codify uninstall <name>')}         Remove a tool or a template`,
+      '',
+      `Run ${chalk.bold('codify init')} to generate a codify file from your current machine.`,
     ].join('\n');
 
-    return `${this.message}\n\n${chalk.white(usage)}`;
+    const hint = this.installHint
+      ? `\n\n${chalk.white(`To install "${this.installHint}", run: ${chalk.bold(`codify install ${this.installHint}`)}`)}`
+      : '';
+    return `${this.message}${hint}\n\n${chalk.white(usage)}`;
   }
 }
 
-/** The arguments of `codify apply` / `codify plan` can't be used together (ex: a resource type and a template). */
+/** The arguments of `codify install` can't be used (ex: a codify file, an unknown --resource type). */
 export class InvalidTargetsError extends CodifyError {
   name = 'InvalidTargetsError'
 
@@ -401,7 +423,7 @@ export class InvalidTargetsError extends CodifyError {
   }
 }
 
-/** The user closed the browser of `codify template` / `codify resource` without picking anything */
+/** The user closed the browser of `codify browse` / `codify install` without picking anything */
 export class NothingSelectedError extends CodifyError {
   name = 'NothingSelectedError'
 

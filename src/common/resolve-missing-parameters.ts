@@ -98,7 +98,7 @@ export const MissingParametersResolver = {
         reporter,
       );
 
-      // `codify apply homebrew` also asks for the items to install (formulae, casks). Only when someone can answer.
+      // `codify install homebrew` also asks for the items to install (formulae, casks). Only when someone can answer.
       if (resource.namedOnCommandLine && reporter.asksUserInTerminal?.()) {
         missing.push(...MissingParametersResolver.optionalParameters(
           resource,

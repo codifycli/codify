@@ -34,14 +34,14 @@ export enum CodifySourceType {
   REMOTE = 'remote',
   // A public template from the Codify registry
   TEMPLATE = 'template',
-  // Resource types passed on the command line (`codify apply nvm pyenv`)
+  // Resource types passed on the command line (`codify install nvm pyenv`)
   RESOURCES = 'resources',
 }
 
 export type CodifySource =
   | { type: CodifySourceType.REMOTE; documentId: string }
   | { type: CodifySourceType.LOCAL; path: string }
-  // One or more templates, with resource types if some were passed as well (`codify apply @codify/web docker`). The
+  // One or more templates, with resource types if some were passed as well (`codify install @codify/web docker`). The
   // targets are in the order they were passed. templateNameClashes: see RESOURCES.
   | { type: CodifySourceType.TEMPLATE; targets: TemplateSourceTarget[]; templateNameClashes: string[] }
   // resourceTypes are unique and in the order they were passed. templateNameClashes are the resource types that are also

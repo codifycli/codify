@@ -1,76 +1,77 @@
-import { Flags } from '@oclif/core';
+import { Args, Flags } from '@oclif/core';
 import chalk from 'chalk';
 
-import { BaseCommand } from '../common/base-command.js';
-import { DestroyOrchestrator } from '../orchestrators/destroy.js';
 import { autoApproveAllFlag, isAutoApproveAll } from '../common/approval-flags.js';
+import { BaseCommand } from '../common/base-command.js';
+import { fileArgument } from '../common/target-flags.js';
 import { loadRunValues, varFlag } from '../common/variable-flags.js';
+import { DestroyOrchestrator } from '../orchestrators/destroy.js';
+
+/** The flags of `codify destroy` and `codify uninstall` */
+export const sharedDestroyFlags = {
+  'var': varFlag,
+  'sudoPassword': Flags.string({
+    optional: true,
+    description: 'Automatically use this password for any handlers that require elevated permissions.',
+    char: 'S',
+    helpValue: '<password>'
+  }),
+  'yes': Flags.boolean({
+    description: 'Automatically approve the destroy without prompting for confirmation.',
+    char: 'y',
+    default: false,
+  }),
+  'auto-approve-all': autoApproveAllFlag,
+  'verbose': Flags.boolean({
+    char: 'v',
+    description: 'Print plugin output (stdout/stderr) to the terminal.',
+  }),
+  'allow-sleep': Flags.boolean({
+    description: 'Allow the system to sleep during destroy operations.',
+    default: false,
+  }),
+};
 
 export default class Destroy extends BaseCommand {
-  static aliases = ['uninstall'];
-  static strict = false;
   static description =
-`Use Codify to uninstall a supported package or setting on the system.
+`Remove every resource a codify file declares.
 
-This command will only work for resources with Codify support. This command
-can work with or without a codify.jsonc file. 
+The reverse of ${chalk.bold.bgMagenta(' codify apply ')}: resources are removed before the resources they depend on.
+For package managers and version managers (ex: homebrew, nvm), you choose which of their
+packages or versions to remove, or the resource itself. The plan is shown and has to be
+approved before anything is removed.
 
-${chalk.bold('Modes:')}
- • If a codify.jsonc file exists, destroy the resource specified in the Codify.jsonc file
-with a matching type. 
- • If a codify.jsonc file doesn't exist, additional information may be asked to identify
-the specific resource to destroy.
- • Templates (ex: ${chalk.bold('codify destroy @codify/python')}) destroy every resource of the
-template. The answers given to its variables during the last apply (3 days) are the defaults.
+The file can be a local file or directory, or the id of a setup on the Codify dashboard.
+With no argument, the codify file in the current directory is used.
 
-For more information, visit: https://codifycli.com/docs/commands/destory`
+To remove a tool or a template without a codify file, use ${chalk.bold.bgMagenta(' codify uninstall ')}.
+
+For more information, visit: https://codifycli.com/docs/commands/destroy`
 
   static examples = [
-    '<%= config.bin %> <%= command.id %> homebrew nvm',
-    '<%= config.bin %> <%= command.id %> homebrew nvm --path=~',
-    '<%= config.bin %> <%= command.id %> <template name>',
     '<%= config.bin %> <%= command.id %>',
+    '<%= config.bin %> <%= command.id %> ./my-setup.codify.jsonc',
+    '<%= config.bin %> <%= command.id %> <document id>',
   ]
 
-  static flags = {
-    'var': varFlag,
-    'sudoPassword': Flags.string({
-      optional: true,
-      description: 'Automatically use this password for any handlers that require elevated permissions.',
-      char: 'S',
-      helpValue: '<password>'
-    }),
-    'yes': Flags.boolean({
-      description: 'Automatically approve the destroy without prompting for confirmation.',
-      char: 'y',
-      default: false,
-    }),
-    'auto-approve-all': autoApproveAllFlag,
-    'verbose': Flags.boolean({
-      char: 'v',
-      description: 'Print plugin output (stdout/stderr) to the terminal.',
-    }),
-    'allow-sleep': Flags.boolean({
-      description: 'Allow the system to sleep during destroy operations.',
-      default: false,
-    }),
+  static flags = sharedDestroyFlags;
+
+  static args = {
+    file: Args.string({ description: 'A codify file or directory, or a dashboard document id' }),
   }
 
   public async run(): Promise<void> {
-    const { flags, raw } = await this.parse(Destroy)
-
-    const args = raw
-      .filter((r) => r.type === 'arg')
-      .map((r) => r.input);
+    const { args, flags, raw } = await this.parse(Destroy)
 
     const status = await DestroyOrchestrator.run({
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
+      command: 'destroy',
       rememberAnswers: true,
       offerDiagnosis: true,
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
-      typeIds: args,
-      path: flags.path,
+      typeIds: [],
+      path: fileArgument(flags, args.file),
       autoApprove: flags.yes,
       autoApproveAll: isAutoApproveAll(flags, raw),
       allowSleep: flags['allow-sleep'],

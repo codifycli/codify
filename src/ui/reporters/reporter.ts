@@ -124,7 +124,7 @@ export interface Reporter {
 
   /**
    * Optional: lets the user browse and search setups, templates and resources and pick one, or several in select mode
-   * (codify template, codify resource, codify apply / plan without a file or when the target isn't found). Resolves the
+   * (codify browse, codify install without arguments or with a name that isn't found, codify apply / plan without a file: setups only). Resolves the
    * picks in the order they were made, or null if the user cancels or the browser can't be shown here. Reporters
    * without it (not interactive) keep the error.
    */

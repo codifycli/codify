@@ -20,6 +20,10 @@ const MAX_RESOURCE_TYPES = 8;
 const CORE_BLOCKS = new Set<string>([ConfigType.PROJECT, ConfigType.TEMPLATE, ConfigType.VARIABLE, ConfigType.NOTICE]);
 
 const TAB_LABELS: Record<BrowseTab, string> = { all: 'All', resource: 'Resources', setup: 'Your setups', template: 'Templates' };
+// The title when only one kind is shown (no tabs). Only setups: codify apply without a codify file.
+const SINGLE_KIND_TITLES: Record<BrowseTab, string> = {
+  all: 'Codify', resource: 'Codify resources', setup: 'Apply one of your setups', template: 'Codify templates',
+};
 const DEFAULT_TAG = 'default';
 
 type Row =
@@ -32,8 +36,8 @@ type Loaded<T> = { error: null | string; results: null | T };
 export const SELECT_KEY = 't';
 
 /**
- * Browse and search the user's setups (dashboard documents), templates and resources, and pick one: `codify template`,
- * `codify resource`, and `codify apply` without a codify file or when the target isn't found.
+ * Browse and search the user's setups (dashboard documents), templates and resources, and pick one: `codify browse`,
+ * `codify install` (no arguments, or a name that isn't found), and `codify apply` without a codify file (setups only).
  *
  * Select mode (ctrl+t) picks several templates and resources: enter ticks or unticks the highlighted one (space still
  * types), ctrl+t applies the picks in the order they were made, esc leaves the mode (the picks are kept). Picks stay
@@ -216,7 +220,7 @@ export function BrowserPrompt(props: {
               {t === tab ? <Badge>{TAB_LABELS[t]}</Badge> : <Text>{TAB_LABELS[t]}</Text>}
             </Text>
           ))
-          : <Text bold>Codify {TAB_LABELS[tab].toLowerCase()}</Text>}
+          : <Text bold>{SINGLE_KIND_TITLES[tab]}</Text>}
         {request.osLabel && <Text dimColor>  for {request.osLabel}</Text>}
         {selecting && <Text bold color={ACCENT}>  Selecting</Text>}
       </Text>

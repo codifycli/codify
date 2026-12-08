@@ -20,7 +20,7 @@ import { ResolvedVariable, VariableResolver } from '../variables/variable-resolv
 
 export interface InitializeArgs {
   path?: string;
-  // The arguments of `codify apply` / `codify plan`: one file, one template or resource types. Used instead of path.
+  // The arguments of `codify install`: resource types and templates. Used instead of path.
   targets?: string[];
   // --resource / --template: how every target is read. Detected otherwise.
   targetKind?: TargetKind;
@@ -31,7 +31,6 @@ export interface InitializeArgs {
   forceEmptyProject?: boolean;
   codifyConfigs?: Config[];
   noProgress?: boolean;
-  allowTemplates?: boolean;
   // Expand template declarations into their resources (plan, apply and destroy). Resolves the variables as well.
   expandTemplates?: boolean;
   // Resolve the variables of the project file without expanding templates (import and refresh)
@@ -40,7 +39,7 @@ export interface InitializeArgs {
   variableValues?: ResolvedVariable[];
   // Offer the answers of previous runs as defaults and remember the answers (apply, plan, destroy; interactive only)
   rememberAnswers?: boolean;
-  // codify destroy <template>: picks the arguments that are templates, given the resource types of the plugins. When
+  // codify uninstall <template>: picks the arguments that are templates, given the resource types of the plugins. When
   // there are any, the project is made of these templates instead of the resources of the file (which still declares
   // the plugins).
   templateTargets?: (resourceTypes: string[]) => string[];
@@ -50,10 +49,10 @@ export interface InitializeArgs {
   documentId?: string;
   // Saved secrets approved on the dashboard for this run: not asked again
   approvedSecrets?: string[];
-  // A target (or the current directory) without a config: let the user pick a template or a resource instead of
-  // failing (codify apply / plan, interactive only)
+  // Instead of failing, interactive only: an install target that isn't found lets the user pick a template or a
+  // resource (codify install), no codify file in the current directory lets them pick a setup (codify apply / plan)
   offerBrowser?: boolean;
-  // Open the browser right away and apply what the user picks (codify template, codify resource). Used instead of
+  // Open the browser right away and install what the user picks (codify browse, codify install). Used instead of
   // targets. Throws NothingSelectedError when the user cancels.
   browse?: { kinds: BrowseKind[]; query?: string };
   // --auto-approve-all: approves template commands and saved secrets
@@ -210,10 +209,8 @@ export class PluginInitOrchestrator {
 
     return CodifyResolver.resolve({
       location: args.path,
-      allowTemplates: args.allowTemplates,
       allowEmpty: args.allowEmptyProject,
       offerBrowser: args.offerBrowser,
-      getResourceDefinitions,
     }, reporter);
   }
 
@@ -260,7 +257,7 @@ export class PluginInitOrchestrator {
   }
 
   /**
-   * `codify apply <template> [<template>|<type>...]` is a project with a template declaration per template and a
+   * `codify install <template> [<template>|<type>...]` is a project with a template declaration per template and a
    * resource per resource type, in the order they were passed (like a file declaring them). The templates were already
    * fetched by the resolver. A pinned version (`@codify/nvm@1.2.0`) becomes the declaration's `version`.
    */
@@ -292,7 +289,7 @@ export class PluginInitOrchestrator {
       }
 
       case CodifySourceType.RESOURCES: {
-        // `codify apply nvm pyenv` is a project with just these resources. Required values are asked later
+        // `codify install nvm pyenv` is a project with just these resources. Required values are asked later
         // (MissingParametersResolver).
         return Project.create(source.resourceTypes.map((type) => ResourceConfig.namedOnCommandLine(type)), []);
       }

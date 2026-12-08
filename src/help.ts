@@ -1,29 +1,30 @@
-import { Command, Help, HelpBase } from '@oclif/core';
+import { type Command, Help } from '@oclif/core';
 import { colorize } from '@oclif/core/ux';
 import chalk from 'chalk';
 import { stripVTControlCharacters as stripAnsi } from 'node:util';
 
 enum HelpSection {
-  GET_STARTED = 'GETTING STARTED',
-  CORE = 'CORE',
-  IMPORT = 'IMPORT',
+  INSTALL = 'INSTALL',
+  CONFIG = 'CODIFY FILES',
   CLOUD = 'CLOUD',
 }
 
+// Installing things (the catalog and the agent) first, then the commands that work with codify files
 const HelpOrganization = {
-  [HelpSection.GET_STARTED]: [
+  [HelpSection.INSTALL]: [
     'prompt',
-    'init',
+    'browse',
+    'install',
+    'uninstall',
   ],
-  [HelpSection.CORE]: [
+  [HelpSection.CONFIG]: [
+    'init',
+    'import',
+    'refresh',
+    'validate',
     'plan',
     'apply',
     'destroy',
-    'validate'
-  ],
-  [HelpSection.IMPORT]: [
-    'import',
-    'refresh',
   ],
   [HelpSection.CLOUD]: [
     'login',
@@ -37,18 +38,16 @@ export default class CustomHelp extends Help {
   formatCommands(commands: Command.Loadable[]): string {
     if (commands.length === 0) return ''
 
-    const gettingStarted = this.formatSection(HelpSection.GET_STARTED, commands)
-    const core = this.formatSection(HelpSection.CORE, commands)
-    const importSection = this.formatSection(HelpSection.IMPORT, commands)
-    const cloud = this.formatSection(HelpSection.CLOUD, commands)
-
-    return this.section('COMMANDS', `${gettingStarted}\n\n${core}\n\n${importSection}\n\n${cloud}`)
+    const sections = Object.values(HelpSection).map((section) => this.formatSection(section, commands))
+    return this.section('COMMANDS', sections.join('\n\n'))
   }
 
   formatSection(section: HelpSection, commands: Command.Loadable[]): string {
     const body = this.renderList(
       commands
         .filter((c) => HelpOrganization[section].includes(c.id))
+        // In the order of the section
+        .sort((a, b) => HelpOrganization[section].indexOf(a.id) - HelpOrganization[section].indexOf(b.id))
         .filter((c) => (this.opts.hideAliasesFromRoot ? !c.aliases?.includes(c.id) : true))
         .map((c) => {
           if (this.config.topicSeparator !== ':') c.id = c.id.replaceAll(':', this.config.topicSeparator)

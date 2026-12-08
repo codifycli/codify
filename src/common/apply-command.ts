@@ -1,27 +1,52 @@
+import { Flags } from '@oclif/core';
+
 import type { BrowseKind } from '../browse/browser.js';
 import type { TargetKind } from '../parser/resolver.js';
 
 import { ApplyOrchestrator } from '../orchestrators/apply.js';
-import { isAutoApproveAll } from './approval-flags.js';
+import { autoApproveAllFlag, isAutoApproveAll } from './approval-flags.js';
 import { NothingSelectedError } from './errors.js';
 import { BaseCommand } from './base-command.js';
 import { MissingParametersResolver } from './resolve-missing-parameters.js';
-import { loadRunValues } from './variable-flags.js';
+import { loadRunValues, varFlag } from './variable-flags.js';
 
-/** The flags `apply` reads (`codify template` has the same ones, without --resource / --template) */
+/** The flags of every command that ends with an apply (`apply`, `install`, `browse`) */
+export const applyFlags = {
+  'var': varFlag,
+  'sudoPassword': Flags.string({
+    optional: true,
+    description: 'Automatically use this password for any handlers that require elevated permissions.',
+    char: 'S'
+  }),
+  'yes': Flags.boolean({
+    description: 'Automatically approve the apply without prompting for confirmation.',
+    char: 'y',
+    default: false,
+  }),
+  'auto-approve-all': autoApproveAllFlag,
+  'verbose': Flags.boolean({
+    char: 'v',
+    description: 'Print plugin output (stdout/stderr) to the terminal.',
+  }),
+  'allow-sleep': Flags.boolean({
+    description: 'Allow the system to sleep during apply operations.',
+    default: false,
+  }),
+};
+
+/** The flags `apply`, `install` and `browse` read */
 export type ApplyFlags = {
   'allow-sleep': boolean;
   'auto-approve-all'?: boolean;
   debug?: boolean;
-  path?: string;
   var?: string[];
   verbose?: boolean;
   yes: boolean;
 }
 
 /**
- * Commands that end with an apply: `codify apply`, and `codify template` / `codify resource` (apply what the user picks
- * in the browser).
+ * Commands that end with an apply: `codify apply` (a codify file), `codify install` (resource types and templates) and
+ * `codify browse` (install what the user picks in the browser).
  */
 export abstract class ApplyCommand extends BaseCommand {
   /**
@@ -31,17 +56,21 @@ export abstract class ApplyCommand extends BaseCommand {
     // Open the browser first and apply what the user picks (instead of targets)
     browse?: { kinds: BrowseKind[]; query?: string };
     flags: ApplyFlags;
+    // codify apply: the codify file, directory or document id (the current directory when not given)
+    path?: string;
     raw: Array<{ input: string; type: string }>;
     targetKind?: TargetKind;
-    targets: string[];
+    // codify install: the resource types and templates
+    targets?: string[];
   }): Promise<void> {
-    const { browse, flags, raw, targetKind, targets } = args;
+    const { browse, flags, path, raw, targetKind, targets } = args;
     const outcome = await ApplyOrchestrator.run({
-      path: flags.path,
+      path,
       targets,
       targetKind,
       browse,
-      // A name that isn't found (or no codify file here) opens the browser (interactive only)
+      // Interactive only: an install target that isn't found opens the browser, no codify file here lets the user pick
+      // one of their setups
       offerBrowser: true,
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
       autoApprove: flags.yes,
