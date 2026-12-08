@@ -33,6 +33,13 @@ export interface MissingParameter {
   enum?: string[];
   /** How an object or a list of objects is asked (see {@link ParameterForm}). Otherwise the value is typed on one line. */
   form?: ParameterForm;
+  /**
+   * An optional parameter that is neither required nor primary. Asked under "More options" (collapsed) when a
+   * resource is applied by name, so the user can customize it without being asked every value.
+   */
+  more?: boolean;
+  /** The schema's default, shown in place of an empty value */
+  default?: unknown;
 }
 
 /** A value inside an object (or inside each item of a list of objects) that the user can type on one line */

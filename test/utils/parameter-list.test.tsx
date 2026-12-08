@@ -491,6 +491,50 @@ describe('ParameterList groups', () => {
     expect(onSubmit).toHaveBeenCalledWith(['']);
   });
 
+  it('Keeps the other optional values under a collapsed More options row that Enter skips', async () => {
+    const homebrew: ParameterListResource[] = [{
+      id: 'homebrew',
+      config: { type: 'homebrew' },
+      fields: [
+        { path: ['formulae'], type: 'array', itemsType: 'string', optional: true },
+        { path: ['directory'], type: 'string', optional: true, more: true },
+        { path: ['skipAlreadyInstalledCasks'], type: 'boolean', optional: true, more: true, placeholder: 'yes' },
+      ],
+    }];
+
+    // Enter from the last field submits: the collapsed row isn't a field
+    const quick = await setup({ resources: homebrew });
+    expect(quick.lastFrame()).toContain('▸ More options (2)');
+    expect(quick.lastFrame()).not.toContain('Directory');
+    await type(quick.stdin, 'git', KEYS.enter);
+    expect(quick.onSubmit).toHaveBeenCalledWith(['git', '', '']);
+    cleanup();
+
+    // ↓ reaches it, Enter opens it and goes to its first field. Defaults are shown in empty values.
+    const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew });
+    await type(stdin, KEYS.down, KEYS.enter);
+    expect(lastFrame()).toContain('▾ More options (2)');
+    expect(lastFrame()).toMatch(/Skip already installed casks\s+yes \(default\)/);
+    expect(lineContaining(lastFrame()!, 'Directory')).toMatch(/^[❯>]/);
+    await type(stdin, '/opt', KEYS.enter, 'no', KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['', '/opt', 'no']);
+  });
+
+  it('Says how many more options were set once they are hidden again', async () => {
+    const { stdin, lastFrame } = await setup({
+      resources: [{
+        id: 'homebrew',
+        config: { type: 'homebrew' },
+        fields: [
+          { path: ['formulae'], type: 'array', itemsType: 'string', optional: true },
+          { path: ['directory'], type: 'string', optional: true, more: true },
+        ],
+      }],
+    });
+    await type(stdin, KEYS.down, KEYS.enter, '/opt', KEYS.up, KEYS.enter);
+    expect(lastFrame()).toMatch(/▸ More options \(1\)\s+1 set/);
+  });
+
   it('Checks key=value input', async () => {
     const env: ParameterListResource = {
       id: 'env',

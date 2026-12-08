@@ -46,7 +46,7 @@ describe('Optional parameters of resources applied by name (primaryParameters)',
 
     await MissingParametersResolver.run(initializationResult([resource], ['formulae', 'casks']), reporter);
 
-    expect(requests[0].parameters.map((p) => ({ label: p.label, reason: p.reason, completions: p.completions }))).toEqual([
+    expect(requests[0].parameters.filter((p) => !p.more).map((p) => ({ label: p.label, reason: p.reason, completions: p.completions }))).toEqual([
       { label: 'Formulae', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'formulae' } },
       { label: 'Casks (apps)', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'casks' } },
     ]);
@@ -91,7 +91,7 @@ describe('Optional parameters of resources applied by name (primaryParameters)',
       return [['']];
     }));
 
-    expect(requests[0].parameters.map((p) => p.path)).toEqual([['casks']]);
+    expect(requests[0].parameters.filter((p) => !p.more).map((p) => p.path)).toEqual([['casks']]);
     expect(resource.parameters).toEqual({ formulae: ['git'] });
   });
 
@@ -124,5 +124,43 @@ describe('Optional parameters of resources applied by name (primaryParameters)',
       aliases: [{ alias: 'll', value: 'ls -l' }],
       env: { EDITOR: 'vim', PAGER: 'less -R' },
     });
+  });
+
+  it('offers the other optional parameters under More options, with their defaults', async () => {
+    const moreSchema = {
+      type: 'object',
+      properties: {
+        formulae: { type: 'array', items: { type: 'string' } },
+        directory: { type: 'string', description: 'Where to install.' },
+        skipCasks: { type: 'boolean', default: true },
+        settings: { type: 'object', additionalProperties: true },
+        os: { type: 'array', items: { type: 'string' } },
+        token: { type: 'string' },
+      },
+      required: ['token'],
+    };
+    const resource = ResourceConfig.namedOnCommandLine('homebrew');
+    let requests: ResourceMissingParameters[] = [];
+    await MissingParametersResolver.run(initializationResult([resource], ['formulae'], moreSchema), terminalReporter((r) => {
+      requests = r;
+      return [['abc', 'git', '', 'no']];
+    }));
+
+    // Required first, then primary, then the rest (settings objects and core keys are left out)
+    expect(requests[0].parameters.map((p) => ({ path: p.path, more: p.more, default: p.default }))).toEqual([
+      { path: ['token'], more: undefined, default: undefined },
+      { path: ['formulae'], more: undefined, default: undefined },
+      { path: ['directory'], more: true, default: undefined },
+      { path: ['skipCasks'], more: true, default: true },
+    ]);
+    expect(resource.parameters).toEqual({ token: 'abc', formulae: ['git'], skipCasks: false });
+  });
+
+  it("doesn't open a form only for More options", async () => {
+    const promptMissingParameters = vi.fn(() => []);
+    const resource = ResourceConfig.namedOnCommandLine('homebrew');
+    await MissingParametersResolver.run(initializationResult([resource], []), terminalReporter(promptMissingParameters));
+
+    expect(promptMissingParameters).not.toHaveBeenCalled();
   });
 });

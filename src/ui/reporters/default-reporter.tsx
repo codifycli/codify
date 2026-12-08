@@ -33,6 +33,7 @@ import { formatSecretsApproval, formatTemplateCommandApproval } from '../templat
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableLabel } from '../variable-prompt-formatter.js';
+import { readableValue } from '../readable-value.js';
 import { SecretRedactor } from '../../utils/secret-redactor.js';
 import { VerbosityLevel } from '../../utils/verbosity-level.js';
 
@@ -385,6 +386,8 @@ export class DefaultReporter implements Reporter {
           completions: parameter.completions,
           enum: parameter.enum,
           form: parameter.form,
+          more: parameter.more,
+          placeholder: parameter.default === undefined ? undefined : readableValue(parameter.default),
         })),
       })),
       suggest: (field, query, signal) => field.completions
