@@ -8,7 +8,7 @@ import { CodifyParser } from '../parser/index.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { CodifyResolver, type CodifySource, CodifySourceType, type TargetKind } from '../parser/resolver.js';
 import type { BrowseKind } from '../browse/browser.js';
-import { NothingSelectedError } from './errors.js';
+import { NothingSelectedError, ShellValidationError } from './errors.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { TemplateExpander, templateExpander, templateLoader } from '../templates/template-expander.js';
@@ -76,7 +76,17 @@ export class PluginInitOrchestrator {
     args: InitializeArgs,
     reporter: Reporter,
   ): Promise<InitializationResult> {
-    await ShellUtils.validateShell();
+    // Waiting for input fails right away. What the shell prints on startup only fails with plugins that would get it
+    // in their commands' output (checked once they are started).
+    const { startupOutput } = await ShellUtils.checkShell();
+    const checkStartupOutput = () => {
+      if (startupOutput === null) return;
+      if (!pluginManager.ignoresShellStartupOutput()) {
+        throw new ShellValidationError(false, startupOutput, ShellUtils.getShellRcFiles());
+      }
+
+      ctx.debug(`The shell prints this on startup. The plugins ignore it:\n${startupOutput}`);
+    };
 
     const pluginManager = new PluginManager();
     let resourceDefinitions: ResourceDefinitionMap | null = null;
@@ -87,6 +97,7 @@ export class PluginInitOrchestrator {
         if (!args.noProgress) ctx.subprocessStarted(SubProcessName.INITIALIZE_PLUGINS)
         startedWithoutProject = project === null;
         resourceDefinitions = await pluginManager.initialize(project, args.secure, args.verbosityLevel);
+        checkStartupOutput();
         if (!args.noProgress) ctx.subprocessFinished(SubProcessName.INITIALIZE_PLUGINS)
       }
 

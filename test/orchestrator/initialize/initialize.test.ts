@@ -7,6 +7,9 @@ import { PluginInitOrchestrator } from '../../../src/common/initialize-plugins';
 import path from 'node:path';
 import { MockReporter } from '../mocks/reporter';
 import { MockResource, MockResourceConfig } from '../mocks/resource';
+import { MockPlugin } from '../mocks/plugin';
+import { ShellUtils } from '../../../src/utils/shell';
+import { ShellValidationError } from '../../../src/common/errors';
 
 vi.mock('../../../src/utils/shell.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/utils/shell.js')>();
@@ -15,6 +18,7 @@ vi.mock('../../../src/utils/shell.js', async (importOriginal) => {
     ShellUtils: {
       ...actual.ShellUtils,
       validateShell: vi.fn(async () => {}),
+      checkShell: vi.fn(async () => ({ startupOutput: null })),
     },
   }
 })
@@ -69,6 +73,32 @@ vi.mock('../../../src/api/backend/index.js', async () => {
 })
 
 describe('Parser integration tests', () => {
+  describe('shell startup output', () => {
+    const setup = () => {
+      const folder = path.resolve(os.homedir(), 'startup-output');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.resolve(folder, 'codify.json'), '[{ "type": "customType1" }]');
+      vi.spyOn(process, 'cwd').mockReturnValue(folder);
+      vi.mocked(ShellUtils.checkShell).mockResolvedValueOnce({ startupOutput: 'Welcome back!' });
+    };
+
+    afterEach(() => {
+      MockPlugin.ignoresShellStartupOutput = false;
+    });
+
+    it('fails when a plugin would get what the shell prints on startup in its output', async () => {
+      setup();
+      await expect(PluginInitOrchestrator.run({}, new MockReporter({}))).rejects.toBeInstanceOf(ShellValidationError);
+    });
+
+    it('lets it pass when every plugin drops it (plugin-core >= 3.1)', async () => {
+      setup();
+      MockPlugin.ignoresShellStartupOutput = true;
+      const { project } = await PluginInitOrchestrator.run({}, new MockReporter({}));
+      expect(project.resourceConfigs.map((r) => r.type)).toEqual(['customType1']);
+    });
+  });
+
   it('Finds the correct files to initialize and initializes all files within a folder', async () => {
     const file1Contents =
       `[

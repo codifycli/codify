@@ -10,6 +10,7 @@ import { SpawnError } from '../common/errors.js';
 import { ctx } from '../events/context.js';
 import { OsUtils } from './os-utils.js';
 import { CODIFY_SHELL_ENV } from './shell-env.js';
+import { StartupOutputFilter, startupMarker } from './startup-output.js';
 import { Shell, ShellUtils } from './shell.js';
 import { SudoUtils } from './sudo.js';
 import { VerbosityLevel } from './verbosity-level.js';
@@ -87,10 +88,13 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
       // zsh autocorrect prompts (e.g. "zsh: correct 'config' to '.config' [nyae]?") will hang
       // the pty waiting for interactive input. Can't be disabled via env var; must unset the options explicitly.
       const disableAutocorrect = ShellUtils.getShell() === Shell.ZSH ? 'unsetopt CORRECT CORRECT_ALL 2>/dev/null; ' : '';
-      const shellCommand = `${ShellUtils.getDefaultShell()} ${options?.interactive ? '-i' : ''} -c "${(disableAutocorrect + cmd).replaceAll('"', '\\"')}"`;
+      // What the shells print before the marker (rc files, sudo's prompt) isn't the command's output: dropped below
+      const startup = startupMarker();
+      const markedCmd = `${disableAutocorrect}${startup.command} ${cmd}`;
+      const shellCommand = `${ShellUtils.getDefaultShell()} ${options?.interactive ? '-i' : ''} -c "${markedCmd.replaceAll('"', '\\"')}"`;
       const command = !options?.requiresRoot || SudoUtils.isRoot()
         // Already root: run it directly (sudo may not be installed, ex: containers)
-        ? `${disableAutocorrect}${cmd}`
+        ? markedCmd
         : password === undefined
           // Passwordless sudo (checked above): -n fails instead of prompting if that ever changes
           ? `sudo -n -E ${shellCommand}`
@@ -122,7 +126,8 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
         });
       }
 
-      mPty.onData((data) => {
+      const startupFilter = new StartupOutputFilter(startup.marker);
+      const onOutput = (data: string) => {
         if (options?.stdin) {
           // Write directly — ctx.log appends '\n' to every chunk which breaks
           // in-place spinner/cursor animations that rely on \r without \n.
@@ -134,7 +139,12 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
           ctx.log(data);
         }
 
-        output.push(data.toString());
+        output.push(data);
+      };
+
+      mPty.onData((data) => {
+        const commandOutput = startupFilter.push(data.toString());
+        if (commandOutput !== '') onOutput(commandOutput);
       })
 
       const resizeListener = () => {
@@ -155,6 +165,10 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
 
       mPty.onExit((exit) => {
         exited = true;
+        // The marker never came (the shell exited while starting): keep everything
+        const heldBack = startupFilter.finish();
+        if (heldBack) onOutput(heldBack);
+
         // node-pty reports exitCode 0 for a command killed by a signal (ex: stopped by the user): use the shell's 128 + n
         const result = { exitCode: exit.signal ? 128 + exit.signal : exit.exitCode };
         if (commandKey) {
