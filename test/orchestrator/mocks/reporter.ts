@@ -27,7 +27,7 @@ export interface MockReporterConfig {
   promptSecretsApproval?: (requests: SecretsApprovalRequest[]) => boolean;
   promptOptions?: (message: string, options: string[]) => number;
   // Not configured: the browser is cancelled (resolves null)
-  promptBrowse?: (request: BrowseRequest) => BrowseItem | null | Promise<BrowseItem | null>;
+  promptBrowse?: (request: BrowseRequest) => BrowseItem[] | null | Promise<BrowseItem[] | null>;
   promptUserForValues?: (resourceInfo: ResourceInfo[]) => Promise<ResourceConfig[]> | ResourceConfig[];
   promptMissingParameters?: (requests: ResourceMissingParameters[]) => Promise<unknown[][]> | unknown[][];
   promptVariable?: (request: VariablePromptRequest) => Promise<unknown> | unknown;
@@ -95,7 +95,7 @@ export class MockReporter implements Reporter {
     return this.config.promptMissingParameters(requests);
   }
 
-  async promptBrowse(request: BrowseRequest): Promise<BrowseItem | null> {
+  async promptBrowse(request: BrowseRequest): Promise<BrowseItem[] | null> {
     return (await this.config?.promptBrowse?.(request)) ?? null;
   }
 

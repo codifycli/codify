@@ -227,7 +227,7 @@ export function DefaultComponent(props: {
       renderStatus === RenderStatus.PROMPT_BROWSER && (
         <BrowserPrompt
           onCancel={() => emitter.emit(RenderEvent.PROMPT_RESULT, null)}
-          onSelect={(item) => emitter.emit(RenderEvent.PROMPT_RESULT, item)}
+          onSelect={(items) => emitter.emit(RenderEvent.PROMPT_RESULT, items)}
           request={renderData as BrowseRequest}
         />
       )

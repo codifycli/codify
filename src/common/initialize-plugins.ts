@@ -80,9 +80,12 @@ export class PluginInitOrchestrator {
 
     const pluginManager = new PluginManager();
     let resourceDefinitions: ResourceDefinitionMap | null = null;
+    // Started for the default project (no file yet): resource type targets and the browser
+    let startedWithoutProject = false;
     const initializePlugins = async (project: Project | null): Promise<ResourceDefinitionMap> => {
       if (!resourceDefinitions) {
         if (!args.noProgress) ctx.subprocessStarted(SubProcessName.INITIALIZE_PLUGINS)
+        startedWithoutProject = project === null;
         resourceDefinitions = await pluginManager.initialize(project, args.secure, args.verbosityLevel);
         if (!args.noProgress) ctx.subprocessFinished(SubProcessName.INITIALIZE_PLUGINS)
       }
@@ -97,6 +100,13 @@ export class PluginInitOrchestrator {
       reporter,
       initializePlugins,
     );
+
+    // The browser started the default plugins before the user picked a setup: a setup that declares its own plugins
+    // needs them instead
+    if (resourceDefinitions && startedWithoutProject && Object.keys(project.projectConfig?.plugins ?? {}).length > 0) {
+      pluginManager.dispose();
+      resourceDefinitions = null;
+    }
 
     const definitions = await initializePlugins(project);
 
