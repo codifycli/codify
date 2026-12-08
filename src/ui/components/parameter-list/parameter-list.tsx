@@ -94,9 +94,10 @@ type Line =
   | { count: number; filled: number; indent: number; key: string; kind: 'more'; open: boolean; resourceIdx: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'group'; label: string; labelWidth: number }
   | { indent: number; input: Input; key: string; kind: 'input'; labelWidth: number }
-  | { indent: number; key: string; kind: 'entry'; label: string; labelWidth: number; value: string };
+  | { indent: number; key: string; kind: 'entry'; label: string; labelWidth: number; value: string }
+  | { indent: number; key: string; kind: 'submit' };
 
-type FocusableLine = Extract<Line, { kind: 'add' | 'group' | 'input' | 'more' }>;
+type FocusableLine = Extract<Line, { kind: 'add' | 'group' | 'input' | 'more' | 'submit' }>;
 
 type GroupForm = Extract<ParameterForm, { fields: SubParameter[] }>;
 
@@ -129,14 +130,16 @@ const SUGGESTION_ROWS = 1;
 const HIDDEN_KEYS = new Set(['name', 'type']);
 // The keys of an object group (list items have ids from 0)
 const OBJECT_ITEM = -1;
+const SUBMIT_KEY = 'submit';
 // Terminals at least this wide show the focused field's description and what to type in a panel on the right.
 // Narrower ones show descriptions in place of empty values and what to type in the footer.
 export const PANEL_MIN_COLUMNS = 100;
 
 /**
  * A form for the values a run still needs. Each resource is shown with its existing values (as `Label  value` lines)
- * and the missing ones as fields. ↑/↓ move between fields, ←/→ move in the text, Enter goes to the next field and
- * submits from the last one, Esc cancels. Lists are typed with spaces between the items (`git jq`).
+ * and the missing ones as fields. ↑/↓ move between fields, ←/→ move in the text, Enter goes to the next field, and the
+ * Submit row at the end submits. Esc closes the group or "More options" the focus is in, Ctrl+C cancels. Lists are
+ * typed with spaces between the items (`git jq`).
  *
  * Fields with completions or allowed values show suggestions on one row under the field: Tab puts the next one in the
  * field (in place of the item being typed), Shift+Tab the previous one.
@@ -148,8 +151,8 @@ export const PANEL_MIN_COLUMNS = 100;
  * Objects with known keys are groups that open with Enter. Lists of objects show each item as a group of fields and a
  * "+ Add" row. An item left empty is removed, so Enter on the first field of an empty item finishes the list.
  *
- * Fields marked `more` are under a collapsed "More options" row at the end of their resource: → (or space) shows
- * them, ← hides them, and Enter on the row goes on like from a field.
+ * Fields marked `more` are under a collapsed "More options" row at the end of their resource: → (or space, or Enter)
+ * shows them, ← (or Esc) hides them. Enter from a field skips the row.
  */
 export function ParameterList(props: ParameterListProps) {
   const { title, subtitle, resources, onSubmit, onCancel, suggest } = props;
@@ -168,7 +171,7 @@ export function ParameterList(props: ParameterListProps) {
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
   const lines = useMemo(() => layoutResources(resources, state), [resources, state]);
-  const focusables = lines.filter((l): l is FocusableLine => l.kind === 'input' || l.kind === 'group' || l.kind === 'add' || l.kind === 'more');
+  const focusables = lines.filter((l): l is FocusableLine => l.kind === 'input' || l.kind === 'group' || l.kind === 'add' || l.kind === 'more' || l.kind === 'submit');
   // Opening "More options" moves the focus to its first field once it is laid out
   const focusAfter = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -182,7 +185,8 @@ export function ParameterList(props: ParameterListProps) {
       setQuery(suggestionQuery(nextInput, nextInput ? state.values[nextInput.key] ?? '' : ''));
     }
   }, [lines]);
-  const [focusKey, setFocusKey] = useState(() => focusables[0]?.key ?? '');
+  // Starts on the first field. A form with only "More options" starts on Submit (one Enter applies).
+  const [focusKey, setFocusKey] = useState(() => focusables.find((l) => l.kind !== 'more')?.key ?? '');
   const focusedIdx = Math.max(0, focusables.findIndex((l) => l.key === focusKey));
   const focused = focusables[focusedIdx];
   const input = focused?.kind === 'input' ? focused.input : undefined;
@@ -293,28 +297,58 @@ export function ParameterList(props: ParameterListProps) {
     onSubmit(fields.map((field, idx) => fieldValue(field, idx, state)));
   };
 
+  /** Closes the group or "More options" the focus is in (or on), and focuses its row */
+  const closeOpen = (target: OpenContainer) => {
+    if (target.kind === 'group') {
+      setState((prev) => {
+        const open = new Set(prev.open);
+        open.delete(target.fieldIdx);
+        return { ...prev, open };
+      });
+    } else {
+      setState((prev) => {
+        const more = new Set(prev.more);
+        more.delete(target.resourceIdx);
+        return { ...prev, more };
+      });
+    }
+
+    focusLine(focusables.find((l) => l.key === target.rowKey));
+  };
+
+  const escapeTarget = focused ? openContainer(focused, fields, resources, state, focusables) : undefined;
+
   useInput((text, key) => {
-    if (key.escape) {
+    // Esc is easy to press by accident: it only steps back. Ctrl+C cancels.
+    if (key.ctrl && text === 'c') {
       onCancel();
       return;
     }
 
-    if (!focused) {
-      if (key.return) submit();
+    if (key.escape) {
+      if (escapeTarget) closeOpen(escapeTarget);
       return;
     }
 
-    // "More options": → (or space) shows them, ← hides them. Enter goes on like from a field.
-    if (focused.kind === 'more') {
-      const { resourceIdx, open, key: lineKey } = focused;
+    if (!focused) {
+      return;
+    }
+
+    if (focused.kind === 'submit') {
       if (key.return) {
-        const next = focusables.slice(focusedIdx + 1).find((l) => l.kind !== 'more');
-        if (next) focusLine(next); else submit();
-        return;
+        submit();
+      } else if (key.upArrow) {
+        focusLine(focusables[Math.max(0, focusedIdx - 1)]);
       }
 
-      const shows = key.rightArrow || text === ' ';
-      if ((shows && !open) || (key.leftArrow && open)) {
+      return;
+    }
+
+    // "More options": → (or space, or Enter) shows them, ← hides them
+    if (focused.kind === 'more') {
+      const { resourceIdx, open, key: lineKey } = focused;
+      const shows = key.rightArrow || text === ' ' || key.return;
+      if ((shows && !open) || ((key.leftArrow || key.return) && open)) {
         setState((prev) => {
           const more = new Set(prev.more);
           if (open) more.delete(resourceIdx); else more.add(resourceIdx);
@@ -398,8 +432,6 @@ export function ParameterList(props: ParameterListProps) {
           setFocusKey(next.key);
           const nextInput = next.kind === 'input' ? next.input : undefined;
           setQuery(suggestionQuery(nextInput, nextInput ? state.values[nextInput.key] ?? '' : ''));
-        } else {
-          submit();
         }
 
         return;
@@ -411,14 +443,9 @@ export function ParameterList(props: ParameterListProps) {
         return;
       }
 
-      // Enter goes on to the next field: "More options" rows are only opened on purpose (↑/↓ to reach them)
-      const next = focusables.slice(focusedIdx + 1).find((l) => l.kind !== 'more');
-      if (next) {
-        focusLine(next);
-        return;
-      }
-
-      submit();
+      // Enter goes on to the next field (the last one goes to Submit): "More options" rows are only opened on purpose
+      // (↑/↓ to reach them)
+      focusLine(focusables.slice(focusedIdx + 1).find((l) => l.kind !== 'more'));
       return;
     }
 
@@ -556,8 +583,8 @@ export function ParameterList(props: ParameterListProps) {
 
       <Box marginTop={1}>
         {isWide || !help
-          ? <KeyHints hints={[['↑↓', 'move'], ...(focused?.kind === 'more' ? [[focused.open ? '←' : '→', focused.open ? 'hide' : 'show'] as [string, string]] : []), ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
-          : <Text><Text dimColor>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
+          ? <KeyHints hints={keyHints(focused, state, Boolean(escapeTarget))} />
+          : <Text><Text dimColor>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={keyHints(focused, state, Boolean(escapeTarget))} /></Text>}
       </Box>
     </Box>
   );
@@ -664,6 +691,17 @@ function LineView(props: {
         {pointer}
         <Text>{indent}</Text>
         <Text bold={isFocused} color={error ? 'red' : (isFocused ? 'cyan' : undefined)} dimColor={!isFocused && !error}>+ Add {line.label}</Text>
+      </Box>
+    );
+  }
+
+  if (line.kind === 'submit') {
+    return (
+      <Box>
+        {pointer}
+        {isFocused
+          ? <Text bold color={ACCENT} inverse> Submit </Text>
+          : <Text backgroundColor="gray" bold color="white"> Submit </Text>}
       </Box>
     );
   }
@@ -856,6 +894,7 @@ function firstSubKey(field: ParameterListField): string {
 function errorKey(line: FocusableLine): string {
   switch (line.kind) {
     case 'input': { return line.input.key; }
+    case 'submit': { return SUBMIT_KEY; }
     case 'add': { return `${fieldKey(line.fieldIdx)}.add`; }
     case 'more': { return `${line.key}.more`; }
     default: { return `${fieldKey(line.fieldIdx)}.group`; }
@@ -1060,8 +1099,12 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
     return {
       label: `More options (${line.count})`,
       description: 'Other settings of this resource. Leave them empty to keep the defaults.',
-      hint: line.open ? '← to hide' : '→ to show',
+      hint: line.open ? '← to hide' : '→ or Enter to show',
     };
+  }
+
+  if (line.kind === 'submit') {
+    return { label: 'Submit', hint: 'Enter to continue with these values' };
   }
 
   if (line.kind === 'add') {
@@ -1086,6 +1129,75 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
   }
 
   return { label: input.label, description: input.description, hint: hint.join(' · '), optional: input.optional && !input.item };
+}
+
+function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBack: boolean): Array<[string, string]> {
+  const hints: Array<[string, string]> = [['↑↓', 'move']];
+  if (focused?.kind === 'more') {
+    hints.push(focused.open ? ['←', 'hide'] : ['→', 'show']);
+  }
+
+  const enter = focused?.kind === 'submit' ? 'submit'
+    : focused?.kind === 'group' ? (state.open.has(focused.fieldIdx) ? 'close' : 'open')
+      : focused?.kind === 'add' ? 'add'
+        : focused?.kind === 'more' ? (focused.open ? 'hide' : 'show')
+          : 'next';
+  hints.push(['enter', enter]);
+  if (canGoBack) {
+    hints.push(['esc', 'back']);
+  }
+
+  hints.push(['ctrl+c', 'cancel']);
+  return hints;
+}
+
+type OpenContainer =
+  | { fieldIdx: number; kind: 'group'; rowKey: string }
+  | { kind: 'more'; resourceIdx: number; rowKey: string };
+
+/**
+ * What Esc closes: the open object group the focus is in (or on), else the open "More options" of the focused field's
+ * resource (or the row itself). Undefined when nothing open contains the focus.
+ */
+function openContainer(
+  focused: FocusableLine,
+  fields: ParameterListField[],
+  resources: ParameterListResource[],
+  state: FormState,
+  focusables: FocusableLine[],
+): OpenContainer | undefined {
+  if (focused.kind === 'submit') {
+    return undefined;
+  }
+
+  if (focused.kind === 'more') {
+    return focused.open ? { kind: 'more', resourceIdx: focused.resourceIdx, rowKey: focused.key } : undefined;
+  }
+
+  const fieldIdx = focused.kind === 'input' ? Number(/^f(\d+)/.exec(focused.input.key)?.[1]) : focused.fieldIdx;
+  const field = fields[fieldIdx];
+  if (!field) {
+    return undefined;
+  }
+
+  // In (or on) an open object group
+  const isInGroup = focused.kind === 'group' || (focused.kind === 'input' && focused.input.key.startsWith(`${fieldKey(fieldIdx)}.${OBJECT_ITEM}.`));
+  if (field.form?.kind === 'object' && isInGroup && state.open.has(fieldIdx)) {
+    const row = focusables.find((l) => l.kind === 'group' && l.fieldIdx === fieldIdx);
+    if (row) {
+      return { kind: 'group', fieldIdx, rowKey: row.key };
+    }
+  }
+
+  if (field.more) {
+    const resourceIdx = resourceIndexes(resources).find(({ start, end }) => fieldIdx >= start && fieldIdx < end)?.resourceIdx;
+    const row = focusables.find((l) => l.kind === 'more' && l.resourceIdx === resourceIdx);
+    if (resourceIdx !== undefined && row && state.more.has(resourceIdx)) {
+      return { kind: 'more', resourceIdx, rowKey: row.key };
+    }
+  }
+
+  return undefined;
 }
 
 /** Where each resource's fields are in the form's list of fields */
@@ -1197,6 +1309,10 @@ function layoutResources(resources: ParameterListResource[], state: FormState): 
     fieldOffset += resource.fields.length;
   }
 
+  lines.push(
+    { kind: 'text', key: `${SUBMIT_KEY}-spacer`, indent: 0, text: '' },
+    { kind: 'submit', key: SUBMIT_KEY, indent: 0 },
+  );
   return lines;
 }
 

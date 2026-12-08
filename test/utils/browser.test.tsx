@@ -53,6 +53,7 @@ const resources: ResourceBrowserResults = {
 
 const TAB = '\t';
 const CTRL_T = '\u0014';
+const CTRL_C = '\u0003';
 
 async function setup(
   search: (query: string) => Promise<TemplateBrowserResults>,
@@ -140,10 +141,22 @@ describe('BrowserPrompt', () => {
     expect(lastFrame()).toContain('No templates match "pythn". Showing every template.');
   });
 
-  it('cancels with esc', async () => {
-    const { onCancel, onSelect, stdin } = await setup(async () => listing);
+  it('cancels with ctrl+c, and esc only clears the search', async () => {
+    const { lastFrame, onCancel, onSelect, stdin } = await setup(async () => listing);
+    await vi.waitFor(() => expect(lastFrame()).toContain('ctrl+c cancel'), WAIT);
+    expect(lastFrame()).not.toContain('esc');
 
+    stdin.write('nv');
+    await vi.waitFor(() => expect(lastFrame()).toContain('Search: nv'), WAIT);
+    expect(lastFrame()).toContain('esc clear');
     stdin.write(ESCAPE);
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('Search: nv'), WAIT);
+    // Nothing left to clear: esc does nothing
+    stdin.write(ESCAPE);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(onCancel).not.toHaveBeenCalled();
+
+    stdin.write(CTRL_C);
     await vi.waitFor(() => expect(onCancel).toHaveBeenCalled(), WAIT);
     expect(onSelect).not.toHaveBeenCalled();
   });

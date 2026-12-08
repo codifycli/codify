@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import React from 'react';
 import { stripVTControlCharacters as stripAnsi } from 'node:util';
 
-import { PluginError } from '../../common/errors.js';
+import { NothingSelectedError, PluginError } from '../../common/errors.js';
 import { ApplyResult } from '../../entities/apply-result.js';
 import { type Notice } from '../../notices/notice-evaluator.js';
 import { ParameterSuggestions } from '../../common/parameter-suggestions.js';
@@ -112,10 +112,11 @@ export class DefaultReporter implements Reporter {
 
     this.embedded = options?.embedded ?? false;
     if (!this.embedded) {
-      // Ink takes over stdin (raw mode), so Ctrl+C never reaches the process as SIGINT: Ink unmounts the app instead.
-      // The command would wait forever for the prompt it was showing (Node then exits with code 13, "unsettled
+      // Ink takes over stdin (raw mode), so Ctrl+C never reaches the process as SIGINT. The values form and the browser
+      // cancel with it; everywhere else DefaultComponent unmounts the app (exitOnCtrlC is off so that those two receive
+      // it). The command would wait forever for the prompt it was showing (Node then exits with code 13, "unsettled
       // top-level await"). Exit like an interrupted process. Exiting the process unmounts the app too: no-op then.
-      this.inkApp = render(this.element);
+      this.inkApp = render(this.element, { exitOnCtrlC: false });
       this.inkApp.waitUntilExit().finally(() => {
         if (!exiting && !this.released) process.exit(130);
       });
@@ -418,11 +419,14 @@ export class DefaultReporter implements Reporter {
       RenderEvent.PROMPT_PARAMETER_LIST_RESULT,
     );
 
-    await this.updateRenderState(prevRenderState.status, prevRenderState.data);
-
+    // Cancelled (Ctrl+C): `codify install` / `apply` exit quietly, like closing the browser. Only a message or the error
+    // follows, so the progress isn't shown again.
     if (values === null) {
-      throw new Error('Cancelled: the values were not provided');
+      await this.hide();
+      throw new NothingSelectedError('Cancelled.');
     }
+
+    await this.updateRenderState(prevRenderState.status, prevRenderState.data);
 
     return values;
   }
