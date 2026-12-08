@@ -3,7 +3,11 @@
 Actions > Release > Run workflow builds, signs, notarizes and uploads the CLI on a macOS runner (the same scripts as
 `npm run deploy`), from any branch. Inputs: the version to release as (empty: `package.json`'s), the channel to promote
 to (`none`, `beta`, `stable`; stable refuses prereleases), whether to create the tag `v<version>` (releases from
-main only; checked before the build, created once the release succeeds) and whether to upload the core resources too. Its credentials
+main only; checked before the build, created once the release succeeds) and whether to upload the core resources too.
+
+From a pull request, comment `/release <version> [none|beta|stable]` (e.g. `/release 2.1.0-beta.1 beta`):
+`release-comment.yaml` runs the Release workflow on the pull request's branch and replies with a link to the run.
+Only for people with write access and branches of this repository (not forks). Its credentials
 come from the `DEPLOY_SECRETS` repository secret, set with `codify-infrastructure/scripts/deploy-secrets/sync.mjs`.
 
 ## Notarize script

@@ -275,3 +275,13 @@ describe('fixedLines', () => {
     expect(fixedLines(undefined, 80, false, false)).toBe(base - 7);
   });
 });
+
+describe('fixedLines', () => {
+  // A frame as tall as the terminal pushes its first line into the history on every redraw
+  it('counts the wrapped message, the notice and the details around the list', () => {
+    const base = fixedLines(undefined, 80, false, true);
+    expect(fixedLines('a '.repeat(60).trim(), 80, false, true)).toBe(base + 3); // two lines and a margin
+    expect(fixedLines(undefined, 80, true, true)).toBe(base + 2);
+    expect(fixedLines(undefined, 80, false, false)).toBe(base - 7);
+  });
+});

@@ -67,20 +67,25 @@ const hook: Hook.Init = async function (opts) {
   await writeFile(autoUpdateFile, '');
 
   debug(`spawning autoupdate on ${binPath}`);
-  const fd = await open(autoUpdateLogFile, 'a');
-  await fd.write(`[${new Date().toISOString()}] starting \`${binPath} update --autoupdate\` from ${process.argv.slice(1, 3).join(' ')}\n`);
-  const stream = fd.createWriteStream();
-  spawn(binPath, ['update', '--autoupdate'], {
-    detached: true,
-    env: {
-      ...process.env,
-      [config.scopedEnvVarKey('SKIP_ANALYTICS')]: '1',
-      [config.scopedEnvVarKey('TIMESTAMPS')]: '1',
-    },
-    stdio: ['ignore', stream, stream],
-  })
-    .on('error', (error) => process.emitWarning(error))
-    .unref();
+  // The child gets its own copy of the descriptor when it starts, so the handle is closed right after. Left open, it
+  // is closed by the garbage collector, which newer Node versions turn into an uncaught error.
+  const log = await open(autoUpdateLogFile, 'a');
+  try {
+    await log.write(`[${new Date().toISOString()}] starting \`${binPath} update --autoupdate\` from ${process.argv.slice(1, 3).join(' ')}\n`);
+    spawn(binPath, ['update', '--autoupdate'], {
+      detached: true,
+      env: {
+        ...process.env,
+        [config.scopedEnvVarKey('SKIP_ANALYTICS')]: '1',
+        [config.scopedEnvVarKey('TIMESTAMPS')]: '1',
+      },
+      stdio: ['ignore', log.fd, log.fd],
+    })
+      .on('error', (error) => process.emitWarning(error))
+      .unref();
+  } finally {
+    await log.close();
+  }
 };
 
 /**
