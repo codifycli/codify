@@ -121,7 +121,8 @@ describe('TemplateCommandApproval', () => {
     expect(message).toContain('action');
     expect(message).toContain('@codify/tools');
     expect(message).toContain('make install');
-    expect(message).toContain('runs with sudo');
+    expect(message).toContain('Runs a command with sudo');
+    expect(message).toContain('Allow this command to run?');
   });
 
   it('asks for other resources that can make code run later', async () => {
@@ -169,9 +170,9 @@ describe('TemplateCommandApproval', () => {
       parameters: [{ name: 'path', value: '~/.zshrc' }],
     }]);
 
-    expect(message).toContain('a change that needs your approval');
+    expect(message).toContain('1 change from templates');
     expect(message).toContain('Writes a file on your machine');
-    expect(message).toContain('Allow these changes?');
-    expect(message).not.toContain('condition of an action');
+    expect(message).toContain('Allow this change?');
+    expect(message).not.toContain('Skip if');
   });
 });

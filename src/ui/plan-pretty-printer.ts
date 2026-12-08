@@ -216,7 +216,7 @@ function formatObjectChange(label: string, previous: Record<string, unknown>, ne
 }
 
 /** `Label  value` lines. Lists wrap under the label; objects list their keys under it. */
-function formatEntry(label: string, value: unknown, width: number, indent: string, columns: number): string[] {
+export function formatEntry(label: string, value: unknown, width: number, indent: string, columns: number): string[] {
   const overflows = label.length > width;
   const prefix = overflows ? ' '.repeat(indent.length + width + 2) : `${indent}${label.padEnd(width)}  `;
   // A label longer than the column goes on its own line, so the value still starts in the column

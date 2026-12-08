@@ -11,6 +11,7 @@ import { Console } from 'node:console';
 import { DefaultComponent } from '../../src/ui/components/default-component.js';
 import { DefaultReporter } from '../../src/ui/reporters/default-reporter.js';
 import { RenderStatus, store } from '../../src/ui/store/index.js';
+import { templateCommandApproval } from '../../src/ui/template-command-formatter.js';
 import { PromptType, RenderEvent } from '../../src/ui/reporters/reporter.js';
 import { ResourceInfo } from '../../src/entities/resource-info.js';
 import { ResourceConfig } from '../../src/entities/resource-config.js';
@@ -90,6 +91,40 @@ Visit the documentation for more info: https://codifycli.com/docs.
     const { lastFrame } = render(<DefaultComponent emitter={emitter} />);
 
     expect(lastFrame()).toContain('Mock Plan Component');
+  });
+
+  it('shows template approvals as a step, with the command split over lines', async () => {
+    const message = templateCommandApproval([{
+      resourceId: 'action.install-bun',
+      templates: ['@codify/web'],
+      parameters: [
+        { name: 'condition', value: 'command -v bun' },
+        { name: 'action', value: 'curl -fsSL https://bun.sh/install -o /tmp/install.sh && bash /tmp/install.sh && rm -f /tmp/install.sh' },
+        { name: 'requiresRoot', value: true },
+      ],
+    }, {
+      resourceId: 'path',
+      templates: ['@codify/web > @codify/bun'],
+      reason: 'Changes your PATH, which decides which programs run',
+      parameters: [{ name: 'path', value: '~/.bun/bin' }],
+    }], 80);
+    store.set(store.renderState, { status: RenderStatus.PROMPT_APPROVAL, data: message });
+
+    const { lastFrame, stdin } = render(<DefaultComponent emitter={emitter} />);
+    const frame = stripVTControlCharacters(lastFrame()!);
+    expect(frame).toContain('Approve  2 changes from templates need your OK');
+    expect(frame).toContain('│  action.install-bun  @codify/web');
+    expect(frame).toContain('│    Runs a command with sudo');
+    expect(frame).toContain('│    Skip if  command -v bun');
+    expect(frame).toContain('│    Runs     curl -fsSL https://bun.sh/install -o /tmp/install.sh');
+    expect(frame).toContain('│               && bash /tmp/install.sh');
+    expect(frame).toContain('│  path  @codify/web › @codify/bun');
+    expect(frame).toContain('Allow these 2 changes?');
+    expect(frame).not.toContain('Requires root');
+
+    const result = new Promise((resolve) => emitter.once(RenderEvent.PROMPT_RESULT, resolve));
+    stdin.write('\r');
+    expect(await result).toBe(true);
   });
 
   it('handles SUDO_PROMPT event and submits password', () => {

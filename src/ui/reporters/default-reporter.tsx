@@ -29,7 +29,7 @@ import chalk from 'chalk';
 import { describeDestroySelection, type DestroyItemsRequest, type DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
 import type { BrowseItem, BrowseRequest } from '../../browse/browser.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
-import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
+import { type ApprovalMessage, approvalText, secretsApproval, templateCommandApproval } from '../template-command-formatter.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { formatVariableLabel } from '../variable-prompt-formatter.js';
@@ -483,16 +483,22 @@ export class DefaultReporter implements Reporter {
   }
 
   async promptSecretsApproval(requests: SecretsApprovalRequest[]): Promise<boolean> {
-    const previousRenderState = this.getRenderState();
-    const approved = await this.promptConfirmation(formatSecretsApproval(requests));
-    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
-
-    return approved;
+    return this.promptApproval(secretsApproval(requests));
   }
 
   async promptTemplateCommandApproval(requests: TemplateCommandApprovalRequest[]): Promise<boolean> {
+    return this.promptApproval(templateCommandApproval(requests));
+  }
+
+  /** An approval as a step (what needs approval behind the gutter, then the question). Restores the screen after. */
+  private async promptApproval(message: ApprovalMessage): Promise<boolean> {
     const previousRenderState = this.getRenderState();
-    const approved = await this.promptConfirmation(formatTemplateCommandApproval(requests));
+    const approved = await this.updateStateAndAwaitEvent<boolean>(
+      () => this.updateRenderState(RenderStatus.PROMPT_APPROVAL, message),
+      RenderEvent.PROMPT_RESULT,
+    );
+
+    ctx.log(`${approvalText(message)} -> "${approved ? 'Yes' : 'No'}"`);
     await this.updateRenderState(previousRenderState.status, previousRenderState.data);
 
     return approved;

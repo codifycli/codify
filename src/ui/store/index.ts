@@ -19,6 +19,8 @@ export enum RenderStatus {
   IMPORT_PROMPT_WARNING,
   PROMPT_PARAMETER_LIST,
   PROMPT_CONFIRMATION,
+  // An approval: a step with the changes, then the question (ApprovalMessage)
+  PROMPT_APPROVAL,
   PROMPT_OPTIONS,
   PROMPT_INPUT,
   PROMPT_PRESS_KEY_TO_CONTINUE,
