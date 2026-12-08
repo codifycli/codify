@@ -141,7 +141,8 @@ describe('CodifyResolver', () => {
     expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({
       kinds: ['setup', 'template'],
       loginHint: false,
-      message: 'No Codify files found in /project. Choose one of your setups or a template instead.',
+      // The browser is where a bare apply starts: no error above it
+      message: undefined,
     }));
     expect(result).toEqual({ type: CodifySourceType.REMOTE, documentId: 'setup-id' });
   });
@@ -436,7 +437,7 @@ describe('CodifyResolver: browser instead of "not found"', () => {
     const result = await CodifyResolver.resolve({ offerBrowser: true }, new MockReporter({ promptBrowse }));
 
     expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('No Codify files found in /project'),
+      message: undefined,
       query: undefined,
     }));
     expect(result).toMatchObject({ type: CodifySourceType.TEMPLATE, targets: [{ location: '@codify/python-data' }] });
