@@ -156,11 +156,15 @@ describe('Optional parameters of resources applied by name (primaryParameters)',
     expect(resource.parameters).toEqual({ token: 'abc', formulae: ['git'], skipCasks: false });
   });
 
-  it("doesn't open a form only for More options", async () => {
-    const promptMissingParameters = vi.fn(() => []);
+  it('offers More options for a resource without other values to ask', async () => {
+    let requests: ResourceMissingParameters[] = [];
     const resource = ResourceConfig.namedOnCommandLine('homebrew');
-    await MissingParametersResolver.run(initializationResult([resource], []), terminalReporter(promptMissingParameters));
+    await MissingParametersResolver.run(initializationResult([resource], []), terminalReporter((r) => {
+      requests = r;
+      return [['', '', '']];
+    }));
 
-    expect(promptMissingParameters).not.toHaveBeenCalled();
+    expect(requests[0].parameters.map((p) => [p.path[0], p.more])).toEqual([['formulae', true], ['casks', true], ['directory', true]]);
+    expect(resource.parameters).toEqual({});
   });
 });

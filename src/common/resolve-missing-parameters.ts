@@ -106,11 +106,8 @@ export const MissingParametersResolver = {
           resourceInfo.schema,
           missing,
         ));
-        // The other optional parameters, under "More options". Only in a form that opens anyway, so applying a
-        // resource that needs nothing stays one step.
-        if (missing.some((p) => p.knownValue === undefined)) {
-          missing.push(...MissingParametersResolver.moreParameters(resource, resourceInfo.schema, missing));
-        }
+        // The other optional parameters, under a collapsed "More options" (never for the resources of templates)
+        missing.push(...MissingParametersResolver.moreParameters(resource, resourceInfo.schema, missing));
       }
 
       // Values known from the schema (ex: discriminators of the chosen option) are filled without asking

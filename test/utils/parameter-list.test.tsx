@@ -18,6 +18,7 @@ const KEYS = {
   escape: '\u001B',
   backspace: '\u007F',
   left: '\u001B[D',
+  right: '\u001B[C',
   tab: '\t',
   shiftTab: '\u001B[Z',
 };
@@ -491,7 +492,7 @@ describe('ParameterList groups', () => {
     expect(onSubmit).toHaveBeenCalledWith(['']);
   });
 
-  it('Keeps the other optional values under a collapsed More options row that Enter skips', async () => {
+  it('Keeps the other optional values under a collapsed More options row that → opens and Enter skips', async () => {
     const homebrew: ParameterListResource[] = [{
       id: 'homebrew',
       config: { type: 'homebrew' },
@@ -510,9 +511,9 @@ describe('ParameterList groups', () => {
     expect(quick.onSubmit).toHaveBeenCalledWith(['git', '', '']);
     cleanup();
 
-    // ↓ reaches it, Enter opens it and goes to its first field. Defaults are shown in empty values.
+    // ↓ reaches it, → opens it and goes to its first field. Defaults are shown in empty values.
     const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew });
-    await type(stdin, KEYS.down, KEYS.enter);
+    await type(stdin, KEYS.down, KEYS.right);
     expect(lastFrame()).toContain('▾ More options (2)');
     expect(lastFrame()).toMatch(/Skip already installed casks\s+yes \(default\)/);
     expect(lineContaining(lastFrame()!, 'Directory')).toMatch(/^[❯>]/);
@@ -531,8 +532,17 @@ describe('ParameterList groups', () => {
         ],
       }],
     });
-    await type(stdin, KEYS.down, KEYS.enter, '/opt', KEYS.up, KEYS.enter);
+    await type(stdin, KEYS.down, ' ', '/opt', KEYS.up, KEYS.left);
     expect(lastFrame()).toMatch(/▸ More options \(1\)\s+1 set/);
+  });
+
+  it('Submits with Enter on a resource that only has More options', async () => {
+    const { stdin, lastFrame, onSubmit } = await setup({
+      resources: [{ id: 'docker', config: { type: 'docker' }, fields: [{ path: ['directory'], type: 'string', optional: true, more: true }] }],
+    });
+    expect(lineContaining(lastFrame()!, 'More options')).toMatch(/^[❯>]/);
+    await type(stdin, KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['']);
   });
 
   it('Checks key=value input', async () => {

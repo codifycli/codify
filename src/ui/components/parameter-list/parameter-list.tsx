@@ -147,6 +147,9 @@ export const PANEL_MIN_COLUMNS = 100;
  *
  * Objects with known keys are groups that open with Enter. Lists of objects show each item as a group of fields and a
  * "+ Add" row. An item left empty is removed, so Enter on the first field of an empty item finishes the list.
+ *
+ * Fields marked `more` are under a collapsed "More options" row at the end of their resource: → (or space) shows
+ * them, ← hides them, and Enter on the row goes on like from a field.
  */
 export function ParameterList(props: ParameterListProps) {
   const { title, subtitle, resources, onSubmit, onCancel, suggest } = props;
@@ -301,6 +304,34 @@ export function ParameterList(props: ParameterListProps) {
       return;
     }
 
+    // "More options": → (or space) shows them, ← hides them. Enter goes on like from a field.
+    if (focused.kind === 'more') {
+      const { resourceIdx, open, key: lineKey } = focused;
+      if (key.return) {
+        const next = focusables.slice(focusedIdx + 1).find((l) => l.kind !== 'more');
+        if (next) focusLine(next); else submit();
+        return;
+      }
+
+      const shows = key.rightArrow || text === ' ';
+      if ((shows && !open) || (key.leftArrow && open)) {
+        setState((prev) => {
+          const more = new Set(prev.more);
+          if (open) more.delete(resourceIdx); else more.add(resourceIdx);
+          return { ...prev, more };
+        });
+        if (!open) {
+          focusAfter.current = lineKey;
+        }
+
+        return;
+      }
+
+      if (!key.upArrow && !key.downArrow) {
+        return;
+      }
+    }
+
     if (key.tab) {
       const current = input && suggestions?.inputKey === input.key ? suggestions : undefined;
       if (!input || !current || current.items.length === 0) {
@@ -342,20 +373,6 @@ export function ParameterList(props: ParameterListProps) {
         if (!isOpen) {
           setFocusKey(subLineKey(fieldIdx, OBJECT_ITEM, firstSubKey(fields[fieldIdx])));
           setQuery({ before: '', current: state.values[subKey(fieldIdx, OBJECT_ITEM, firstSubKey(fields[fieldIdx]))] ?? '' });
-        }
-
-        return;
-      }
-
-      if (focused.kind === 'more') {
-        const { resourceIdx, open, key: lineKey } = focused;
-        setState((prev) => {
-          const more = new Set(prev.more);
-          if (open) more.delete(resourceIdx); else more.add(resourceIdx);
-          return { ...prev, more };
-        });
-        if (!open) {
-          focusAfter.current = lineKey;
         }
 
         return;
@@ -539,7 +556,7 @@ export function ParameterList(props: ParameterListProps) {
 
       <Box marginTop={1}>
         {isWide || !help
-          ? <KeyHints hints={[['↑↓', 'move'], ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
+          ? <KeyHints hints={[['↑↓', 'move'], ...(focused?.kind === 'more' ? [[focused.open ? '←' : '→', focused.open ? 'hide' : 'show'] as [string, string]] : []), ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
           : <Text><Text dimColor>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
       </Box>
     </Box>
@@ -1043,7 +1060,7 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
     return {
       label: `More options (${line.count})`,
       description: 'Other settings of this resource. Leave them empty to keep the defaults.',
-      hint: line.open ? 'Enter to hide' : 'Enter to show',
+      hint: line.open ? '← to hide' : '→ to show',
     };
   }
 
