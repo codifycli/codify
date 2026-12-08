@@ -2,9 +2,10 @@ import { Console } from 'node:console';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { TemplateSummary } from '../../src/api/dashboard/types.js';
+import type { SetupSummary, TemplateSummary } from '../../src/api/dashboard/types.js';
 import type { BrowseKind } from '../../src/browse/browser.js';
 import type { ResourceBrowserResults, ResourceSummary } from '../../src/browse/resource-catalog.js';
+import { SetupCatalog } from '../../src/browse/setup-catalog.js';
 import type { TemplateBrowserResults } from '../../src/templates/template-browser.js';
 import { BrowserPrompt, fixedLines } from '../../src/ui/components/browser/browser.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
@@ -55,7 +56,7 @@ const TAB = '\t';
 async function setup(
   search: (query: string) => Promise<TemplateBrowserResults>,
   query?: string,
-  options: { kinds?: BrowseKind[]; searchResources?: (query: string) => Promise<ResourceBrowserResults> } = {},
+  options: { kinds?: BrowseKind[]; searchResources?: (query: string) => Promise<ResourceBrowserResults>; setups?: SetupSummary[] } = {},
 ) {
   const onSelect = vi.fn();
   const onCancel = vi.fn();
@@ -69,6 +70,7 @@ async function setup(
         osLabel: 'macOS',
         query,
         searchResources: kinds.includes('resource') ? (options.searchResources ?? (async () => resources)) : undefined,
+        searchSetups: kinds.includes('setup') ? async (q) => SetupCatalog.search(options.setups ?? [], q) : undefined,
         searchTemplates: kinds.includes('template') ? search : undefined,
       }}
     />,
@@ -183,6 +185,33 @@ describe('BrowserPrompt', () => {
     expect(frame).not.toContain('Templates');
     expect(frame.indexOf('Package managers')).toBeLessThan(frame.indexOf('Languages & runtimes'));
     expect(frame).not.toContain('tab ');
+  });
+  it('lists the user\'s setups first, the default one selected, and applies the one picked', async () => {
+    const days = (n: number) => new Date(Date.now() - (n * 86_400_000)).toISOString();
+    const setups: SetupSummary[] = [
+      { id: 'home', isDefault: false, name: 'Home Mac', owned: true, ownerName: null, resources: ['nvm'], updatedAt: days(8) },
+      { id: 'work', isDefault: true, name: 'Work laptop', owned: true, ownerName: null, resources: ['homebrew', 'nvm'], updatedAt: days(2) },
+    ];
+    const { lastFrame, onSelect, stdin, waitForFrame } = await setup(async () => listing, undefined, {
+      kinds: ['setup', 'template', 'resource'], setups,
+    });
+
+    const frame = lastFrame() ?? '';
+    expect(frame).toMatch(/All\s+Your setups {2}Templates {2}Resources/);
+    expect(frame).toContain('Your setups\n');
+    expect(frame).toMatch(/[❯>] Work laptop default\s+2 resources · edited 2 days ago/);
+    expect(frame).toContain('Home Mac');
+    expect(frame).toContain('your default setup · edited 2 days ago');
+    expect(frame).toContain('Installs homebrew, nvm');
+    expect(frame).toContain('enter apply');
+    expect(frame.indexOf('Work laptop')).toBeLessThan(frame.indexOf('Popular templates'));
+
+    stdin.write(TAB);
+    await waitForFrame('Yours');
+    stdin.write(ARROW_DOWN);
+    await waitForFrame('your setup · edited last week');
+    stdin.write(ENTER);
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith({ kind: 'setup', setup: setups[0] }), WAIT);
   });
 });
 

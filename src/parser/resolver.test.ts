@@ -23,6 +23,7 @@ vi.mock('../api/dashboard/index.js', () => ({
   DashboardApiClient: {
     getTemplate: vi.fn(),
     getDefaultDocumentId: vi.fn(),
+    listSetups: vi.fn(),
   },
 }));
 
@@ -124,6 +125,40 @@ describe('CodifyResolver', () => {
     const result = await CodifyResolver.resolve({}, new MockReporter());
 
     expect(result).toEqual({ type: CodifySourceType.REMOTE, documentId: 'doc-id' });
+  });
+
+  it('opens the browser with the user\'s setups for codify apply instead of applying the default document', async () => {
+    vi.mocked(LoginHelper.get).mockReturnValue({ isLoggedIn: true } as LoginHelper);
+    vi.mocked(DashboardApiClient.getDefaultDocumentId).mockResolvedValue('doc-id');
+    const setup = { id: 'setup-id', isDefault: false, name: 'Home Mac', owned: true, ownerName: null, resources: ['nvm'], updatedAt: null };
+    const promptBrowse = vi.fn(() => ({ kind: 'setup' as const, setup }));
+
+    const result = await CodifyResolver.resolve({ offerBrowser: true }, new MockReporter({ promptBrowse }));
+
+    expect(DashboardApiClient.getDefaultDocumentId).not.toHaveBeenCalled();
+    expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({
+      kinds: ['setup', 'template'],
+      loginHint: false,
+      message: 'No Codify files found in /project. Choose one of your setups or a template instead.',
+    }));
+    expect(result).toEqual({ type: CodifySourceType.REMOTE, documentId: 'setup-id' });
+  });
+
+  it('never applies the default document for codify apply when the browser can\'t be shown', async () => {
+    vi.mocked(LoginHelper.get).mockReturnValue({ isLoggedIn: true } as LoginHelper);
+    vi.mocked(DashboardApiClient.getDefaultDocumentId).mockResolvedValue('doc-id');
+
+    await expect(CodifyResolver.resolve({ offerBrowser: true }, new MockReporter()))
+      .rejects.toThrow('No Codify files found in /project');
+    expect(DashboardApiClient.getDefaultDocumentId).not.toHaveBeenCalled();
+  });
+
+  it('says where setups come from when the user is not logged in', async () => {
+    vi.mocked(LoginHelper.get).mockReturnValue({ isLoggedIn: false } as LoginHelper);
+    const promptBrowse = vi.fn(() => null);
+    await expect(CodifyResolver.resolve({ offerBrowser: true }, new MockReporter({ promptBrowse }))).rejects.toThrow();
+
+    expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['template'], loginHint: true }));
   });
 });
 
@@ -435,6 +470,7 @@ describe('CodifyResolver: browser instead of "not found"', () => {
 
     expect(promptBrowse).toHaveBeenCalledWith(expect.objectContaining({
       kinds: ['template', 'resource'],
+      loginHint: true,
       message: expect.stringContaining('Choose a template or a resource instead'),
     }));
     expect(result).toEqual({ type: CodifySourceType.RESOURCES, resourceTypes: ['pyenv'], templateNameClashes: [] });

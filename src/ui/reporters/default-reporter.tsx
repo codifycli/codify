@@ -243,7 +243,9 @@ export class DefaultReporter implements Reporter {
     }
 
     await this.updateRenderState(previousRenderState.status, previousRenderState.data);
-    ctx.log(item.kind === 'template' ? `Template -> ${item.template.fullName}` : `Resource -> ${item.resource.type}`);
+    ctx.log(item.kind === 'template'
+      ? `Template -> ${item.template.fullName}`
+      : (item.kind === 'setup' ? `Setup -> ${item.setup.name}` : `Resource -> ${item.resource.type}`));
     return item;
   }
 
