@@ -1,10 +1,14 @@
 import type { UsageAllowance } from '../prompt/agent-api.js';
-import type { DiagnoseOperation } from './diagnose-context.js';
+
+/** What failed: resources of an apply or destroy, or the shell check before any command */
+export type DiagnoseKind = 'resources' | 'shell';
 
 /** What `Reporter.promptDiagnose` asks about */
 export interface DiagnoseRequest {
-  operation: DiagnoseOperation;
-  /** Ids of the resources that failed */
+  kind: DiagnoseKind;
+  /** The command that failed (apply, destroy, plan, ...) */
+  operation: string;
+  /** Ids of the resources that failed (kind resources) */
   failed: string[];
   /** The user's diagnoses, when known (unknown: offline, or no session yet) */
   allowance?: UsageAllowance;
@@ -12,9 +16,15 @@ export interface DiagnoseRequest {
 
 export type DiagnoseAnswer = 'never' | 'no' | 'yes';
 
-export const DIAGNOSE_PRIVACY_NOTE = 'Sends the errors and the last lines of output to the Codify agent (secrets hidden)';
+export function diagnosePrivacyNote(request: DiagnoseRequest): string {
+  return request.kind === 'shell'
+    ? 'Sends the error and what your shell printed on startup to the Codify agent'
+    : 'Sends the errors and the last lines of output to the Codify agent (secrets hidden)';
+}
 
 export function diagnoseQuestion(request: DiagnoseRequest): string {
+  if (request.kind === 'shell') return 'Diagnose the shell error with AI?';
+
   const count = request.failed.length;
   return count === 1
     ? `Diagnose ${request.failed[0]} with AI?`

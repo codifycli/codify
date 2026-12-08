@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 
-import type { PluginError } from '../common/errors.js';
+import type { PluginError, ShellValidationError } from '../common/errors.js';
 import type { Plan } from '../entities/plan.js';
 
 import { prettyFormatResourcePlan } from '../ui/plan-pretty-printer.js';
@@ -58,11 +58,48 @@ export function buildDiagnoseMessage(args: {
   return lines.join('\n');
 }
 
+/**
+ * The first message of a diagnosis of the shell check (ShellUtils.validateShell): Codify starts the user's interactive
+ * shell before every run and stops when it waits for input or prints something.
+ */
+export function buildShellDiagnoseMessage(args: {
+  command: string;
+  error: ShellValidationError;
+  platform?: string;
+  shell?: string;
+  shellEnv?: Record<string, string>;
+}): string {
+  const { command, error } = args;
+  const platform = args.platform ?? describePlatform();
+  const shell = args.shell ?? process.env.SHELL ?? 'unknown';
+  const env = Object.entries({ ...args.shellEnv, TERM_PROGRAM: 'codify' }).map(([k, v]) => `${k}=${v}`).join(' ');
+  const output = clean(error.capturedOutput).trim();
+
+  return [
+    `\`codify ${command}\` stopped before doing anything: my shell failed Codify's startup check. ` +
+      'Find what in my shell configuration causes it and how to fix it.',
+    '',
+    `Platform: ${platform}`,
+    `Shell: ${shell}`,
+    `Check: Codify runs \`${shell} -i -c "echo CODIFY_SHELL_CHECK_OK"\` in a pty with ${env} and expects nothing but that line.`,
+    error.timedOut
+      ? `Problem: the shell didn't finish within ${error.timeoutSeconds} seconds (something is probably waiting for input).`
+      : 'Problem: the shell printed something else on startup.',
+    `Shell rc files: ${error.rcFiles.join(', ') || 'unknown'}`,
+    error.timedOut ? 'Output before the timeout:' : 'Unexpected output:',
+    fence(output || '(none)'),
+  ].join('\n');
+}
+
 /** What the chat shows for the first message instead of the whole context */
 export function diagnoseSummary(errors: PluginError[], operation: DiagnoseOperation): string {
   const names = errors.map((e) => e.resourceType);
   const shown = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
   return `Diagnose the failed ${operation}: ${shown}`;
+}
+
+export function shellDiagnoseSummary(command: string): string {
+  return `Diagnose the shell check that stopped \`codify ${command}\``;
 }
 
 function describePlatform(): string {

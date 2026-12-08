@@ -15,7 +15,7 @@ import { OsUtils } from '../utils/os-utils.js';
 import { spawnSafe } from '../utils/spawn.js';
 import { SudoUtils } from '../utils/sudo.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
-import { PluginError, prettyPrintError } from './errors.js';
+import { PluginError, prettyPrintError, ShellValidationError } from './errors.js';
 
 export abstract class BaseCommand extends Command {
   static baseFlags = {
@@ -202,6 +202,14 @@ export abstract class BaseCommand extends Command {
     }
 
     prettyPrintError(err);
+
+    // Shell startup problems are hard to track down: offer the agent (loaded only then, it's a large chunk)
+    if (err instanceof ShellValidationError && this.reporter) {
+      const { DiagnoseOffer } = await import('../diagnose/diagnose-offer.js');
+      await DiagnoseOffer.runForShellError(err, this.id ?? 'apply', this.reporter)
+        .catch((error) => ctx.debug(`Unable to offer a diagnosis: ${error}`));
+    }
+
     process.exit(1);
   }
 

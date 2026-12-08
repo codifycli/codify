@@ -1,7 +1,6 @@
 import type { BrowseKind } from '../browse/browser.js';
 import type { TargetKind } from '../parser/resolver.js';
 
-import { DiagnoseOffer } from '../diagnose/diagnose-offer.js';
 import { ApplyOrchestrator } from '../orchestrators/apply.js';
 import { isAutoApproveAll } from './approval-flags.js';
 import { NothingSelectedError } from './errors.js';
@@ -71,6 +70,7 @@ export abstract class ApplyCommand extends BaseCommand {
 
     const isFailed = outcome.status === 'applied' && outcome.result.isPartialFailure();
     if (isFailed) {
+      const { DiagnoseOffer } = await import('../diagnose/diagnose-offer.js');
       await DiagnoseOffer.run({
         operation: 'apply', plan: outcome.plan, pluginManager: outcome.pluginManager, reporter: this.reporter, result: outcome.result,
       });

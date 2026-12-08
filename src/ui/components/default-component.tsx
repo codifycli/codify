@@ -8,7 +8,7 @@ import { type Notice } from '../../notices/notice-evaluator.js';
 import { Plan, ResourcePlan } from '../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../plan-pretty-printer.js';
 import type { ApprovalMessage } from '../template-command-formatter.js';
-import { allowanceText, DIAGNOSE_PRIVACY_NOTE, type DiagnoseRequest, diagnoseQuestion } from '../../diagnose/diagnose-request.js';
+import { allowanceText, diagnosePrivacyNote, type DiagnoseRequest, diagnoseQuestion } from '../../diagnose/diagnose-request.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
 import { RenderEvent } from '../reporters/reporter.js';
@@ -268,7 +268,7 @@ function DiagnosePrompt(props: { emitter: EventEmitter; request: DiagnoseRequest
     <Box flexDirection="column" marginTop={1}>
       <Step end symbol={STEP_QUESTION} title={<Text bold>{diagnoseQuestion(props.request)}</Text>}>
         {allowance && <Text>{allowance}</Text>}
-        <Text dimColor>{DIAGNOSE_PRIVACY_NOTE}</Text>
+        <Text dimColor>{diagnosePrivacyNote(props.request)}</Text>
         <SelectInput items={[
           { label: 'Yes', value: 'yes' },
           { label: 'No', value: 'no' },

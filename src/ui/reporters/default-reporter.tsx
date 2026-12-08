@@ -517,7 +517,7 @@ export class DefaultReporter implements Reporter {
       () => this.updateRenderState(RenderStatus.PROMPT_DIAGNOSE, request),
       RenderEvent.PROMPT_RESULT,
     );
-    ctx.log(`${diagnoseQuestion(request)} -> "${answer}"`);
+    ctx.debug(`${diagnoseQuestion(request)} -> "${answer}"`);
     await this.hide();
     return answer;
   }

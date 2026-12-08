@@ -3,11 +3,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PluginError } from '../../src/common/errors.js';
+import { PluginError, ShellValidationError } from '../../src/common/errors.js';
 import { createApplyResult } from '../../src/entities/apply-result.js';
-import { buildDiagnoseMessage, diagnoseSummary } from '../../src/diagnose/diagnose-context.js';
+import { buildDiagnoseMessage, buildShellDiagnoseMessage, diagnoseSummary } from '../../src/diagnose/diagnose-context.js';
 import { DiagnoseOffer, limitHint } from '../../src/diagnose/diagnose-offer.js';
-import { allowanceText, diagnoseQuestion } from '../../src/diagnose/diagnose-request.js';
+import { allowanceText, diagnosePrivacyNote, diagnoseQuestion } from '../../src/diagnose/diagnose-request.js';
 import { DiagnoseSettings } from '../../src/diagnose/diagnose-settings.js';
 
 function failure(type: string, message: string, logs: string[] = []): PluginError {
@@ -46,6 +46,28 @@ describe('diagnose message', () => {
     expect(message).toContain('Also failed: f, g');
   });
 
+  it('describes a shell check that timed out or printed something', () => {
+    const timedOut = buildShellDiagnoseMessage({
+      command: 'apply',
+      error: new ShellValidationError(true, '[oh-my-zsh] Would you like to update? [Y/n]', ['~/.zshrc']),
+      platform: 'Darwin 24.0 (arm64)',
+      shell: '/bin/zsh',
+      shellEnv: { DISABLE_AUTO_UPDATE: 'true' },
+    });
+    expect(timedOut).toContain('`codify apply` stopped before doing anything');
+    expect(timedOut).toContain('Shell: /bin/zsh');
+    expect(timedOut).toContain('with DISABLE_AUTO_UPDATE=true TERM_PROGRAM=codify');
+    expect(timedOut).toContain("didn't finish within 30 seconds");
+    expect(timedOut).toContain('Shell rc files: ~/.zshrc');
+    expect(timedOut).toContain('Output before the timeout:\n```\n[oh-my-zsh] Would you like to update? [Y/n]\n```');
+
+    const printed = buildShellDiagnoseMessage({
+      command: 'plan', error: new ShellValidationError(false, 'Welcome back!', ['~/.bashrc']), platform: 'Linux', shell: '/bin/bash',
+    });
+    expect(printed).toContain('printed something else on startup');
+    expect(printed).toContain('Unexpected output:\n```\nWelcome back!\n```');
+  });
+
   it('summarizes the request for the transcript', () => {
     expect(diagnoseSummary([failure('nvm', 'x')], 'apply')).toBe('Diagnose the failed apply: nvm');
     expect(diagnoseSummary(['a', 'b', 'c', 'd', 'e'].map((t) => failure(t, 'x')), 'destroy'))
@@ -55,8 +77,11 @@ describe('diagnose message', () => {
 
 describe('diagnose prompt text', () => {
   it('asks about one or several resources', () => {
-    expect(diagnoseQuestion({ operation: 'apply', failed: ['nvm'] })).toBe('Diagnose nvm with AI?');
-    expect(diagnoseQuestion({ operation: 'apply', failed: ['nvm', 'git'] })).toBe('Diagnose the 2 failed resources with AI?');
+    expect(diagnoseQuestion({ kind: 'resources', operation: 'apply', failed: ['nvm'] })).toBe('Diagnose nvm with AI?');
+    expect(diagnoseQuestion({ kind: 'resources', operation: 'apply', failed: ['nvm', 'git'] })).toBe('Diagnose the 2 failed resources with AI?');
+    expect(diagnoseQuestion({ kind: 'shell', operation: 'plan', failed: [] })).toBe('Diagnose the shell error with AI?');
+    // Shell output isn't redacted: Codify doesn't know which secrets an rc file prints
+    expect(diagnosePrivacyNote({ kind: 'shell', operation: 'plan', failed: [] })).not.toContain('secrets hidden');
   });
 
   it('shows what is left of a limited allowance only', () => {
@@ -103,7 +128,7 @@ describe('DiagnoseOffer', () => {
     expect(await DiagnoseSettings.isDisabled()).toBe(true);
     expect(await DiagnoseOffer.run({ operation: 'apply', reporter, result: failedResult() })).toBe(false);
     expect(promptDiagnose).toHaveBeenCalledTimes(1);
-    expect(promptDiagnose.mock.calls[0][0]).toMatchObject({ failed: ['nvm'], operation: 'apply' });
+    expect(promptDiagnose.mock.calls[0][0]).toMatchObject({ failed: ['nvm'], kind: 'resources', operation: 'apply' });
     expect(reporter.release).not.toHaveBeenCalled();
   });
 
@@ -116,5 +141,15 @@ describe('DiagnoseOffer', () => {
     process.stdout.isTTY = false;
     expect(await DiagnoseOffer.run({ operation: 'apply', reporter, result: failedResult() })).toBe(false);
     expect(promptDiagnose).not.toHaveBeenCalled();
+  });
+
+  it('offers a diagnosis of the shell check', async () => {
+    const promptDiagnose = vi.fn().mockResolvedValue('no');
+    const reporter = { promptDiagnose, release: vi.fn() } as any;
+    const error = new ShellValidationError(false, 'hello', ['~/.zshrc']);
+
+    expect(await DiagnoseOffer.runForShellError(error, 'plan', reporter)).toBe(false);
+    expect(promptDiagnose).toHaveBeenCalledWith(expect.objectContaining({ failed: [], kind: 'shell', operation: 'plan' }));
+    expect(reporter.release).not.toHaveBeenCalled();
   });
 });

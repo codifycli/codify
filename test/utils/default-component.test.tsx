@@ -130,7 +130,7 @@ Visit the documentation for more info: https://codifycli.com/docs.
   it('asks whether to diagnose failures with AI, with the allowance and what is sent', async () => {
     store.set(store.renderState, {
       status: RenderStatus.PROMPT_DIAGNOSE,
-      data: { operation: 'apply', failed: ['homebrew', 'nvm'], allowance: { used: 1, limit: 5, remaining: 4, period: 'month' } },
+      data: { kind: 'resources', operation: 'apply', failed: ['homebrew', 'nvm'], allowance: { used: 1, limit: 5, remaining: 4, period: 'month' } },
     });
 
     const { lastFrame, stdin } = render(<DefaultComponent emitter={emitter} />);

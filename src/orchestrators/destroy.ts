@@ -1,5 +1,4 @@
 import { InitializationResult, PluginInitOrchestrator } from '../common/initialize-plugins.js';
-import { DiagnoseOffer } from '../diagnose/diagnose-offer.js';
 import { RunStats } from '../telemetry/run-stats.js';
 import { Plan } from '../entities/plan.js';
 import { Project } from '../entities/project.js';
@@ -117,6 +116,7 @@ export class DestroyOrchestrator {
 
       if (args.offerDiagnosis && applyResult.isPartialFailure()) {
         inhibitor?.stop();
+        const { DiagnoseOffer } = await import('../diagnose/diagnose-offer.js');
         await DiagnoseOffer.run({ operation: 'destroy', plan: filteredPlan, pluginManager, reporter, result: applyResult });
       }
 
