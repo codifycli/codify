@@ -7,6 +7,7 @@ import { parseTargets, targetFlags } from '../common/target-flags.js';
 import { varFlag } from '../common/variable-flags.js';
 
 export default class Apply extends ApplyCommand {
+  static aliases = ['install'];
   // Any number of resource types can be passed
   static strict = false;
   static description =

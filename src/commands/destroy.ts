@@ -7,6 +7,7 @@ import { autoApproveAllFlag, isAutoApproveAll } from '../common/approval-flags.j
 import { loadRunValues, varFlag } from '../common/variable-flags.js';
 
 export default class Destroy extends BaseCommand {
+  static aliases = ['uninstall'];
   static strict = false;
   static description =
 `Use Codify to uninstall a supported package or setting on the system.
