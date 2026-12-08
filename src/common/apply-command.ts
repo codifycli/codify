@@ -69,6 +69,13 @@ export abstract class ApplyCommand extends BaseCommand {
     }
 
     const isFailed = outcome.status === 'applied' && outcome.result.isPartialFailure();
+    if (isFailed) {
+      const { DiagnoseOffer } = await import('../diagnose/diagnose-offer.js');
+      await DiagnoseOffer.run({
+        operation: 'apply', plan: outcome.plan, pluginManager: outcome.pluginManager, reporter: this.reporter, result: outcome.result,
+      });
+    }
+
     await this.trackCompleted(
       isFailed ? 'failed' : outcome.status === 'declined' ? 'cancelled' : outcome.status === 'no-changes' ? 'no_changes' : 'success'
     );

@@ -127,6 +127,24 @@ Visit the documentation for more info: https://codifycli.com/docs.
     expect(await result).toBe(true);
   });
 
+  it('asks whether to diagnose failures with AI, with the allowance and what is sent', async () => {
+    store.set(store.renderState, {
+      status: RenderStatus.PROMPT_DIAGNOSE,
+      data: { kind: 'resources', operation: 'apply', failed: ['homebrew', 'nvm'], allowance: { used: 1, limit: 5, remaining: 4, period: 'month' } },
+    });
+
+    const { lastFrame, stdin } = render(<DefaultComponent emitter={emitter} />);
+    const frame = stripVTControlCharacters(lastFrame()!);
+    expect(frame).toContain('Diagnose the 2 failed resources with AI?');
+    expect(frame).toContain('4 of 5 free diagnoses left this month');
+    expect(frame).toContain('secrets hidden');
+    expect(frame).toContain("No, don't ask again");
+
+    const result = new Promise((resolve) => emitter.once(RenderEvent.PROMPT_RESULT, resolve));
+    stdin.write('\r');
+    expect(await result).toBe('yes');
+  });
+
   it('handles SUDO_PROMPT event and submits password', () => {
     store.set(store.renderState, { status: RenderStatus.SUDO_PROMPT, data: 'message' });
     const { lastFrame } = render(<DefaultComponent emitter={emitter} />);

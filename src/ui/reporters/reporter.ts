@@ -11,6 +11,7 @@ import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
 import type { DestroyItemsRequest, DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
 import type { BrowseItem, BrowseRequest } from '../../browse/browser.js';
+import type { DiagnoseAnswer, DiagnoseRequest } from '../../diagnose/diagnose-request.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import type { SecretsApprovalRequest } from '../../variables/secrets-approval.js';
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
@@ -135,6 +136,18 @@ export interface Reporter {
    * here). Reporters without it (not interactive) destroy the resource.
    */
   promptDestroyItems?(request: DestroyItemsRequest): Promise<DestroyItemsSelection | null>;
+
+  /**
+   * Optional: after an apply or destroy with failures, asks whether to diagnose them with the Codify agent. Resolves
+   * null when it can't ask here (no terminal, embedded in the chat). Reporters without it never offer it.
+   */
+  promptDiagnose?(request: DiagnoseRequest): Promise<DiagnoseAnswer | null>;
+
+  /**
+   * Optional: stops drawing for good and gives the terminal back (unmounts the UI), so another full screen app can take
+   * it (the chat started by a diagnosis). The reporter can't be used after.
+   */
+  release?(): Promise<void>;
 
   displayImportResult(importResult: ImportResult, showConfigs: boolean): Promise<void>;
 

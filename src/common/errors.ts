@@ -263,6 +263,7 @@ export class ShellValidationError extends CodifyError {
   timedOut: boolean;
   capturedOutput: string;
   rcFiles: string[];
+  readonly timeoutSeconds = SHELL_VALIDATION_TIMEOUT_MS / 1000;
 
   constructor(timedOut: boolean, capturedOutput: string, rcFiles: string[]) {
     super(timedOut

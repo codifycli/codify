@@ -29,6 +29,10 @@ export interface ChatAppProps {
   /** Existing thread when resuming */
   threadId?: string;
   initialPrompt?: string;
+  /** Shown in the transcript instead of initialPrompt (a diagnosis sends a long context) */
+  initialPromptSummary?: string;
+  /** `diagnose`: the chat diagnoses a failed apply (its own allowance and instructions on the server) */
+  mode?: 'diagnose';
 }
 
 // The server owns tool schemas and descriptions (they're registered as client tools on the agent); the CLI only
@@ -89,10 +93,11 @@ export function ChatApp(props: ChatAppProps) {
         body: {
           messages: last ? [last] : [],
           memory: { thread: threadIdRef.current, resource: props.auth.userId },
+          ...(props.mode ? { mode: props.mode } : {}),
         },
       };
     },
-  }), [props.api, props.auth.userId, props.host]);
+  }), [props.api, props.auth.userId, props.host, props.mode]);
 
   const runtime = useChatRuntime({
     transport,
@@ -172,8 +177,8 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
     <>
       <Static items={transcript}>
         {(item) => item.kind === 'banner'
-          ? <Banner auth={props.auth} key={item.key} resumed={props.initialMessages.length > 0} />
-          : <TranscriptItemView item={item} key={item.key} />}
+          ? <Banner auth={props.auth} diagnosing={props.mode === 'diagnose'} key={item.key} resumed={props.initialMessages.length > 0} />
+          : <TranscriptItemView item={summarized(item, props)} key={item.key} />}
       </Static>
 
       {/* While a command waits for approval, the prompt below already shows it */}
@@ -233,15 +238,21 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
   );
 }
 
-function Banner(props: { auth: AgentAuth; resumed: boolean }) {
+function summarized<T extends Exclude<TranscriptItem, { kind: 'banner' }>>(item: T, props: ChatAppProps): T {
+  if (item.kind !== 'user' || !props.initialPromptSummary || item.text !== props.initialPrompt) return item;
+  return { ...item, text: props.initialPromptSummary };
+}
+
+function Banner(props: { auth: AgentAuth; diagnosing: boolean; resumed: boolean }) {
   return (
     <Box flexDirection="column">
       <Text bold color="magenta">Codify agent</Text>
       <Text dimColor>
-        {props.resumed ? 'Resuming your conversation. ' : ''}
-        Describe a change and Codify will plan it against this machine. Nothing is applied without your approval.
+        {props.diagnosing
+          ? 'Looking into what failed. Ask follow-up questions here, or press Ctrl+C to leave. Nothing is applied without your approval.'
+          : `${props.resumed ? 'Resuming your conversation. ' : ''}Describe a change and Codify will plan it against this machine. Nothing is applied without your approval.`}
       </Text>
-      {props.auth.isAnonymous && (
+      {props.auth.isAnonymous && !props.diagnosing && (
         <Text dimColor>Not logged in: you have a few free prompts. Run `codify login` to keep going.</Text>
       )}
     </Box>

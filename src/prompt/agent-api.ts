@@ -9,6 +9,20 @@ export interface AgentThread {
   updatedAt: Date;
 }
 
+/** What the user has left of one free allowance (GET /usage). `limit` and `remaining` are null when unlimited. */
+export interface UsageAllowance {
+  used: number;
+  limit: null | number;
+  remaining: null | number;
+  period: 'lifetime' | 'month' | 'week' | null;
+}
+
+export interface AgentUsage {
+  plan: string;
+  prompts: UsageAllowance;
+  diagnoses: UsageAllowance;
+}
+
 export class AgentApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -66,6 +80,11 @@ export class AgentApi {
     );
     const messages = Array.isArray(result) ? result : result.messages ?? [];
     return toUIMessages(messages);
+  }
+
+  /** The user's AI allowances. Throws on errors and after `timeoutMs`: callers treat that as unknown. */
+  async getUsage(timeoutMs = 3000): Promise<AgentUsage> {
+    return this.request<AgentUsage>('/usage', { signal: AbortSignal.timeout(timeoutMs) });
   }
 
   private async request<T>(pathAndQuery: string, init: RequestInit = {}): Promise<T> {

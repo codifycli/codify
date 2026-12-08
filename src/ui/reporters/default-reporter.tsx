@@ -35,6 +35,7 @@ import type { VariableForm, VariablePromptRequest } from '../../variables/variab
 import { formatVariableLabel } from '../variable-prompt-formatter.js';
 import { readableValue } from '../readable-value.js';
 import { SecretRedactor } from '../../utils/secret-redactor.js';
+import { type DiagnoseAnswer, type DiagnoseRequest, diagnoseQuestion } from '../../diagnose/diagnose-request.js';
 import { VerbosityLevel } from '../../utils/verbosity-level.js';
 
 // Set when the process exits on its own (Ink unmounts the app then too)
@@ -77,6 +78,9 @@ export class DefaultReporter implements Reporter {
   private inkSuspendTerminal: SuspendTerminal | null = null;
   private terminalSuspension: TerminalSuspension | null = null;
   private ctxListeners: Array<[Event, (...args: any[]) => void]> = [];
+  private inkApp: null | ReturnType<typeof render> = null;
+  // Set by release(): the app was unmounted on purpose, not by Ctrl+C
+  private released = false;
   private readonly suggestions = new ParameterSuggestions();
   silent = false;
   rawOutput = false;
@@ -111,8 +115,9 @@ export class DefaultReporter implements Reporter {
       // Ink takes over stdin (raw mode), so Ctrl+C never reaches the process as SIGINT: Ink unmounts the app instead.
       // The command would wait forever for the prompt it was showing (Node then exits with code 13, "unsettled
       // top-level await"). Exit like an interrupted process. Exiting the process unmounts the app too: no-op then.
-      render(this.element).waitUntilExit().finally(() => {
-        if (!exiting) process.exit(130);
+      this.inkApp = render(this.element);
+      this.inkApp.waitUntilExit().finally(() => {
+        if (!exiting && !this.released) process.exit(130);
       });
     }
 
@@ -502,6 +507,29 @@ export class DefaultReporter implements Reporter {
     await this.updateRenderState(previousRenderState.status, previousRenderState.data);
 
     return approved;
+  }
+
+  async promptDiagnose(request: DiagnoseRequest): Promise<DiagnoseAnswer | null> {
+    // Embedded in the chat (the agent is already there) or without a terminal to start the chat in
+    if (this.embedded || !process.stdin.isTTY || !process.stdout.isTTY) return null;
+
+    const answer = await this.updateStateAndAwaitEvent<DiagnoseAnswer>(
+      () => this.updateRenderState(RenderStatus.PROMPT_DIAGNOSE, request),
+      RenderEvent.PROMPT_RESULT,
+    );
+    ctx.debug(`${diagnoseQuestion(request)} -> "${answer}"`);
+    await this.hide();
+    return answer;
+  }
+
+  async release(): Promise<void> {
+    if (this.released) return;
+    await this.hide();
+    this.released = true;
+    this.inkApp?.unmount();
+    await this.inkApp?.waitUntilExit().catch(() => {});
+    this.inkApp = null;
+    this.dispose();
   }
 
   async promptOptions(message:string, options:string[]): Promise<number> {

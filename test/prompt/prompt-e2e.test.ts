@@ -231,7 +231,7 @@ describe('codify prompt (end to end)', { timeout: 240_000 }, () => {
         { type: 'text', text: 'Which version do you want?' },
         { type: 'server-tool', id: 'q1', name: 'ask_question', input: { question: 'Which Node.js version?', options: [{ label: 'Node 22 (LTS)', value: '22' }, { label: 'Node 20', value: '20' }] } },
       ],
-      [{ type: 'error', text: 'You\'ve used all 5 free prompts. Run `codify login` to keep going.' }],
+      [{ type: 'tripwire', text: 'You\'ve used all 5 free prompts. Run `codify login` to keep going.' }],
     ], ['prompt', 'upgrade node']);
 
     // The prompt given on the command line is sent right away
@@ -243,7 +243,7 @@ describe('codify prompt (end to end)', { timeout: 240_000 }, () => {
     terminal.write(DOWN);
     await terminal.waitFor(selected('Node 20'));
     terminal.write(ENTER);
-    await terminal.waitFor('free prompts');
+    await terminal.waitFor('used all 5 free prompts');
 
     const chats = agent.chatRequests();
     expect(chats).toHaveLength(2);

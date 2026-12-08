@@ -19,7 +19,7 @@ const MAX_EVENTS_PER_REQUEST = 50;
 
 const CI_ENV_VARS = ['CI', 'CONTINUOUS_INTEGRATION', 'GITHUB_ACTIONS', 'GITLAB_CI', 'BUILDKITE', 'CIRCLECI', 'JENKINS_URL', 'TF_BUILD', 'TEAMCITY_VERSION'];
 
-export type TelemetryEventName = 'command_completed' | 'command_started' | 'prompt_session_completed' | 'resource_outcome';
+export type TelemetryEventName = 'command_completed' | 'command_started' | 'diagnose_offered' | 'prompt_session_completed' | 'resource_outcome';
 
 export type TelemetryEvent = {
   event: TelemetryEventName;
