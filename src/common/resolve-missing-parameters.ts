@@ -57,6 +57,9 @@ export interface RunContext {
  *
  * Must run after plugins are initialized (resource schemas are needed) and before validation.
  */
+// Properties every resource accepts (handled by the CLI, not settings of the resource)
+const CORE_KEYS = new Set(['dependsOn', 'distro', 'name', 'os', 'type', 'when']);
+
 export const MissingParametersResolver = {
   /**
    * @param presetValues Values to use instead of prompting (ex: forwarded from the host by `codify test`). They are
@@ -103,6 +106,8 @@ export const MissingParametersResolver = {
           resourceInfo.schema,
           missing,
         ));
+        // The other optional parameters, under a collapsed "More options" (never for the resources of templates)
+        missing.push(...MissingParametersResolver.moreParameters(resource, resourceInfo.schema, missing));
       }
 
       // Values known from the schema (ex: discriminators of the chosen option) are filled without asking
@@ -173,6 +178,35 @@ export const MissingParametersResolver = {
       // Settings files and documents can't be typed in a terminal (the dashboard's editor shows them)
       .filter((name) => !describeForm(schema, [name]).skip)
       .map((name) => ({ path: [name], reason: 'optional', ...describePath(schema, [name]) }));
+  },
+
+  /**
+   * The optional parameters that aren't primary, required or set yet, in schema order (asked under "More options").
+   * Parameters that can't be typed in a terminal are left out, like for primary parameters.
+   */
+  moreParameters(
+    resource: ResourceConfig,
+    schema: Record<string, unknown> | undefined,
+    alreadyAsked: MissingParameter[],
+  ): MissingParameter[] {
+    const properties = schema?.properties;
+    if (!properties || typeof properties !== 'object') {
+      return [];
+    }
+
+    const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+    return Object.entries(properties as Record<string, Record<string, unknown>>)
+      .filter(([name]) => !CORE_KEYS.has(name) && !required.has(name))
+      .filter(([name]) => resource.parameters[name] === undefined)
+      .filter(([name]) => !alreadyAsked.some((p) => p.path[0] === name))
+      .filter(([name]) => !describeForm(schema, [name]).skip)
+      .map(([name, property]) => ({
+        path: [name],
+        reason: 'optional',
+        more: true,
+        default: property?.default,
+        ...describePath(schema, [name]),
+      }));
   },
 
   /** The suggestions (enum) and the form of objects and lists of objects (see ParameterForm) */

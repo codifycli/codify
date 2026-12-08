@@ -24,6 +24,7 @@ import {
   parseDestroySelection,
 } from '../../orchestrators/destroy-items.js';
 import { prettyFormatPlan } from '../plan-pretty-printer.js';
+import { readableValue } from '../readable-value.js';
 import { PromptType, Reporter } from './reporter.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import { formatSecretsApproval, formatTemplateCommandApproval } from '../template-command-formatter.js';
@@ -244,7 +245,23 @@ export class PlainReporter implements Reporter {
       }
 
       const resourceAnswers: unknown[] = [];
+      const more = parameters.filter((p) => p.more);
+      let asksMore: boolean | undefined;
       for (const parameter of parameters) {
+        // The other optional parameters are only asked when the user wants to set them
+        if (parameter.more) {
+          if (asksMore === undefined) {
+            // eslint-disable-next-line no-await-in-loop
+            const answer = await this.question(`Set more options for "${resource.id}" (${more.length})? (y/N): `);
+            asksMore = /^y(es)?$/i.test(answer.trim());
+          }
+
+          if (!asksMore) {
+            resourceAnswers.push('');
+            continue;
+          }
+        }
+
         if (parameter.description) {
           ctx.log(chalk.dim(parameter.description));
         }
@@ -516,6 +533,7 @@ function plainInputHint(parameter: MissingParameterPrompt): string {
     ...(parameter.type === 'object' && parameter.form?.kind !== 'keyValue' ? ['a JSON object'] : []),
     ...(parameter.enum && parameter.type !== 'boolean' ? [`one of ${parameter.enum.join(', ')}`] : []),
     ...(parameter.reason === 'optional' ? ['optional: press Enter to skip'] : []),
+    ...(parameter.default === undefined ? [] : [`default ${readableValue(parameter.default)}`]),
   ];
 
   return hints.length > 0 ? ` (${hints.join(', ')})` : '';

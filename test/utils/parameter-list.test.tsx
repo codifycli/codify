@@ -18,6 +18,7 @@ const KEYS = {
   escape: '\u001B',
   backspace: '\u007F',
   left: '\u001B[D',
+  right: '\u001B[C',
   tab: '\t',
   shiftTab: '\u001B[Z',
 };
@@ -488,6 +489,59 @@ describe('ParameterList groups', () => {
     const { stdin, onSubmit } = await setup({ resources: [dock] });
 
     await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['']);
+  });
+
+  it('Keeps the other optional values under a collapsed More options row that → opens and Enter skips', async () => {
+    const homebrew: ParameterListResource[] = [{
+      id: 'homebrew',
+      config: { type: 'homebrew' },
+      fields: [
+        { path: ['formulae'], type: 'array', itemsType: 'string', optional: true },
+        { path: ['directory'], type: 'string', optional: true, more: true },
+        { path: ['skipAlreadyInstalledCasks'], type: 'boolean', optional: true, more: true, placeholder: 'yes' },
+      ],
+    }];
+
+    // Enter from the last field submits: the collapsed row isn't a field
+    const quick = await setup({ resources: homebrew });
+    expect(quick.lastFrame()).toContain('▸ More options (2)');
+    expect(quick.lastFrame()).not.toContain('Directory');
+    await type(quick.stdin, 'git', KEYS.enter);
+    expect(quick.onSubmit).toHaveBeenCalledWith(['git', '', '']);
+    cleanup();
+
+    // ↓ reaches it, → opens it and goes to its first field. Defaults are shown in empty values.
+    const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew });
+    await type(stdin, KEYS.down, KEYS.right);
+    expect(lastFrame()).toContain('▾ More options (2)');
+    expect(lastFrame()).toMatch(/Skip already installed casks\s+yes \(default\)/);
+    expect(lineContaining(lastFrame()!, 'Directory')).toMatch(/^[❯>]/);
+    await type(stdin, '/opt', KEYS.enter, 'no', KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['', '/opt', 'no']);
+  });
+
+  it('Says how many more options were set once they are hidden again', async () => {
+    const { stdin, lastFrame } = await setup({
+      resources: [{
+        id: 'homebrew',
+        config: { type: 'homebrew' },
+        fields: [
+          { path: ['formulae'], type: 'array', itemsType: 'string', optional: true },
+          { path: ['directory'], type: 'string', optional: true, more: true },
+        ],
+      }],
+    });
+    await type(stdin, KEYS.down, ' ', '/opt', KEYS.up, KEYS.left);
+    expect(lastFrame()).toMatch(/▸ More options \(1\)\s+1 set/);
+  });
+
+  it('Submits with Enter on a resource that only has More options', async () => {
+    const { stdin, lastFrame, onSubmit } = await setup({
+      resources: [{ id: 'docker', config: { type: 'docker' }, fields: [{ path: ['directory'], type: 'string', optional: true, more: true }] }],
+    });
+    expect(lineContaining(lastFrame()!, 'More options')).toMatch(/^[❯>]/);
+    await type(stdin, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['']);
   });
 

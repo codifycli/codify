@@ -35,6 +35,10 @@ export type ParameterListField = {
    * returned as JSON, or empty when nothing was filled in.
    */
   form?: ParameterForm;
+  /** Shown under the resource's collapsed "More options" row (optional parameters that aren't asked by default) */
+  more?: boolean;
+  /** Shown in place of an empty value (ex: the default) */
+  placeholder?: string;
 }
 
 export type ParameterListResource = {
@@ -76,6 +80,7 @@ type Input = {
   optional?: boolean;
   enum?: string[];
   keyValue?: boolean;
+  placeholder?: string;
   /** Set for top level fields: their suggestions are looked up */
   field?: ParameterListField;
   /** Set for the keys of a list item */
@@ -86,11 +91,12 @@ type Line =
   | { bold?: boolean; color?: string; dim?: boolean; indent: number; key: string; kind: 'text'; text: string }
   | { indent: number; key: string; kind: 'header'; label: string; needed: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'add'; label: string }
+  | { count: number; filled: number; indent: number; key: string; kind: 'more'; open: boolean; resourceIdx: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'group'; label: string; labelWidth: number }
   | { indent: number; input: Input; key: string; kind: 'input'; labelWidth: number }
   | { indent: number; key: string; kind: 'entry'; label: string; labelWidth: number; value: string };
 
-type FocusableLine = Extract<Line, { kind: 'add' | 'group' | 'input' }>;
+type FocusableLine = Extract<Line, { kind: 'add' | 'group' | 'input' | 'more' }>;
 
 type GroupForm = Extract<ParameterForm, { fields: SubParameter[] }>;
 
@@ -109,6 +115,8 @@ type FormState = {
   open: Set<number>;
   /** The items of each list of objects (ids, so keys don't change when an item is removed) */
   items: Record<number, number[]>;
+  /** Resources (by index) whose "More options" are shown */
+  more: Set<number>;
 }
 
 const INDENT = '  ';
@@ -139,6 +147,9 @@ export const PANEL_MIN_COLUMNS = 100;
  *
  * Objects with known keys are groups that open with Enter. Lists of objects show each item as a group of fields and a
  * "+ Add" row. An item left empty is removed, so Enter on the first field of an empty item finishes the list.
+ *
+ * Fields marked `more` are under a collapsed "More options" row at the end of their resource: → (or space) shows
+ * them, ← hides them, and Enter on the row goes on like from a field.
  */
 export function ParameterList(props: ParameterListProps) {
   const { title, subtitle, resources, onSubmit, onCancel, suggest } = props;
@@ -157,7 +168,20 @@ export function ParameterList(props: ParameterListProps) {
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
   const lines = useMemo(() => layoutResources(resources, state), [resources, state]);
-  const focusables = lines.filter((l): l is FocusableLine => l.kind === 'input' || l.kind === 'group' || l.kind === 'add');
+  const focusables = lines.filter((l): l is FocusableLine => l.kind === 'input' || l.kind === 'group' || l.kind === 'add' || l.kind === 'more');
+  // Opening "More options" moves the focus to its first field once it is laid out
+  const focusAfter = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focusAfter.current) return;
+    const idx = focusables.findIndex((l) => l.key === focusAfter.current);
+    focusAfter.current = undefined;
+    const next = focusables[idx + 1];
+    if (idx >= 0 && next) {
+      setFocusKey(next.key);
+      const nextInput = next.kind === 'input' ? next.input : undefined;
+      setQuery(suggestionQuery(nextInput, nextInput ? state.values[nextInput.key] ?? '' : ''));
+    }
+  }, [lines]);
   const [focusKey, setFocusKey] = useState(() => focusables[0]?.key ?? '');
   const focusedIdx = Math.max(0, focusables.findIndex((l) => l.key === focusKey));
   const focused = focusables[focusedIdx];
@@ -249,6 +273,14 @@ export function ParameterList(props: ParameterListProps) {
         setState((prev) => ({ ...prev, open: new Set([...prev.open, ...closedWithError]) }));
       }
 
+      // Errors under a closed "More options": show them
+      const moreWithError = resourceIndexes(resources).flatMap(({ resourceIdx, start, end }) => !state.more.has(resourceIdx)
+        && fields.slice(start, end).some((f, offset) => f.more && Object.entries(allErrors)
+          .some(([key, error]) => error && (key === fieldKey(start + offset) || key.startsWith(`${fieldKey(start + offset)}.`)))) ? [resourceIdx] : []);
+      if (moreWithError.length > 0) {
+        setState((prev) => ({ ...prev, more: new Set([...prev.more, ...moreWithError]) }));
+      }
+
       const firstError = focusables.find((l) => allErrors[errorKey(l)])
         ?? focusables.find((l) => l.kind === 'group' && closedWithError.includes(l.fieldIdx));
       if (firstError) {
@@ -270,6 +302,34 @@ export function ParameterList(props: ParameterListProps) {
     if (!focused) {
       if (key.return) submit();
       return;
+    }
+
+    // "More options": → (or space) shows them, ← hides them. Enter goes on like from a field.
+    if (focused.kind === 'more') {
+      const { resourceIdx, open, key: lineKey } = focused;
+      if (key.return) {
+        const next = focusables.slice(focusedIdx + 1).find((l) => l.kind !== 'more');
+        if (next) focusLine(next); else submit();
+        return;
+      }
+
+      const shows = key.rightArrow || text === ' ';
+      if ((shows && !open) || (key.leftArrow && open)) {
+        setState((prev) => {
+          const more = new Set(prev.more);
+          if (open) more.delete(resourceIdx); else more.add(resourceIdx);
+          return { ...prev, more };
+        });
+        if (!open) {
+          focusAfter.current = lineKey;
+        }
+
+        return;
+      }
+
+      if (!key.upArrow && !key.downArrow) {
+        return;
+      }
     }
 
     if (key.tab) {
@@ -333,7 +393,7 @@ export function ParameterList(props: ParameterListProps) {
       if (item && isItemEmpty(fields[item.fieldIdx], item.fieldIdx, item.id, state.values)) {
         removeItem(item.fieldIdx, item.id);
         const addIdx = focusables.findIndex((l) => l.kind === 'add' && l.fieldIdx === item.fieldIdx);
-        const next = focusables[addIdx + 1];
+        const next = focusables.slice(addIdx + 1).find((l) => l.kind !== 'more');
         if (next) {
           setFocusKey(next.key);
           const nextInput = next.kind === 'input' ? next.input : undefined;
@@ -351,8 +411,10 @@ export function ParameterList(props: ParameterListProps) {
         return;
       }
 
-      if (focusedIdx < focusables.length - 1) {
-        focusLine(focusables[focusedIdx + 1]);
+      // Enter goes on to the next field: "More options" rows are only opened on purpose (↑/↓ to reach them)
+      const next = focusables.slice(focusedIdx + 1).find((l) => l.kind !== 'more');
+      if (next) {
+        focusLine(next);
         return;
       }
 
@@ -494,7 +556,7 @@ export function ParameterList(props: ParameterListProps) {
 
       <Box marginTop={1}>
         {isWide || !help
-          ? <KeyHints hints={[['↑↓', 'move'], ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
+          ? <KeyHints hints={[['↑↓', 'move'], ...(focused?.kind === 'more' ? [[focused.open ? '←' : '→', focused.open ? 'hide' : 'show'] as [string, string]] : []), ['enter', 'next (submits on the last one)'], ['esc', 'cancel']]} />
           : <Text><Text dimColor>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={[['↑↓', 'move'], ['enter', 'next'], ['esc', 'cancel']]} /></Text>}
       </Box>
     </Box>
@@ -606,6 +668,18 @@ function LineView(props: {
     );
   }
 
+  if (line.kind === 'more') {
+    const label = `More options (${line.count})`;
+    return (
+      <Box>
+        {pointer}
+        <Text>{indent}</Text>
+        <Text bold={isFocused} color={isFocused ? ACCENT : undefined}>{line.open ? '▾ ' : '▸ '}{label}</Text>
+        {!line.open && line.filled > 0 && <Text dimColor>{`  ${line.filled} set`}</Text>}
+      </Box>
+    );
+  }
+
   if (line.kind === 'group') {
     const field = fields[line.fieldIdx];
     const isOpen = state.open.has(line.fieldIdx);
@@ -627,7 +701,7 @@ function LineView(props: {
   const { input } = line;
   const value = state.values[input.key] ?? '';
   const chars = [...(input.sensitive ? '*'.repeat([...value].length) : value)];
-  const emptyText = <EmptyValue description={input.description} error={error} isWide={isWide} optional={input.optional} />;
+  const emptyText = <EmptyValue description={input.description} error={error} isWide={isWide} optional={input.optional} placeholder={input.placeholder} />;
   return (
     <Box>
       {pointer}
@@ -657,8 +731,12 @@ function LineView(props: {
  * An empty value: required ones are marked. Wide terminals show the description in the panel, narrower ones in place
  * of the value (cut to the line).
  */
-function EmptyValue(props: { description?: string; error?: string; isWide: boolean; optional?: boolean }) {
-  const { description, error, isWide, optional } = props;
+function EmptyValue(props: { description?: string; error?: string; isWide: boolean; optional?: boolean; placeholder?: string }) {
+  const { description, error, isWide, optional, placeholder } = props;
+  if (placeholder !== undefined) {
+    return <Text dimColor wrap="truncate-end">{placeholder} (default)</Text>;
+  }
+
   const marker = optional ? undefined : <Text color={error ? 'red' : 'yellow'}>___</Text>;
   if (!isWide && description) {
     return (
@@ -751,7 +829,7 @@ function initialState(fields: ParameterListField[]): FormState {
     }
   }
 
-  return { values, open, items };
+  return { values, open, items, more: new Set() };
 }
 
 function fieldLabel(field: ParameterListField): string {
@@ -779,6 +857,7 @@ function errorKey(line: FocusableLine): string {
   switch (line.kind) {
     case 'input': { return line.input.key; }
     case 'add': { return `${fieldKey(line.fieldIdx)}.add`; }
+    case 'more': { return `${line.key}.more`; }
     default: { return `${fieldKey(line.fieldIdx)}.group`; }
   }
 }
@@ -811,6 +890,7 @@ function fieldInput(field: ParameterListField, fieldIdx: number): Input {
     optional: field.optional,
     enum: field.enum ?? (field.type === 'boolean' ? ['yes', 'no'] : undefined),
     keyValue: field.form?.kind === 'keyValue',
+    placeholder: field.placeholder,
     field,
   };
 }
@@ -976,6 +1056,14 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
     };
   }
 
+  if (line.kind === 'more') {
+    return {
+      label: `More options (${line.count})`,
+      description: 'Other settings of this resource. Leave them empty to keep the defaults.',
+      hint: line.open ? '← to hide' : '→ to show',
+    };
+  }
+
   if (line.kind === 'add') {
     const field = fields[line.fieldIdx];
     return {
@@ -998,6 +1086,16 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
   }
 
   return { label: input.label, description: input.description, hint: hint.join(' · '), optional: input.optional && !input.item };
+}
+
+/** Where each resource's fields are in the form's list of fields */
+function resourceIndexes(resources: ParameterListResource[]): Array<{ end: number; resourceIdx: number; start: number }> {
+  let start = 0;
+  return resources.map((resource, resourceIdx) => {
+    const range = { resourceIdx, start, end: start + resource.fields.length };
+    start = range.end;
+    return range;
+  });
 }
 
 /** The key of the header of the resource a line is in */
@@ -1061,7 +1159,7 @@ function layoutResources(resources: ParameterListResource[], state: FormState): 
 
     // Insert a marker at every field path so missing keys show up in the right place
     const fieldIdxByPath = new Map(resource.fields.map((f, idx) => [pathKey(f.path), fieldOffset + idx]));
-    const config = resource.fields.reduce<Record<string, unknown>>((result, field) => {
+    const config = resource.fields.filter((f) => !f.more).reduce<Record<string, unknown>>((result, field) => {
       const [key, ...rest] = field.path;
       return { ...result, [key]: setValueAtPath(result[key], rest, FIELD_MARKER) };
     }, Object.fromEntries(Object.entries(resource.config).filter(([key]) => !HIDDEN_KEYS.has(key))));
@@ -1076,6 +1174,25 @@ function layoutResources(resources: ParameterListResource[], state: FormState): 
       state,
     };
     layoutChildren(config, [], 1, context, lines);
+
+    // The other optional parameters, collapsed under one row
+    const more = resource.fields.flatMap((f, idx) => f.more ? [{ field: f, fieldIdx: fieldOffset + idx }] : []);
+    if (more.length > 0) {
+      const isOpen = state.more.has(resourceIdx);
+      lines.push({
+        kind: 'more',
+        key: `${keyPrefix}-more`,
+        indent: 1,
+        resourceIdx,
+        count: more.length,
+        filled: more.filter(({ field, fieldIdx }) => fieldValue(field, fieldIdx, state).trim() !== '').length,
+        open: isOpen,
+      });
+      if (isOpen) {
+        const moreConfig = Object.fromEntries(more.map(({ field }) => [field.path[0], FIELD_MARKER]));
+        layoutChildren(moreConfig, [], 2, context, lines);
+      }
+    }
 
     fieldOffset += resource.fields.length;
   }
