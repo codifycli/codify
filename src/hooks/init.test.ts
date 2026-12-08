@@ -22,7 +22,7 @@ describe('init hook (autoupdate)', () => {
     tmp = mkdtempSync(path.join(os.tmpdir(), 'codify-hook-'));
     calls = path.join(tmp, 'calls');
     const bin = path.join(tmp, 'codify');
-    writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${calls}"\n`, { mode: 0o755 });
+    writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${calls}"\necho "updater output"\n`, { mode: 0o755 });
     process.env = { ...env, CODIFY_BINPATH: bin, CODIFY_CACHE_DIR: path.join(tmp, 'cache'), CODIFY_DATA_DIR: path.join(tmp, 'data') };
     delete process.env.CODIFY_DISABLE_AUTOUPDATE;
   });
@@ -41,6 +41,8 @@ describe('init hook (autoupdate)', () => {
     await vi.waitFor(() => expect(readFileSync(calls, 'utf8')).toBe('update --autoupdate\n'));
     expect(existsSync(path.join(tmp, 'cache', 'lastrun'))).toBe(true);
     expect(readFileSync(path.join(tmp, 'cache', 'autoupdate.log'), 'utf8')).toContain('starting');
+    // The log is closed in this process right after the spawn, and the updater still writes to it
+    await vi.waitFor(() => expect(readFileSync(path.join(tmp, 'cache', 'autoupdate.log'), 'utf8')).toContain('updater output'));
 
     // Not again before the interval
     await run('apply');
@@ -73,7 +75,7 @@ describe('init hook (update notice)', () => {
     calls = path.join(tmp, 'calls');
     cacheDir = path.join(tmp, 'cache');
     const bin = path.join(tmp, 'codify');
-    writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${calls}"\n`, { mode: 0o755 });
+    writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${calls}"\necho "updater output"\n`, { mode: 0o755 });
     process.env = {
       ...env,
       CODIFY_BINPATH: bin,
