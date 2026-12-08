@@ -15,6 +15,7 @@ import { TemplateExpander, templateExpander, templateLoader } from '../templates
 import { MergeWarning, TemplateResourceMerger } from '../templates/template-resource-merger.js';
 import { ShellUtils } from '../utils/shell.js';
 import { SavedValuesLoader } from '../variables/saved-values.js';
+import { Settings } from '../settings/settings.js';
 import { RememberedAnswers } from '../variables/remembered-answers.js';
 import { ResolvedVariable, VariableResolver } from '../variables/variable-resolver.js';
 
@@ -234,8 +235,8 @@ export class PluginInitOrchestrator {
       reporter,
     });
 
-    // Scripts (json output, no terminal) always get the same defaults
-    const memory = args.rememberAnswers && reporter.asksUserInTerminal?.()
+    // Scripts (json output, no terminal) always get the same defaults. Off with the Remember answers setting.
+    const memory = args.rememberAnswers && reporter.asksUserInTerminal?.() && Settings.get('remember-answers') !== 'off'
       ? await RememberedAnswers.load()
       : undefined;
 

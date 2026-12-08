@@ -1,0 +1,116 @@
+import { Args, Command } from '@oclif/core';
+import chalk from 'chalk';
+import { render } from 'ink';
+import os from 'node:os';
+import React from 'react';
+
+import { SECTIONS, type SettingKey, Settings } from '../settings/settings.js';
+import { SettingsScreen } from '../ui/components/settings/settings-screen.js';
+
+type SettingsJson = Record<string, { overriddenBy?: string; value: string }>;
+
+export default class SettingsCommand extends Command {
+  static summary = 'Change how Codify asks, shows output and updates.';
+
+  static description =
+`Change how Codify asks for your sudo password, what it shows while commands run, whether it sends anonymous stats,
+how it updates and more. Settings are saved in ~/.codify/settings.json.
+
+In a terminal, codify settings opens a page to change them. Without one, it lists them. get and set read and change
+one setting, for scripts and dotfiles. Flags (--secure, --verbose, --allow-sleep) still decide for a single run, and
+environment variables like DO_NOT_TRACK decide over the settings.
+
+For more information, visit: https://codifycli.com/docs/commands/settings`;
+
+  static args = {
+    action: Args.string({ description: 'get or set one setting', options: ['get', 'set'], required: false }),
+    key: Args.string({ description: 'The setting, ex: sudo-password', required: false }),
+    value: Args.string({ description: 'The new value (for set)', required: false }),
+  };
+
+  static enableJsonFlag = true;
+
+  static examples = [
+    '<%= config.bin %> <%= command.id %>',
+    '<%= config.bin %> <%= command.id %> set sudo-password every-time',
+    '<%= config.bin %> <%= command.id %> get channel',
+    '<%= config.bin %> <%= command.id %> --json',
+  ];
+
+  async run(): Promise<SettingsJson | string | void> {
+    const { args, flags } = await this.parse(SettingsCommand);
+
+    if (args.action === 'get') {
+      const key = this.requireKey(args.key);
+      const { value } = Settings.effective(key);
+      if (!flags.json) this.log(value);
+      return value;
+    }
+
+    if (args.action === 'set') {
+      const key = this.requireKey(args.key);
+      if (args.value === undefined) {
+        this.error(`Give a value: ${Settings.definition(key)!.options.map((o) => o.value).join(', ')}`);
+      }
+
+      try {
+        Settings.set(key, args.value);
+      } catch (error) {
+        this.error((error as Error).message);
+      }
+
+      const { overriddenBy, value } = Settings.effective(key);
+      if (!flags.json) {
+        this.log(`${chalk.green('✔')} ${Settings.definition(key)!.label}: ${Settings.label(key, Settings.get(key))}`);
+        if (overriddenBy) this.log(chalk.yellow(`${overriddenBy} is set in your environment, so it decides this setting (${value}).`));
+        if (key === 'channel') this.log('Run codify update to switch now.');
+      }
+
+      return Settings.get(key);
+    }
+
+    if (flags.json) {
+      return Object.fromEntries(Settings.definitions.map((d) => [d.key, Settings.effective(d.key as SettingKey)]));
+    }
+
+    if (process.stdin.isTTY && process.stdout.isTTY) {
+      await this.showPage();
+      return;
+    }
+
+    this.log(SettingsCommand.list());
+  }
+
+  /** The settings as text: by section, the key, the value and the allowed values (or the override) */
+  static list(): string {
+    const keyWidth = Math.max(...Settings.definitions.map((d) => d.key.length)) + 4;
+    const valueWidth = Math.max(...Settings.definitions.flatMap((d) => d.options.map((o) => o.value.length))) + 4;
+    const lines: string[] = [];
+    for (const section of SECTIONS) {
+      lines.push(chalk.bold(section));
+      for (const definition of Settings.definitions.filter((d) => d.section === section)) {
+        const { overriddenBy, value } = Settings.effective(definition.key as SettingKey);
+        const note = overriddenBy
+          ? chalk.yellow(`set by ${overriddenBy}`)
+          : chalk.dim(definition.options.map((o) => o.value).join(' | '));
+        lines.push(`  ${definition.key.padEnd(keyWidth)}${value.padEnd(valueWidth)}${note}`);
+      }
+    }
+
+    return lines.join('\n');
+  }
+
+  private requireKey(key: string | undefined): SettingKey {
+    if (!key || !Settings.definition(key)) {
+      this.error(`${key ? `Unknown setting "${key}". ` : 'Name a setting. '}Settings: ${Settings.definitions.map((d) => d.key).join(', ')}`);
+    }
+
+    return key as SettingKey;
+  }
+
+  private async showPage(): Promise<void> {
+    const filePath = (Settings.filePath() ?? '').replace(os.homedir(), '~');
+    const app = render(React.createElement(SettingsScreen, { filePath }), { exitOnCtrlC: false });
+    await app.waitUntilExit();
+  }
+}

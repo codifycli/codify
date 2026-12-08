@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { SecretsDeclinedError } from '../common/errors.js';
 import { ctx } from '../events/context.js';
+import { Settings } from '../settings/settings.js';
 import type { Reporter } from '../ui/reporters/reporter.js';
 
 /** A saved secret a run is about to use, and where it is used. Passed to {@link Reporter.promptSecretsApproval}. */
@@ -57,7 +58,9 @@ export const SecretsApproval = {
     }
 
     const storePath = args.storePath ?? SecretsApproval.defaultStorePath();
-    const store = await readStore(storePath);
+    // With the Approvals setting on "Ask every time", nothing is read or remembered
+    const remember = Settings.get('approvals') === 'remember';
+    const store: ApprovalStoreFile = remember ? await readStore(storePath) : { approvals: {}, version: 1 };
     const key = approvalKey(args.configKey, unapproved);
     if (store.approvals[key]) {
       return;
@@ -73,7 +76,7 @@ export const SecretsApproval = {
       configKey: args.configKey,
       secrets: unapproved.map((r) => r.key),
     };
-    await writeStore(storePath, store);
+    if (remember) await writeStore(storePath, store);
   },
 };
 

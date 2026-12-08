@@ -19,6 +19,7 @@ import { groupBy } from '../utils/index.js';
 import { registerKillListeners } from '../utils/register-kill-listeners.js';
 import { Plugin } from './plugin.js';
 import { PluginResolver } from './resolver.js';
+import { Settings } from '../settings/settings.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { commandOutputMonitor } from './command-output-monitor.js';
 
@@ -47,6 +48,8 @@ export class PluginManager {
   private unregisterKillListeners: (() => void) | null = null;
 
   async initialize(project: Project | null, secureMode = false, verbosityLevel = 0): Promise<ResourceDefinitionMap> {
+    // The "Verbose" command output setting is --verbose on every run
+    if (verbosityLevel === 0 && Settings.get('command-output') === 'verbose') verbosityLevel = 3;
     // The CLI decides what command output to show (CommandOutputMonitor): --verbose must reach it, not only the plugins
     VerbosityLevel.set(verbosityLevel);
     const plugins = await this.resolvePlugins(project);

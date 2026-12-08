@@ -197,6 +197,9 @@ Work with a configuration file:
 | `codify connect`    | Connect CLI to the web dashboard for cloud sync                |
 | `codify test`       | Test your configuration in an isolated VM                      |
 
+`codify settings` changes how Codify asks for your sudo password, what it shows while commands run, whether it sends
+anonymous usage stats and how it updates. Settings are saved in `~/.codify/settings.json`.
+
 Run `codify --help` for a complete list of commands and options.
 
 ## Example Configurations

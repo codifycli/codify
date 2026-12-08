@@ -10,7 +10,7 @@ import { PluginManager } from '../plugins/plugin-manager.js';
 import { RunStats, errorClassOf, flagNamesFromArgv } from './run-stats.js';
 import { TELEMETRY_NOTICE, Telemetry, telemetry } from './telemetry.js';
 
-const env = (overrides: Partial<{ debug: boolean; disabledByEnv: boolean }> = {}) => () => ({ debug: false, disabledByEnv: false, ...overrides });
+const env = (overrides: Partial<{ debug: boolean; disabledByEnv: boolean; disabledBySetting: boolean }> = {}) => () => ({ debug: false, disabledByEnv: false, disabledBySetting: false, ...overrides });
 
 describe('Telemetry', () => {
   let dir: string;
@@ -50,15 +50,13 @@ describe('Telemetry', () => {
     byEnv.track('command_completed', { outcome: 'success' });
     await byEnv.flush();
 
-    const byUser = new Telemetry(statePath, fetchImpl as never, env());
-    byUser.setDisabled(true);
+    const byUser = new Telemetry(statePath, fetchImpl as never, env({ disabledBySetting: true }));
     byUser.start('apply', { outputMode: 'default' });
     byUser.track('command_completed', { outcome: 'success' });
     await byUser.flush();
 
     expect(write).not.toHaveBeenCalled();
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(new Telemetry(statePath, undefined, env()).enabled).toBe(false);
   });
 
   it('sends the install id and events, without a user id', async () => {
@@ -88,8 +86,7 @@ describe('Telemetry', () => {
     expect(on.installIdHeader()).toEqual({ 'X-Codify-Install-Id': on.installId });
 
     expect(new Telemetry(statePath, undefined, env({ disabledByEnv: true })).installIdHeader()).toEqual({});
-    on.setDisabled(true);
-    expect(on.installIdHeader()).toEqual({});
+    expect(new Telemetry(statePath, undefined, env({ disabledBySetting: true })).installIdHeader()).toEqual({});
   });
 
   it('sends flushes in order, so the last one waits for earlier ones', async () => {

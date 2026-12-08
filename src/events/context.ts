@@ -1,6 +1,7 @@
 import { ApplyNoteRequestData, CommandRequestData, CommandRequestResponseData } from '@codifycli/schemas';
 import { EventEmitter } from 'node:events';
 import { formatRunningCommand, type RunningCommand } from '../plugins/running-command.js';
+import { Settings } from '../settings/settings.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 
@@ -112,9 +113,16 @@ export const ctx = new class {
    * A command run for a plugin started. Prints `Running command: ...` unless the progress view previews it
    * (previewsCommands); sudo commands and verbose runs always print it.
    */
-  /** Whether `Running command: ...` is printed for a command */
+  /**
+   * Whether `Running command: ...` is printed for a command. Without a preview (plain output, no terminal) every
+   * command is. Otherwise the "Command output" setting decides: preview (none), sudo (commands run as root, the
+   * default), commands (all); verbose runs print every command.
+   */
   printsCommand(requiresRoot?: boolean): boolean {
-    return !this.previewsCommands || Boolean(requiresRoot) || VerbosityLevel.get() > 0;
+    if (!this.previewsCommands || VerbosityLevel.get() > 0) return true;
+
+    const output = Settings.get('command-output');
+    return output === 'commands' || output === 'verbose' || (output === 'sudo' && Boolean(requiresRoot));
   }
 
   commandStarted(command: RunningCommand) {

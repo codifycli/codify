@@ -1,6 +1,7 @@
 import { Flags } from '@oclif/core';
 
 import type { BrowseKind } from '../browse/browser.js';
+import { Settings } from '../settings/settings.js';
 import type { TargetKind } from '../parser/resolver.js';
 
 import { ApplyOrchestrator } from '../orchestrators/apply.js';
@@ -75,7 +76,7 @@ export abstract class ApplyCommand extends BaseCommand {
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
       autoApprove: flags.yes,
       autoApproveAll: isAutoApproveAll(flags, raw),
-      allowSleep: flags['allow-sleep'],
+      allowSleep: flags['allow-sleep'] || Settings.get('keep-awake') === 'off',
       presetParameterValues: await MissingParametersResolver.loadPresetValues(),
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
