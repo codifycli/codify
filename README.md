@@ -179,10 +179,10 @@ codify apply
 |---------------------|----------------------------------------------------------------|
 | `codify init`       | Scan your system and generate a configuration file            | 
 | `codify plan`       | Preview what changes will be made                              |
-| `codify apply`      | Apply the configuration to your system                         |
+| `codify apply`      | Apply the configuration to your system (alias: `install`)      |
 | `codify import`     | Add existing resources to your configuration                   |
 | `codify validate`   | Check your configuration file for errors                       |
-| `codify destroy`    | Remove resources managed by Codify                             |
+| `codify destroy`    | Remove resources managed by Codify (alias: `uninstall`)        |
 | `codify connect`    | Connect CLI to the web dashboard for cloud sync                |
 | `codify test`       | Test your configuration in an isolated VM                      |
 
