@@ -177,6 +177,9 @@ Visit the documentation for more info: https://codifycli.com/docs.
     await tick();
     stdin.write('~/work');
     await tick();
+    // Enter goes to the Submit row, then submits
+    stdin.write('\r');
+    await tick();
     stdin.write('\r');
     await tick();
 

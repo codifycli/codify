@@ -41,8 +41,9 @@ export const SELECT_KEY = 't';
  *
  * Select mode (ctrl+t) picks several templates and resources: enter ticks or unticks the highlighted one (space still
  * types), ctrl+t applies the picks in the order they were made, esc leaves the mode (the picks are kept). Picks stay
- * through searches and tabs. Setups are left out: a run takes a single setup. With several kinds, tab switches between All and each kind. Typing searches, up/down
- * move, enter picks the highlighted item, esc cancels. Keeps the live area within the terminal's height.
+ * through searches and tabs. Setups are left out: a run takes a single setup. With several kinds, tab switches between
+ * All and each kind. Typing searches, up/down move, enter picks the highlighted item, esc clears the search, ctrl+c
+ * cancels (esc is too easy to press by accident to close). Keeps the live area within the terminal's height.
  */
 export function BrowserPrompt(props: {
   onCancel: () => void;
@@ -125,11 +126,17 @@ export function BrowserPrompt(props: {
   const pageSize = Math.max(1, visibleRows - 2);
 
   useInput((input, key) => {
+    if (key.ctrl && input === 'c') {
+      onCancel();
+      return;
+    }
+
+    // Steps back: leaves select mode, else clears the search
     if (key.escape) {
       if (selecting) {
         setSelecting(false);
-      } else {
-        onCancel();
+      } else if (query) {
+        setQuery('');
       }
 
       return;
@@ -262,7 +269,7 @@ export function BrowserPrompt(props: {
       {showDetails && current?.kind === 'resource' && <ResourceDetails resource={current.resource} showKind={tab === 'all'} />}
 
       <Box marginTop={1}>
-        <KeyHints hints={hints({ current, picked: current ? pickedKeys.has(itemKey(current)) : false, picks: picks.length, selecting, tab, tabs })} />
+        <KeyHints hints={hints({ current, picked: current ? pickedKeys.has(itemKey(current)) : false, picks: picks.length, query, selecting, tab, tabs })} />
       </Box>
     </Box>
   );
@@ -286,9 +293,9 @@ export function fixedLines(message: string | undefined, columns: number, hasNoti
 }
 
 function hints(state: {
-  current: BrowseItem | undefined; picked: boolean; picks: number; selecting: boolean; tab: BrowseTab; tabs: BrowseTab[];
+  current: BrowseItem | undefined; picked: boolean; picks: number; query: string; selecting: boolean; tab: BrowseTab; tabs: BrowseTab[];
 }): Array<[string, string]> {
-  const { current, picked, picks, selecting, tab, tabs } = state;
+  const { current, picked, picks, query, selecting, tab, tabs } = state;
   const tabHint: Array<[string, string]> = tabs.length > 1 ? [['tab', nextTabHint(tabs, tab)]] : [];
   if (selecting) {
     return [
@@ -297,6 +304,7 @@ function hints(state: {
       ['enter', picked ? 'unselect' : 'select'],
       ...(picks > 0 ? [['ctrl+t', `apply ${picks}`] as [string, string]] : []),
       ['esc', 'stop selecting'],
+      ['ctrl+c', 'cancel'],
     ];
   }
 
@@ -305,7 +313,8 @@ function hints(state: {
     ...tabHint,
     ['enter', current?.kind === 'setup' ? 'apply' : 'choose'],
     ['ctrl+t', picks > 0 ? `back to the ${picks} selected` : 'select several'],
-    ['esc', 'cancel'],
+    ...(query ? [['esc', 'clear'] as [string, string]] : []),
+    ['ctrl+c', 'cancel'],
   ];
 }
 

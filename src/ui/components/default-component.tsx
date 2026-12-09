@@ -1,4 +1,4 @@
-import { Box, type SuspendTerminal, Text, useApp, useStdout } from 'ink';
+import { Box, type SuspendTerminal, Text, useApp, useInput, useStdout } from 'ink';
 import SelectInput from './widgets/SelectInput.js';
 import { EventEmitter } from 'node:events';
 import React, { useLayoutEffect } from 'react';
@@ -46,6 +46,15 @@ export function DefaultComponent(props: {
   const renderState = useAtomValue(store.renderState);
   const { status: renderStatus, data: renderData } = renderState;
   const { write } = useStdout();
+
+  // The reporter's app doesn't exit on Ctrl+C by itself (exitOnCtrlC: false): the values form and the browser cancel
+  // with it. Elsewhere it exits like before (the reporter then exits the process). Not while nothing is shown, so the
+  // terminal stays out of raw mode and Ctrl+C is a plain SIGINT there.
+  const { exit } = useApp();
+  const cancelsWithCtrlC = renderStatus === RenderStatus.PROMPT_PARAMETER_LIST || renderStatus === RenderStatus.PROMPT_BROWSER;
+  useInput((input, key) => {
+    if (key.ctrl && input === 'c') exit();
+  }, { isActive: !cancelsWithCtrlC && renderStatus !== RenderStatus.NOTHING });
 
   // Lets the reporter wait for a render state to be committed before it continues (see DefaultReporter)
   useLayoutEffect(() => {

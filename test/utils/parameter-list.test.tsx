@@ -16,6 +16,7 @@ const KEYS = {
   down: '\u001B[B',
   enter: '\r',
   escape: '\u001B',
+  ctrlC: '\u0003',
   backspace: '\u007F',
   left: '\u001B[D',
   right: '\u001B[C',
@@ -135,8 +136,9 @@ describe('ParameterList', () => {
     expect(wrapWords('averyveryverylongword x', 10)).toEqual(['averyveryv', 'erylongwor', 'd x']);
   });
 
-  it('Moves with up / down, types into the focused field and submits from the last field', async () => {
+  it('Moves with up / down, types into the focused field and submits from the Submit row', async () => {
     const { stdin, lastFrame, onSubmit } = await setup();
+    expect(lastFrame()).toMatch(/^\s+Submit$/m);
 
     await type(stdin, 'a b', KEYS.enter, '22', KEYS.enter, 'secret');
     expect(lineContaining(lastFrame()!, 'Repositories')).toContain('a b');
@@ -145,7 +147,12 @@ describe('ParameterList', () => {
     expect(lineContaining(lastFrame()!, 'AWS secret access key')).not.toMatch(/key\s+secret/);
 
     await type(stdin, KEYS.up, KEYS.up, 'x', KEYS.backspace, KEYS.down, KEYS.down, KEYS.enter);
+    // Enter on the last field goes to Submit
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(lineContaining(lastFrame()!, 'Submit')).toMatch(/^❯/);
+    expect(lastFrame()).toContain('enter submit');
 
+    await type(stdin, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['a b', '22', 'secret']);
   });
 
@@ -158,7 +165,7 @@ describe('ParameterList', () => {
     expect(lastFrame()).toContain('Remote repository URLs to clone.');
 
     // Up / down still move freely
-    await type(stdin, KEYS.down, '1', KEYS.down, 's', KEYS.enter);
+    await type(stdin, KEYS.down, '1', KEYS.down, 's', KEYS.enter, KEYS.enter);
     expect(onSubmit).not.toHaveBeenCalled();
     // Jumped back to the first empty field
     expect(lineContaining(lastFrame()!, 'Repositories')).toMatch(/❯/);
@@ -171,10 +178,16 @@ describe('ParameterList', () => {
     expect(lastFrame()).toContain('Must be a number');
   });
 
-  it('Cancels with Esc', async () => {
-    const { stdin, onCancel, onSubmit } = await setup();
+  it('Cancels with Ctrl+C, not with Esc', async () => {
+    const { stdin, lastFrame, onCancel, onSubmit } = await setup();
+    expect(lastFrame()).toContain('ctrl+c cancel');
+    expect(lastFrame()).not.toContain('esc');
 
-    await type(stdin, KEYS.escape);
+    await type(stdin, 'a', KEYS.escape);
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(lineContaining(lastFrame()!, 'Repositories')).toContain('a');
+
+    await type(stdin, KEYS.ctrlC);
     expect(onCancel).toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -210,7 +223,7 @@ describe('ParameterList', () => {
     expect(lastFrame()).toContain('git@github.com:org/repo.git');
 
     // Keep the first value, edit the second
-    await type(stdin, KEYS.enter, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, 'code', KEYS.enter);
+    await type(stdin, KEYS.enter, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, 'code', KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['git@github.com:org/repo.git', '~/code']);
   });
   it('shows why a resource that was added automatically is in the list', async () => {
@@ -238,7 +251,7 @@ describe('ParameterList', () => {
       resources: [{ id: 'alias', config: { type: 'alias' }, fields: [{ path: ['value'], type: 'string', initialValue: 'gt status' }] }],
     });
 
-    await type(stdin, ...Array.from({ length: 8 }, () => KEYS.left), 'i', KEYS.enter);
+    await type(stdin, ...Array.from({ length: 8 }, () => KEYS.left), 'i', KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['git status']);
   });
 
@@ -259,7 +272,7 @@ describe('ParameterList', () => {
     expect(lastFrame()).toContain('Enter to skip');
     expect(lineContaining(lastFrame()!, 'Casks')).toMatch(/Casks\s+·$/);
 
-    await type(stdin, KEYS.enter, KEYS.enter);
+    await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['', '']);
   });
 
@@ -309,7 +322,7 @@ describe('ParameterList', () => {
       expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep');
       expect(lineContaining(lastFrame()!, 'Formulae')).not.toContain('ripgrep-all');
 
-      await type(stdin, KEYS.enter, KEYS.enter);
+      await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
       expect(onSubmit).toHaveBeenCalledWith(['git ripgrep', '']);
     });
 
@@ -437,9 +450,11 @@ describe('ParameterList groups', () => {
 
     await type(stdin, KEYS.enter, 'll', KEYS.enter, 'ls -l', KEYS.enter);
     expect(lastFrame()).toContain('Alias 1');
-    // Back on the add row: a second item, left empty, finishes the list and submits
+    // Back on the add row: a second item, left empty, finishes the list and goes to Submit
     await type(stdin, KEYS.enter);
     expect(lastFrame()).toContain('Alias 2');
+    await type(stdin, KEYS.enter);
+    expect(lastFrame()).not.toContain('Alias 2');
     await type(stdin, KEYS.enter);
 
     expect(onSubmit).toHaveBeenCalledWith([JSON.stringify([{ alias: 'll', value: 'ls -l' }])]);
@@ -473,7 +488,7 @@ describe('ParameterList groups', () => {
     expect(lastFrame()).toContain('Position');
     // Allowed values are suggestions
     expect(lastFrame()).toMatch(/left\s+bottom\s+right/);
-    await type(stdin, KEYS.tab, KEYS.tab, KEYS.enter, 'yes', KEYS.enter);
+    await type(stdin, KEYS.tab, KEYS.tab, KEYS.enter, 'yes', KEYS.enter, KEYS.enter);
 
     expect(onSubmit).toHaveBeenCalledWith([JSON.stringify({ position: 'bottom', autohide: true })]);
   });
@@ -488,11 +503,24 @@ describe('ParameterList groups', () => {
   it('Returns an empty value for groups left empty', async () => {
     const { stdin, onSubmit } = await setup({ resources: [dock] });
 
-    await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
+    await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['']);
   });
 
-  it('Keeps the other optional values under a collapsed More options row that → opens and Enter skips', async () => {
+  it('Closes the group the focus is in with Esc', async () => {
+    const { stdin, lastFrame, onCancel } = await setup({ resources: [dock] });
+
+    await type(stdin, KEYS.enter, 'left', KEYS.down);
+    expect(lastFrame()).toContain('esc back');
+    await type(stdin, KEYS.escape);
+    expect(lastFrame()).not.toContain('Autohide');
+    expect(lineContaining(lastFrame()!, 'Dock')).toMatch(/^❯.*▸ Position left/);
+    // Nothing left to close: Esc does nothing
+    await type(stdin, KEYS.escape);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('Keeps the other optional values under a collapsed More options row that → opens and Enter from a field skips', async () => {
     const homebrew: ParameterListResource[] = [{
       id: 'homebrew',
       config: { type: 'homebrew' },
@@ -503,11 +531,11 @@ describe('ParameterList groups', () => {
       ],
     }];
 
-    // Enter from the last field submits: the collapsed row isn't a field
+    // Enter from the last field goes to Submit: the collapsed row isn't a field
     const quick = await setup({ resources: homebrew });
     expect(quick.lastFrame()).toContain('▸ More options (2)');
     expect(quick.lastFrame()).not.toContain('Directory');
-    await type(quick.stdin, 'git', KEYS.enter);
+    await type(quick.stdin, 'git', KEYS.enter, KEYS.enter);
     expect(quick.onSubmit).toHaveBeenCalledWith(['git', '', '']);
     cleanup();
 
@@ -517,8 +545,29 @@ describe('ParameterList groups', () => {
     expect(lastFrame()).toContain('▾ More options (2)');
     expect(lastFrame()).toMatch(/Skip already installed casks\s+yes \(default\)/);
     expect(lineContaining(lastFrame()!, 'Directory')).toMatch(/^[❯>]/);
-    await type(stdin, '/opt', KEYS.enter, 'no', KEYS.enter);
+    await type(stdin, '/opt', KEYS.enter, 'no', KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['', '/opt', 'no']);
+  });
+
+  it('Opens More options with Enter on the row and closes them with Esc', async () => {
+    const { stdin, lastFrame } = await setup({
+      resources: [{
+        id: 'homebrew',
+        config: { type: 'homebrew' },
+        fields: [
+          { path: ['formulae'], type: 'array', itemsType: 'string', optional: true },
+          { path: ['directory'], type: 'string', optional: true, more: true },
+        ],
+      }],
+    });
+
+    await type(stdin, KEYS.down, KEYS.enter);
+    expect(lastFrame()).toContain('▾ More options (1)');
+    expect(lineContaining(lastFrame()!, 'Directory')).toMatch(/^❯/);
+
+    await type(stdin, '/opt', KEYS.escape);
+    expect(lastFrame()).toMatch(/▸ More options \(1\)\s+1 set/);
+    expect(lineContaining(lastFrame()!, 'More options')).toMatch(/^❯/);
   });
 
   it('Says how many more options were set once they are hidden again', async () => {
@@ -536,11 +585,11 @@ describe('ParameterList groups', () => {
     expect(lastFrame()).toMatch(/▸ More options \(1\)\s+1 set/);
   });
 
-  it('Submits with Enter on a resource that only has More options', async () => {
+  it('Starts on Submit for a resource that only has More options', async () => {
     const { stdin, lastFrame, onSubmit } = await setup({
       resources: [{ id: 'docker', config: { type: 'docker' }, fields: [{ path: ['directory'], type: 'string', optional: true, more: true }] }],
     });
-    expect(lineContaining(lastFrame()!, 'More options')).toMatch(/^[❯>]/);
+    expect(lineContaining(lastFrame()!, 'Submit')).toMatch(/^[❯>]/);
     await type(stdin, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['']);
   });
@@ -557,7 +606,7 @@ describe('ParameterList groups', () => {
     expect(lastFrame()).toContain('Enter KEY=value pairs separated by spaces');
     expect(onSubmit).not.toHaveBeenCalled();
 
-    await type(stdin, '=1 BAR="a b"', KEYS.enter);
+    await type(stdin, '=1 BAR="a b"', KEYS.enter, KEYS.enter);
     expect(onSubmit).toHaveBeenCalledWith(['FOO=1 BAR="a b"']);
   });
 });
