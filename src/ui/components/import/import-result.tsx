@@ -2,6 +2,7 @@ import { Box, Text } from 'ink';
 import React from 'react';
 
 import { ImportResult } from '../../../orchestrators/import.js';
+import { SUCCESS, WARNING } from '../../theme.js';
 
 export function ImportResultComponent(props: {
   importResult: ImportResult;
@@ -13,10 +14,10 @@ export function ImportResultComponent(props: {
     <Text> </Text>
     {
       result.length > 0 && !props.showConfigs && (<Box flexDirection="column">
-        <Text bold={true} color={'green'}>Successfully imported the following configs:</Text>
+        <Text bold={true} color={SUCCESS}>Successfully imported the following configs:</Text>
         <Box flexDirection="column">
           {result.map((r, idx) => (
-            <Text key={idx} color={'green'}>{idx + 1}. {r.type}</Text>
+            <Text key={idx} color={SUCCESS}>{idx + 1}. {r.type}</Text>
           ))}
         </Box>
       </Box>)
@@ -35,10 +36,10 @@ export function ImportResultComponent(props: {
     <Text> </Text>
     {
       errors.length > 0 && (<Box flexDirection="column">
-        <Text bold={true} color={'yellow'}>The following configs failed to import:</Text>
+        <Text bold={true} color={WARNING}>The following configs failed to import:</Text>
         <Box flexDirection="column">
           {errors.map((e, idx) => (
-            <Text key={idx} color={'yellow'}>{idx + 1}. {e}</Text>
+            <Text key={idx} color={WARNING}>{idx + 1}. {e}</Text>
           ))}
         </Box>
       </Box>)

@@ -9,7 +9,7 @@ import { categoryLabel, type ResourceBrowserResults, type ResourceSummary } from
 import type { SetupBrowserResults } from '../../../browse/setup-catalog.js';
 import { formatAge } from '../../../utils/relative-time.js';
 import { displayName, type TemplateBrowserResults } from '../../../templates/template-browser.js';
-import { ACCENT, Badge, HEADING, KeyHints } from '../../theme.js';
+import { ACCENT, Badge, HEADING, KeyHints, MUTED, WARNING } from '../../theme.js';
 import { wrapWords } from '../parameter-list/parameter-list.js';
 import { POINTER } from '../widgets/SelectInput.js';
 import { Checkbox } from '../multi-select/Checkbox.js';
@@ -218,7 +218,7 @@ export function BrowserPrompt(props: {
 
   return (
     <Box flexDirection="column">
-      {request.message && <Box marginBottom={1}><Text color="yellow">{request.message}</Text></Box>}
+      {request.message && <Box marginBottom={1}><Text color={WARNING}>{request.message}</Text></Box>}
       <Text>
         {tabs.length > 1
           ? tabs.map((t, i) => (
@@ -228,14 +228,14 @@ export function BrowserPrompt(props: {
             </Text>
           ))
           : <Text bold>{SINGLE_KIND_TITLES[tab]}</Text>}
-        {request.osLabel && <Text dimColor>  for {request.osLabel}</Text>}
+        {request.osLabel && <Text {...MUTED}>  for {request.osLabel}</Text>}
         {selecting && <Text bold color={ACCENT}>  Selecting</Text>}
       </Text>
       <Box marginTop={1}>
         <Text bold>Search: </Text>
-        {query ? <Text>{query}</Text> : <Text dimColor>{placeholder}</Text>}
+        {query ? <Text>{query}</Text> : <Text {...MUTED}>{placeholder}</Text>}
         <Text inverse> </Text>
-        {loading && <Text dimColor>  searching…</Text>}
+        {loading && <Text {...MUTED}>  searching…</Text>}
       </Box>
       {showPicks && (
         <Box marginTop={1}>
@@ -246,10 +246,10 @@ export function BrowserPrompt(props: {
       <Box flexDirection="column" marginTop={1}>
         {errors.map((error) => <Text color="red" key={error}>{error}</Text>)}
         {isLoaded && errors.length === 0 && flat.length === 0 && (
-          <Text dimColor>{tab === 'setup' ? 'No setups yet. The ones you save on the Codify dashboard show here.' : 'Nothing to show yet.'}</Text>
+          <Text {...MUTED}>{tab === 'setup' ? 'No setups yet. The ones you save on the Codify dashboard show here.' : 'Nothing to show yet.'}</Text>
         )}
-        {view.notice && flat.length > 0 && <Box marginBottom={1}><Text dimColor>{view.notice}</Text></Box>}
-        {start > 0 && <Text dimColor>  ↑ more</Text>}
+        {view.notice && flat.length > 0 && <Box marginBottom={1}><Text {...MUTED}>{view.notice}</Text></Box>}
+        {start > 0 && <Text {...MUTED}>  ↑ more</Text>}
         {shown.map((row, i) => row.kind === 'header'
           ? <Box key={`h-${row.label}`} marginTop={i === 0 ? 0 : 1}><Text bold color={HEADING}>{row.label}</Text></Box>
           : <ItemRow
@@ -260,8 +260,8 @@ export function BrowserPrompt(props: {
               nameWidth={nameWidth}
               selected={row.index === selected}
             />)}
-        {start + visibleRows < rows.length && <Text dimColor>  ↓ more</Text>}
-        {view.footer && flat.length > 0 && start + visibleRows >= rows.length && <Text dimColor>  {view.footer}</Text>}
+        {start + visibleRows < rows.length && <Text {...MUTED}>  ↓ more</Text>}
+        {view.footer && flat.length > 0 && start + visibleRows >= rows.length && <Text {...MUTED}>  {view.footer}</Text>}
       </Box>
 
       {showDetails && current?.kind === 'setup' && <SetupDetails setup={current.setup} />}
@@ -357,8 +357,8 @@ function ItemRow(props: {
         </Text>
       </Box>
       {item.kind === 'template' && <TemplateColumns showSource={columns.source} template={item.template} />}
-      {item.kind === 'resource' && <Box flexShrink={1}><Text dimColor wrap="truncate">{resourceColumn(item.resource, columns.byCategory)}</Text></Box>}
-      {item.kind === 'setup' && <Box flexShrink={1}><Text dimColor wrap="truncate">{setupColumn(item.setup)}</Text></Box>}
+      {item.kind === 'resource' && <Box flexShrink={1}><Text {...MUTED} wrap="truncate">{resourceColumn(item.resource, columns.byCategory)}</Text></Box>}
+      {item.kind === 'setup' && <Box flexShrink={1}><Text {...MUTED} wrap="truncate">{setupColumn(item.setup)}</Text></Box>}
     </Box>
   );
 }
@@ -380,9 +380,9 @@ function TemplateColumns({ showSource, template }: { showSource: boolean; templa
 
   return (
     <>
-      {showSource && <Box flexShrink={0} width={34}><Text dimColor wrap="truncate">{template.fullName}</Text></Box>}
-      <Text dimColor>{stats}</Text>
-      {template.scriptCount > 0 && <Text color="yellow">{stats ? ' · ' : ''}runs scripts</Text>}
+      {showSource && <Box flexShrink={0} width={34}><Text {...MUTED} wrap="truncate">{template.fullName}</Text></Box>}
+      <Text {...MUTED}>{stats}</Text>
+      {template.scriptCount > 0 && <Text color={WARNING}>{stats ? ' · ' : ''}runs scripts</Text>}
     </>
   );
 }
@@ -406,12 +406,12 @@ function TemplateDetails({ showKind, template }: { showKind: boolean; template: 
     <Details>
       <Text>
         <Text bold>{displayName(template)}</Text>
-        <Text dimColor>  {showKind ? 'template · ' : ''}{template.fullName}{template.version ? `@${template.version}` : ''}</Text>
+        <Text {...MUTED}>  {showKind ? 'template · ' : ''}{template.fullName}{template.version ? `@${template.version}` : ''}</Text>
       </Text>
       {template.description && <Text wrap="truncate-end">{template.description}</Text>}
-      {installs && <Text wrap="truncate-end">Installs <Text dimColor>{installs}</Text></Text>}
+      {installs && <Text wrap="truncate-end">Installs <Text {...MUTED}>{installs}</Text></Text>}
       {template.scriptCount > 0 && (
-        <Text color="yellow" wrap="truncate-end">
+        <Text color={WARNING} wrap="truncate-end">
           Runs {template.scriptCount === 1 ? 'a script' : `${template.scriptCount} scripts`}: you'll be asked to approve {template.scriptCount === 1 ? 'it' : 'them'} first.
         </Text>
       )}
@@ -426,9 +426,9 @@ function SetupDetails({ setup }: { setup: DocumentSummary }) {
     <Details>
       <Text>
         <Text bold>{setup.name}</Text>
-        <Text dimColor>  {whose}{edited ? ` · edited ${edited}` : ''}</Text>
+        <Text {...MUTED}>  {whose}{edited ? ` · edited ${edited}` : ''}</Text>
       </Text>
-      {setup.resources.length > 0 && <Text wrap="truncate-end">Installs <Text dimColor>{installsList(setup.resources)}</Text></Text>}
+      {setup.resources.length > 0 && <Text wrap="truncate-end">Installs <Text {...MUTED}>{installsList(setup.resources)}</Text></Text>}
     </Details>
   );
 }
@@ -444,10 +444,10 @@ function ResourceDetails({ resource, showKind }: { resource: ResourceSummary; sh
     <Details>
       <Text>
         <Text bold>{resource.type}</Text>
-        <Text dimColor>  {showKind ? 'resource · ' : ''}{categoryLabel(resource.category)}</Text>
+        <Text {...MUTED}>  {showKind ? 'resource · ' : ''}{categoryLabel(resource.category)}</Text>
       </Text>
       {resource.description && <Text wrap="truncate-end">{resource.description}</Text>}
-      {resource.asksFor.length > 0 && <Text wrap="truncate-end">Asks for <Text dimColor>{resource.asksFor.join(', ')}</Text></Text>}
+      {resource.asksFor.length > 0 && <Text wrap="truncate-end">Asks for <Text {...MUTED}>{resource.asksFor.join(', ')}</Text></Text>}
     </Details>
   );
 }

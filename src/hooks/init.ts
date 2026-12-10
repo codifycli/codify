@@ -25,11 +25,14 @@ import { createDebug } from '../utils/debug.js';
 import { onFinalExit } from '../utils/on-final-exit.js';
 import { configureProxyFromEnv } from '../utils/proxy.js';
 import { Settings } from '../settings/settings.js';
+import { detectTerminalTheme } from '../ui/palette.js';
 
 const debug = createDebug('codify:update');
 
 const hook: Hook.Init = async function (opts) {
   configureProxyFromEnv();
+  // Before anything is drawn: the Auto theme asks terminals without COLORFGBG (Terminal.app) for their background
+  await detectTerminalTheme().catch(() => {});
 
   if (opts.id === 'update') {
     return;

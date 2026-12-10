@@ -1,5 +1,5 @@
 import { Args } from '@oclif/core'
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 import { ApplyCommand, applyFlags } from '../common/apply-command.js';
 import { fileArgument } from '../common/target-flags.js';

@@ -2,7 +2,7 @@ import { Box, Text, useApp, useInput, useStdout } from 'ink';
 import React, { useState } from 'react';
 
 import { SECTIONS, type SettingDefinition, type SettingKey, Settings } from '../../../settings/settings.js';
-import { ACCENT, Badge, KeyHints, STEP } from '../../theme.js';
+import { ACCENT, Badge, KeyHints, MUTED, MUTED_BORDER, STEP, SUCCESS, WARNING } from '../../theme.js';
 import { wrapWords } from '../parameter-list/parameter-list.js';
 
 /** From this width the focused setting's description and choices are in a panel on the right */
@@ -71,7 +71,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
   const focusedDefinition = definitions[focused];
 
   return <Box flexDirection="column">
-    <Text><Text color={ACCENT}>{STEP}</Text>{'  '}<Text bold>Settings</Text>{'  '}<Text dimColor>{props.filePath}</Text></Text>
+    <Text><Text color={ACCENT}>{STEP}</Text>{'  '}<Text bold>Settings</Text>{'  '}<Text {...MUTED}>{props.filePath}</Text></Text>
     <Box flexDirection="row" marginTop={1}>
       <Box flexDirection="column" flexGrow={1}>
         {SECTIONS.map((section, sectionIdx) => <Box flexDirection="column" key={section} marginTop={sectionIdx === 0 ? 0 : 1}>
@@ -85,7 +85,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           />)}
         </Box>)}
       </Box>
-      {withPanel && <Box flexShrink={0} borderBottom={false} borderDimColor borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" paddingLeft={2} width={PANEL_WIDTH + 3}>
+      {withPanel && <Box flexShrink={0} borderBottom={false} {...MUTED_BORDER} borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" paddingLeft={2} width={PANEL_WIDTH + 3}>
         <SettingPanel definition={focusedDefinition} value={values[focusedDefinition.key]} width={PANEL_WIDTH} />
       </Box>}
     </Box>
@@ -94,7 +94,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
     </Box>}
     <Box flexDirection="column" marginTop={1}>
       {error && <Text color="red">✖ {error}</Text>}
-      {!error && saved && <Text><Text color="green">✔</Text> <Text dimColor>Saved</Text> {saved}</Text>}
+      {!error && saved && <Text><Text color={SUCCESS}>✔</Text> <Text {...MUTED}>Saved</Text> {saved}</Text>}
       <KeyHints hints={[['↑↓', 'move'], ['←→', 'change'], ['esc', 'close']]} />
     </Box>
   </Box>;
@@ -112,7 +112,7 @@ function SettingRow(props: { definition: SettingDefinition; focused: boolean; la
     {focused ? <Text color={ACCENT}>❯ </Text> : '  '}
     <Text bold={focused}>{definition.label.padEnd(props.labelWidth)}</Text>
     {focused ? <Text color={ACCENT}>{`‹ ${label} ›`}</Text> : label}
-    {overrideNote && <Text color="yellow">{focused ? '  ' : '      '}{overrideNote}</Text>}
+    {overrideNote && <Text color={WARNING}>{focused ? '  ' : '      '}{overrideNote}</Text>}
   </Text>;
 }
 
@@ -123,20 +123,20 @@ function SettingPanel(props: { definition: SettingDefinition; value: string; wid
 
   return <Box flexDirection="column">
     <Text bold>{definition.label}</Text>
-    {wrapWords(definition.description, width).map((line, idx) => <Text dimColor key={idx}>{line}</Text>)}
+    {wrapWords(definition.description, width).map((line, idx) => <Text {...MUTED} key={idx}>{line}</Text>)}
     <Box flexDirection="column" marginTop={1}>
       {definition.options.map((option) => <Box flexDirection="column" key={option.value}>
         <Text>
-          {option.value === value ? <Text color={ACCENT}>●</Text> : <Text dimColor>○</Text>}
+          {option.value === value ? <Text color={ACCENT}>●</Text> : <Text {...MUTED}>○</Text>}
           {' '}{option.label}
-          {option.value === definition.default && hasDescriptions && <Text dimColor> (default)</Text>}
+          {option.value === definition.default && hasDescriptions && <Text {...MUTED}> (default)</Text>}
         </Text>
-        {option.description && wrapWords(option.description, width - 2).map((line, idx) => <Text dimColor key={idx}>{'  '}{line}</Text>)}
+        {option.description && wrapWords(option.description, width - 2).map((line, idx) => <Text {...MUTED} key={idx}>{'  '}{line}</Text>)}
       </Box>)}
     </Box>
     {override && <Box flexDirection="column" marginTop={1}>
       {wrapWords(`${override} is set in your environment, so it decides this setting. Unset it to use the value here.`, width)
-        .map((line, idx) => <Text color="yellow" key={idx}>{line}</Text>)}
+        .map((line, idx) => <Text color={WARNING} key={idx}>{line}</Text>)}
     </Box>}
   </Box>;
 }

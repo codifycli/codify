@@ -1,6 +1,6 @@
 import { Command, Flags } from '@oclif/core';
 import { OutputFlags } from '@oclif/core/interfaces';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { CommandRequestData, PressKeyToContinueRequestData } from '@codifycli/schemas';
 
 import { LoginHelper } from '../connect/login-helper.js';

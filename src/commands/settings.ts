@@ -1,5 +1,5 @@
 import { Args, Command } from '@oclif/core';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { render } from 'ink';
 import os from 'node:os';
 import React from 'react';

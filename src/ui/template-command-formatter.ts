@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from './palette.js';
 
 import type { TemplateCommandApprovalRequest } from '../templates/template-command-approval.js';
 import type { SecretsApprovalRequest } from '../variables/secrets-approval.js';

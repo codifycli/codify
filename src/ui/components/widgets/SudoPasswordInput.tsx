@@ -2,6 +2,7 @@ import { Box, Text, useInput } from 'ink';
 import React, { useState } from 'react';
 
 import Spinner from '../progress/spinner.js';
+import { ACCENT, MUTED } from '../../theme.js';
 
 export function SudoPasswordInput(props: {
   title?: string;
@@ -15,7 +16,7 @@ export function SudoPasswordInput(props: {
   const [value, setValue] = useState('');
   const [isChecking, setIsChecking] = useState(false);
 
-  const borderColor = hasError ? 'red' : 'cyan';
+  const borderColor = hasError ? 'red' : ACCENT;
 
   useInput((input, key) => {
     if (isChecking) return;
@@ -60,14 +61,14 @@ export function SudoPasswordInput(props: {
         <Spinner label="Checking password..." />
       ) : (
         <Box>
-          <Text bold color={borderColor}>Sudo Password</Text>{cancellable && <Text dimColor color='gray'> (save for session)</Text>}<Text bold color={borderColor}>: </Text>
+          <Text bold color={borderColor}>Sudo Password</Text>{cancellable && <Text {...MUTED}> (save for session)</Text>}<Text bold color={borderColor}>: </Text>
           <Text>{value.replace(/./g, '*')}</Text>
           <Text inverse> </Text>
         </Box>
       )}
       {hasError && <Text color="red">Incorrect password, try again</Text>}
       {!isChecking && (
-        <Text dimColor>
+        <Text {...MUTED}>
           {savable ? 'Enter to confirm and save for this session · Tab to confirm without saving' : 'Enter to confirm'}
           {cancellable ? ' · Esc to cancel' : ''}
         </Text>

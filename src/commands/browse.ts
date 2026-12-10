@@ -1,5 +1,5 @@
 import { Args, Flags } from '@oclif/core';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 import type { RegistryResourceSummary, TemplateSummary } from '../api/dashboard/types.js';
 

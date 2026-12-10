@@ -3,6 +3,7 @@ import React from 'react';
 
 import { type Notice } from '../../../notices/notice-evaluator.js';
 import { noticeOriginLabel, noticeStyle, splitInlineCode } from '../../notice-formatter.js';
+import { ACCENT, MUTED } from '../../theme.js';
 
 /** Notices of the config. Shown with the plan (stage plan) and after the apply (stage apply). */
 export function NoticeList({ notices }: { notices: Notice[] }) {
@@ -20,11 +21,11 @@ export function NoticeList({ notices }: { notices: Notice[] }) {
           <Box flexDirection="column" key={idx} marginBottom={idx === notices.length - 1 ? 0 : 1}>
             <Box>
               <Text bold color={style.color}>{`${style.icon} ${notice.title ?? style.defaultTitle}`}</Text>
-              {origin && <Text dimColor>{` ${origin}`}</Text>}
+              {origin && <Text {...MUTED}>{` ${origin}`}</Text>}
             </Box>
             <Box borderBottom={false} borderColor={style.color} borderRight={false} borderStyle="single" borderTop={false} marginLeft={1} paddingLeft={1}>
               <Text>{splitInlineCode(notice.message).map((part, i) => (
-                part.code ? <Text color="cyan" key={i}>{part.text}</Text> : <Text key={i}>{part.text}</Text>
+                part.code ? <Text color={ACCENT} key={i}>{part.text}</Text> : <Text key={i}>{part.text}</Text>
               ))}</Text>
             </Box>
           </Box>

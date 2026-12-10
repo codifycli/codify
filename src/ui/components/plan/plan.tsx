@@ -5,7 +5,7 @@ import React from 'react';
 import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
-import { STEP_GUTTER_WIDTH, Step } from '../../theme.js';
+import { MUTED, STEP_GUTTER_WIDTH, SUCCESS, Step, WARNING } from '../../theme.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
 import { ResourceText } from './resource-text.js';
@@ -23,16 +23,16 @@ export function PlanComponent(props: {
   const destroyed = count(ResourceOperation.DESTROY);
   const templateName = props.plan.project.templateName;
   // "2 to create, 1 to modify, 1 to destroy", each in its operation's color
-  const summary = ([[created, 'create', 'green'], [modified, 'modify', 'yellow'], [destroyed, 'destroy', 'red']] as const)
+  const summary = ([[created, 'create', SUCCESS], [modified, 'modify', WARNING], [destroyed, 'destroy', 'red']] as const)
     .filter(([n]) => n > 0);
 
   const title = <Text>
     <Text bold>Plan</Text>
     {summary.map(([n, text, color], idx) => <Text key={text}>
-      {idx > 0 ? <Text dimColor>,</Text> : ' '}
+      {idx > 0 ? <Text {...MUTED}>,</Text> : ' '}
       <Text color={color}>{` ${n} to ${text}`}</Text>
     </Text>)}
-    {templateName && <Text dimColor>{`  ${templateName}`}</Text>}
+    {templateName && <Text {...MUTED}>{`  ${templateName}`}</Text>}
   </Text>;
   const columns = (process.stdout.columns ?? 100) - STEP_GUTTER_WIDTH;
 
@@ -48,18 +48,18 @@ export function PlanComponent(props: {
             </Box>
             {requiredByOf(props.plan, p).length > 0 && <Text>
               <Text color={AUTO_ADDED_COLOR}>{'  ↳ '}</Text>
-              <Text dimColor>{formatRequiredBy(requiredByOf(props.plan, p))}</Text>
+              <Text {...MUTED}>{formatRequiredBy(requiredByOf(props.plan, p))}</Text>
             </Text>}
             {!(requiredByOf(props.plan, p).length > 0 && p.parameters.length === 0) && <Text>{prettyFormatResourcePlan(p, columns)}</Text>}
           </Box>
         )
     }</Box>
     {hasAutoAdded && <Box marginBottom={1}>
-      <Text><Text color={AUTO_ADDED_COLOR}>*</Text><Text dimColor> {AUTO_ADDED_HINT}</Text></Text>
+      <Text><Text color={AUTO_ADDED_COLOR}>*</Text><Text {...MUTED}> {AUTO_ADDED_HINT}</Text></Text>
     </Box>}
     {props.plan.warnings.length > 0 && <Box flexDirection="column">
-      <Text bold color="yellow">Warnings</Text>
-      {props.plan.warnings.map((w, idx) => <Text color="yellow" key={idx}>- {w}</Text>)}
+      <Text bold color={WARNING}>Warnings</Text>
+      {props.plan.warnings.map((w, idx) => <Text color={WARNING} key={idx}>- {w}</Text>)}
     </Box>}
     <NoticeList notices={props.plan.notices} />
   </Step></Box>

@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 import { DashboardApiClient } from '../api/dashboard/index.js';
 import { config } from '../config.js';

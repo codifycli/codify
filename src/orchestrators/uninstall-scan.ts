@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { OS, ResourceJson } from '@codifycli/schemas';
 import os from 'node:os';
 

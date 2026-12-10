@@ -4,7 +4,7 @@
 // only: the upstream npm dist-tags lookup always failed (the body was never parsed) and fell back to that file.
 
 import { Config, Interfaces, ux } from '@oclif/core';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';

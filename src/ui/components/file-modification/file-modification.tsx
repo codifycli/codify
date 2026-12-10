@@ -2,6 +2,7 @@ import { Box, Text } from 'ink';
 import React from 'react';
 
 import { FileModificationResult } from '../../../generators/index.js';
+import { WARNING } from '../../theme.js';
 
 export function FileModificationDisplay(props: {
   data: Array<{ file: string; modification: FileModificationResult }>,

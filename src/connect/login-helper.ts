@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { config } from '../config.js';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 interface Credentials {
   accessToken: string;

@@ -8,6 +8,7 @@ import type { VariablePromptRequest } from '../../../variables/variable-resolver
 import { formatVariableDefault, formatVariableHint, formatVariableLabel, formatVariableQuestion } from '../../variable-prompt-formatter.js';
 import { MultiSelect } from '../multi-select/MultiSelect.js';
 import { TextInput } from './TextInput.js';
+import { MUTED } from '../../theme.js';
 
 /**
  * Asks for the value of a single variable. Submits the raw answer: text (an empty text uses the default), a boolean, an
@@ -24,11 +25,11 @@ export function VariablePrompt({ request, onSubmit }: {
       <Text>
         <Text bold>{formatVariableQuestion(request)}</Text>
         {/* With a label, the name is shown as well: it's what --var and the config use */}
-        {request.label && request.label !== request.name && <Text dimColor>  {formatVariableLabel(request)}</Text>}
-        <Text dimColor> ({formatVariableHint(request)}{defaultText === undefined ? '' : `, ${request.remembered ? 'last used' : 'default'}: ${defaultText}`})</Text>
+        {request.label && request.label !== request.name && <Text {...MUTED}>  {formatVariableLabel(request)}</Text>}
+        <Text {...MUTED}> ({formatVariableHint(request)}{defaultText === undefined ? '' : `, ${request.remembered ? 'last used' : 'default'}: ${defaultText}`})</Text>
       </Text>
-      { request.description && <Text dimColor>{request.description}</Text> }
-      { request.implicit && <Text dimColor>Used in the config but not declared as a variable</Text> }
+      { request.description && <Text {...MUTED}>{request.description}</Text> }
+      { request.implicit && <Text {...MUTED}>Used in the config but not declared as a variable</Text> }
       { request.error && <Text color='red'>{request.error}</Text> }
       <VariableInput onSubmit={onSubmit} request={request} />
     </Box>

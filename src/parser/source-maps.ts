@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { default as YamlSourceMap } from 'js-yaml-source-map';
 import { JsonSourceMap } from 'json-source-map';
 

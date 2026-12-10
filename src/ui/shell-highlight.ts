@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 
-import { Settings } from '../settings/settings.js';
+import { isLightBackground } from './palette.js';
 
 /**
  * Shell commands for people to read: split into tokens, laid out on lines at the places a reader would split them, and
@@ -396,24 +396,7 @@ const LIGHT: Palette = {
   variable: '#001080',
 };
 
-/**
- * Whether the terminal has a light background. `CODIFY_THEME=light|dark` decides, then the theme setting, else
- * `COLORFGBG` (set by iTerm2, Konsole, rxvt and others: `foreground;background`, colors 7 and 9 to 15 are light).
- * Unknown means dark.
- */
-export function isLightBackground(env: NodeJS.ProcessEnv = process.env, setting: string = Settings.get('theme')): boolean {
-  const theme = env.CODIFY_THEME?.toLowerCase();
-  if (theme === 'light' || theme === 'dark') {
-    return theme === 'light';
-  }
-
-  if (setting === 'light' || setting === 'dark') {
-    return setting === 'light';
-  }
-
-  const background = Number(env.COLORFGBG?.split(';').at(-1));
-  return Number.isSafeInteger(background) && (background === 7 || (background >= 9 && background <= 15));
-}
+export { isLightBackground } from './palette.js';
 
 /** Colors one token. Operators and plain text keep the terminal's own color. */
 export function colorShellToken(token: ShellToken, isLight = isLightBackground()): string {

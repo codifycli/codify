@@ -1,5 +1,5 @@
 import { IPty, spawn } from 'node-pty';
-import chalk from 'chalk';
+import { chalk } from '../../ui/palette.js';
 import WebSocket from 'ws';
 
 import { Router } from '../http-app.js';

@@ -4,9 +4,8 @@ import React, { useMemo, useState } from 'react';
 
 import type { VariableForm, VariableFormField } from '../../../variables/variable-resolver.js';
 import { formatVariableValue } from '../../../variables/variable-values.js';
-import { KeyHints } from '../../theme.js';
+import { ACCENT, KeyHints, MUTED, SUCCESS } from '../../theme.js';
 
-const ACCENT = 'cyan';
 const GUTTER = 'gray';
 
 type Answers = Record<string, unknown>;
@@ -159,7 +158,7 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
       <Text>
         <Text color={GUTTER}>╭  </Text>
         <Text bold>Configure</Text>
-        <Text dimColor>  {form.scope.length > 0 ? `${form.scope.join(' › ')}  ·  ${form.location}` : form.location}</Text>
+        <Text {...MUTED}>  {form.scope.length > 0 ? `${form.scope.join(' › ')}  ·  ${form.location}` : form.location}</Text>
       </Text>
       <Gutter/>
 
@@ -192,22 +191,22 @@ function FieldRow({ field, answers, isFocused, cursor, error }: {
   const answer = answers[field.name];
   const hasAnswer = answer !== undefined && answer !== '' && !(Array.isArray(answer) && answer.length === 0 && field.default === undefined);
   const marker = error ? '▲' : isFocused ? '◆' : hasAnswer || field.default !== undefined ? '◇' : '○';
-  const markerColor = error ? 'red' : isFocused ? ACCENT : hasAnswer ? 'green' : GUTTER;
+  const markerColor = error ? 'red' : isFocused ? ACCENT : hasAnswer ? SUCCESS : GUTTER;
 
   return (
     <Box flexDirection='column'>
       <Text>
         <Text color={markerColor}>{marker}  </Text>
         <Text bold={isFocused} color={isFocused ? ACCENT : undefined}>{field.label ?? field.name}</Text>
-        {isFocused && field.label && field.label !== field.name && <Text dimColor>  {field.name}</Text>}
+        {isFocused && field.label && field.label !== field.name && <Text {...MUTED}>  {field.name}</Text>}
         {!isFocused && <Text>  {summary(field, answer)}</Text>}
-        {isFocused && field.valueType !== VariableValueType.TEXT && <Text dimColor>  {typeLabel(field)}</Text>}
+        {isFocused && field.valueType !== VariableValueType.TEXT && <Text {...MUTED}>  {typeLabel(field)}</Text>}
       </Text>
 
       {isFocused && (field.description || field.implicit) && (
         <Text>
           <Text color={GUTTER}>│  </Text>
-          <Text dimColor>{field.description ?? 'Used in the config without a variable block'}</Text>
+          <Text {...MUTED}>{field.description ?? 'Used in the config without a variable block'}</Text>
         </Text>
       )}
 
@@ -266,7 +265,7 @@ function FieldInput({ field, answers, cursor }: { field: VariableFormField; answ
     return (
       <Text>
         <Text inverse> </Text>
-        {field.default !== undefined && <Text dimColor>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>}
+        {field.default !== undefined && <Text {...MUTED}>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>}
       </Text>
     );
   }
@@ -291,10 +290,10 @@ function summary(field: VariableFormField, answer: unknown): React.ReactNode {
   }
 
   if (field.default !== undefined) {
-    return <Text dimColor>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>;
+    return <Text {...MUTED}>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>;
   }
 
-  return <Text dimColor>—</Text>;
+  return <Text {...MUTED}>—</Text>;
 }
 
 function displayValue(field: VariableFormField, value: unknown): string {

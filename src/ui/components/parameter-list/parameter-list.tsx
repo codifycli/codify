@@ -6,7 +6,7 @@ import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, spl
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
-import { ACCENT, KeyHints } from '../../theme.js';
+import { ACCENT, KeyHints, MUTED, WARNING, muted } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
 
 export type ParameterListField = {
@@ -523,7 +523,7 @@ export function ParameterList(props: ParameterListProps) {
 
   const form = (
     <Box flexDirection="column" width={formWidth}>
-      {start > 0 && <Text dimColor>  ↑ {start} more lines</Text>}
+      {start > 0 && <Text {...MUTED}>  ↑ {start} more lines</Text>}
       {shownLines.slice(start, end).map((line) => {
         if (line.key.endsWith('-suggestions-loading')) {
           return <SuggestionsLoading indent={line.indent} key={line.key} />;
@@ -552,14 +552,14 @@ export function ParameterList(props: ParameterListProps) {
           />
         );
       })}
-      {end < shownLines.length && <Text dimColor>  ↓ {shownLines.length - end} more lines</Text>}
+      {end < shownLines.length && <Text {...MUTED}>  ↓ {shownLines.length - end} more lines</Text>}
     </Box>
   );
 
   return (
     <Box flexDirection="column">
       {title && <Text bold>{title}</Text>}
-      {subtitle && <Text dimColor>{subtitle}</Text>}
+      {subtitle && <Text {...MUTED}>{subtitle}</Text>}
 
       <Box marginTop={title || subtitle ? 1 : 0}>
         {form}
@@ -584,7 +584,7 @@ export function ParameterList(props: ParameterListProps) {
       <Box marginTop={1}>
         {isWide || !help
           ? <KeyHints hints={keyHints(focused, state, Boolean(escapeTarget))} />
-          : <Text><Text dimColor>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={keyHints(focused, state, Boolean(escapeTarget))} /></Text>}
+          : <Text><Text {...MUTED}>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={keyHints(focused, state, Boolean(escapeTarget))} /></Text>}
       </Box>
     </Box>
   );
@@ -596,8 +596,8 @@ function HelpPanel(props: { help: FocusedHelp; width: number }) {
   return (
     <>
       <Box flexDirection="column">
-        <Text><Text bold>{help.label}</Text>{help.optional && <Text dimColor>  optional</Text>}</Text>
-        {help.description && <Text dimColor>{wrapWords(help.description, width).join('\n')}</Text>}
+        <Text><Text bold>{help.label}</Text>{help.optional && <Text {...MUTED}>  optional</Text>}</Text>
+        {help.description && <Text {...MUTED}>{wrapWords(help.description, width).join('\n')}</Text>}
       </Box>
       <Text>{wrapWords(help.hint, width).join('\n')}</Text>
     </>
@@ -642,7 +642,7 @@ function SuggestionKeys(props: { indent: number }) {
   return (
     <Text>
       {' '.repeat(2 + (props.indent * INDENT.length))}
-      <Text>Tab</Text><Text dimColor> next · </Text><Text>Shift+Tab</Text><Text dimColor> previous</Text>
+      <Text>Tab</Text><Text {...MUTED}> next · </Text><Text>Shift+Tab</Text><Text {...MUTED}> previous</Text>
     </Text>
   );
 }
@@ -660,22 +660,22 @@ function LineView(props: {
 }) {
   const { line, isActive, isFocused, isWide, error, cursor, fields, state } = props;
   const indent = INDENT.repeat(line.indent);
-  const pointer = <Text color="cyan">{isFocused ? '❯ ' : '  '}</Text>;
+  const pointer = <Text color={ACCENT}>{isFocused ? '❯ ' : '  '}</Text>;
 
   if (line.kind === 'header') {
     return (
       <Text>
         {isActive
-          ? <Text bold color="cyan" inverse>{` ${line.label} `}</Text>
+          ? <Text bold color={ACCENT} inverse>{` ${line.label} `}</Text>
           : <Text backgroundColor="gray" bold color="white">{` ${line.label} `}</Text>}
-        {line.needed > 0 && <Text color="yellow">{`  ${line.needed} ${line.needed === 1 ? 'value' : 'values'} needed`}</Text>}
+        {line.needed > 0 && <Text color={WARNING}>{`  ${line.needed} ${line.needed === 1 ? 'value' : 'values'} needed`}</Text>}
       </Text>
     );
   }
 
   if (line.kind === 'text') {
     return (
-      <Text bold={line.bold} color={line.color} dimColor={line.dim}>{'  '}{indent}{line.text}</Text>
+      <Text bold={line.bold} color={line.color} {...muted(line.dim)}>{'  '}{indent}{line.text}</Text>
     );
   }
 
@@ -690,7 +690,7 @@ function LineView(props: {
       <Box>
         {pointer}
         <Text>{indent}</Text>
-        <Text bold={isFocused} color={error ? 'red' : (isFocused ? 'cyan' : undefined)} dimColor={!isFocused && !error}>+ Add {line.label}</Text>
+        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)} {...muted(!isFocused && !error)}>+ Add {line.label}</Text>
       </Box>
     );
   }
@@ -713,7 +713,7 @@ function LineView(props: {
         {pointer}
         <Text>{indent}</Text>
         <Text bold={isFocused} color={isFocused ? ACCENT : undefined}>{line.open ? '▾ ' : '▸ '}{label}</Text>
-        {!line.open && line.filled > 0 && <Text dimColor>{`  ${line.filled} set`}</Text>}
+        {!line.open && line.filled > 0 && <Text {...MUTED}>{`  ${line.filled} set`}</Text>}
       </Box>
     );
   }
@@ -730,7 +730,7 @@ function LineView(props: {
         {pointer}
         <Text>{indent}</Text>
         <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{line.label.padEnd(line.labelWidth)}  </Text>
-        <Text dimColor>{isOpen ? '▾' : '▸ '}</Text>
+        <Text {...MUTED}>{isOpen ? '▾' : '▸ '}</Text>
         {isOpen ? null : closedText}
       </Box>
     );
@@ -750,13 +750,13 @@ function LineView(props: {
       {isFocused
         ? (
           <>
-            <Text color="cyan">
+            <Text color={ACCENT}>
               {chars.slice(0, cursor).join('')}
               <Text inverse>{chars[cursor] ?? ' '}</Text>
               {chars.slice(cursor + 1).join('')}
             </Text>
             {chars.length === 0 && !isWide && input.description && (
-              <Text dimColor italic wrap="truncate-end">{input.description}</Text>
+              <Text {...MUTED} italic wrap="truncate-end">{input.description}</Text>
             )}
           </>
         )
@@ -772,20 +772,20 @@ function LineView(props: {
 function EmptyValue(props: { description?: string; error?: string; isWide: boolean; optional?: boolean; placeholder?: string }) {
   const { description, error, isWide, optional, placeholder } = props;
   if (placeholder !== undefined) {
-    return <Text dimColor wrap="truncate-end">{placeholder} (default)</Text>;
+    return <Text {...MUTED} wrap="truncate-end">{placeholder} (default)</Text>;
   }
 
-  const marker = optional ? undefined : <Text color={error ? 'red' : 'yellow'}>___</Text>;
+  const marker = optional ? undefined : <Text color={error ? 'red' : WARNING}>___</Text>;
   if (!isWide && description) {
     return (
       <Text wrap="truncate-end">
         {marker && <>{marker} </>}
-        <Text dimColor italic>{description}</Text>
+        <Text {...MUTED} italic>{description}</Text>
       </Text>
     );
   }
 
-  return marker ?? <Text dimColor>·</Text>;
+  return marker ?? <Text {...MUTED}>·</Text>;
 }
 
 /** In place of the suggestions while they are looked up */
@@ -794,7 +794,7 @@ function SuggestionsLoading(props: { indent: number }) {
     <Text>
       {' '.repeat(suggestionPrefix(props.indent))}
       <Spinner />
-      <Text dimColor>Looking up suggestions…</Text>
+      <Text {...MUTED}>Looking up suggestions…</Text>
     </Text>
   );
 }
@@ -810,14 +810,14 @@ function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item
   return (
     <Text wrap="truncate-end">
       {' '.repeat(suggestionPrefix(indent))}
-      {before > 0 && <Text dimColor>{earlierLabel(before)}</Text>}
+      {before > 0 && <Text {...MUTED}>{earlierLabel(before)}</Text>}
       {items.map(({ idx, item }, i) => (
         <Text key={item}>
-          {idx === selected ? <Text color="cyan" inverse>{item}</Text> : <Text>{item}</Text>}
+          {idx === selected ? <Text color={ACCENT} inverse>{item}</Text> : <Text>{item}</Text>}
           {i < items.length - 1 || after > 0 ? '  ' : ''}
         </Text>
       ))}
-      {after > 0 && <Text dimColor>{laterLabel(after)}</Text>}
+      {after > 0 && <Text {...MUTED}>{laterLabel(after)}</Text>}
     </Text>
   );
 }

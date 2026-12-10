@@ -1,5 +1,5 @@
 import { ErrorObject } from 'ajv';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { PluginErrorData } from '@codifycli/schemas';
 
 import { ResourceConfig } from '../entities/resource-config.js';

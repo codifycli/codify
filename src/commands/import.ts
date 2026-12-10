@@ -1,5 +1,5 @@
 import { Flags } from '@oclif/core';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import fs from 'node:fs/promises';
 
 import { BaseCommand } from '../common/base-command.js';

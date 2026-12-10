@@ -1,0 +1,115 @@
+import baseChalk from 'chalk';
+
+import { Settings } from '../settings/settings.js';
+import { queryTerminalBackground } from './terminal-background.js';
+
+let detectedLight: boolean | null = null;
+
+/**
+ * Whether the terminal has a light background. `CODIFY_THEME=light|dark` decides, then the theme setting, then
+ * `COLORFGBG` (set by iTerm2, Konsole, rxvt and others: `foreground;background`, colors 7 and 9 to 15 are light), then
+ * what the terminal answered when asked (`detectTerminalTheme`: Terminal.app and others). Unknown means dark.
+ */
+export function isLightBackground(
+  env: NodeJS.ProcessEnv = process.env,
+  setting: string = Settings.get('theme'),
+  detected: boolean | null = detectedLight,
+): boolean {
+  const theme = env.CODIFY_THEME?.toLowerCase();
+  if (theme === 'light' || theme === 'dark') {
+    return theme === 'light';
+  }
+
+  if (setting === 'light' || setting === 'dark') {
+    return setting === 'light';
+  }
+
+  if (env.COLORFGBG) {
+    const background = Number(env.COLORFGBG.split(';').at(-1));
+    return Number.isSafeInteger(background) && (background === 7 || (background >= 9 && background <= 15));
+  }
+
+  return detected ?? false;
+}
+
+/** Whether the Auto theme has to ask the terminal: nothing else says which background it has */
+export function needsTerminalQuery(env: NodeJS.ProcessEnv = process.env, setting: string = Settings.get('theme')): boolean {
+  return !['dark', 'light'].includes(env.CODIFY_THEME?.toLowerCase() ?? '')
+    && setting !== 'dark' && setting !== 'light' && !env.COLORFGBG;
+}
+
+/*
+ * The colors of the terminal UI. On a dark background they are the terminal's own colors. On a light one the
+ * terminal's cyan, yellow and green are too pale to read on white (around 3:1 in Terminal.app, worse in iTerm2) and
+ * faint text is a light gray, so darker shades are used instead (each at least 5:1 on white) and metadata is a dark
+ * gray (6.4:1) instead of faint. They are live bindings: `applyPalette` changes them for every importer.
+ */
+
+/** The accent (teal, from the logo): pointers, selection, focused rows and badges */
+export let ACCENT: string;
+/** Section headings in lists (the browser's Popular, All templates, categories) */
+export let HEADING: string;
+/** Modify, warnings, values still needed */
+export let WARNING: string;
+/** Create, success */
+export let SUCCESS: string;
+/** Metadata (descriptions, sources, hints). Faint on dark backgrounds, gray on light ones. */
+export let MUTED_COLOR: string | undefined;
+/** Props for an Ink `<Text>` with metadata: `<Text {...MUTED}>` instead of `<Text dimColor>` */
+export let MUTED: { color?: string; dimColor?: boolean };
+/** Props for a muted Ink `<Box>` border: `<Box {...MUTED_BORDER}>` instead of `borderDimColor` */
+export let MUTED_BORDER: { borderColor?: string; borderDimColor?: boolean };
+let lightStyles: null | Record<string, string>;
+
+/** Sets the colors above for a light or dark background */
+export function applyPalette(isLight: boolean): void {
+  ACCENT = isLight ? '#00727a' : 'cyan';
+  HEADING = isLight ? '#8b1d8b' : 'magenta';
+  WARNING = isLight ? '#8a5a00' : 'yellow';
+  SUCCESS = isLight ? '#1a7f37' : 'green';
+  MUTED_COLOR = isLight ? '#5f5f5f' : undefined;
+  MUTED = isLight ? { color: MUTED_COLOR } : { dimColor: true };
+  MUTED_BORDER = isLight ? { borderColor: MUTED_COLOR } : { borderDimColor: true };
+  lightStyles = isLight
+    ? {
+      cyan: ACCENT, dim: '#5f5f5f', gray: '#5f5f5f', green: SUCCESS, grey: '#5f5f5f', magenta: HEADING,
+      yellow: WARNING, yellowBright: WARNING,
+    }
+    : null;
+}
+
+applyPalette(isLightBackground());
+
+/**
+ * For the Auto theme in terminals that don't set COLORFGBG: asks the terminal for its background and switches the
+ * palette when it's light. Called by the init hook, before anything is drawn.
+ */
+export async function detectTerminalTheme(): Promise<void> {
+  if (!needsTerminalQuery()) {
+    return;
+  }
+
+  detectedLight = await queryTerminalBackground();
+  applyPalette(isLightBackground());
+}
+
+/** Props for a `<Text>` that is muted only when `muted` is true */
+export function muted(isMuted: boolean | undefined): { color?: string; dimColor?: boolean } {
+  return isMuted ? MUTED : {};
+}
+
+/**
+ * chalk with the palette: on light backgrounds `chalk.dim`, `gray`, `cyan`, `yellow`, `green` and `magenta` are the
+ * darker shades above and `white` is the terminal's own text color (white is invisible on white). Unchanged on dark
+ * backgrounds. Import it instead of chalk for anything shown in the terminal.
+ */
+export const chalk: typeof baseChalk = new Proxy(baseChalk, {
+  get(target, property, receiver) {
+    if (lightStyles && property === 'white') {
+      return baseChalk.visible;
+    }
+
+    const hex = lightStyles && typeof property === 'string' ? lightStyles[property] : undefined;
+    return hex ? baseChalk.hex(hex) : Reflect.get(target, property, receiver) as unknown;
+  },
+});

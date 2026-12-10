@@ -1,5 +1,5 @@
 import { Flags } from '@oclif/core';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 import { BaseCommand } from '../common/base-command.js';
 import { LoginOrchestrator } from '../orchestrators/login.js';

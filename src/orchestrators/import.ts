@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
