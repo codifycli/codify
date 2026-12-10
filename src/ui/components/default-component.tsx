@@ -27,7 +27,7 @@ import { ParameterList, ParameterListProps } from './parameter-list/parameter-li
 import { PlanComponent } from './plan/plan.js';
 import { ProgressDisplay } from './progress/progress-display.js';
 import { VariablePrompt } from './widgets/VariablePrompt.js';
-import { STEP_QUESTION, Step } from '../theme.js';
+import { MUTED, STEP_QUESTION, Step, WARNING } from '../theme.js';
 import { ApplyComplete } from './widgets/ApplyComplete.js';
 import { DestroyItemsPrompt } from './widgets/DestroyItemsPrompt.js';
 import type { DestroyItemsRequest } from '../../orchestrators/destroy-items.js';
@@ -245,7 +245,7 @@ export function DefaultComponent(props: {
       renderStatus === RenderStatus.PROMPT_INPUT && (
         <Box flexDirection='column'>
           <Text bold>{(renderData as any).prompt}</Text>
-          { (renderData as any).error && (<Text color='yellow'>{(renderData as any).error}</Text>) }
+          { (renderData as any).error && (<Text color={WARNING}>{(renderData as any).error}</Text>) }
           <TextInput key={(renderData as any).id} onSubmit={(result) => emitter.emit(RenderEvent.PROMPT_RESULT, result)} placeholder={(renderData as any).placeholder} />
         </Box>
       )
@@ -294,7 +294,7 @@ function DiagnosePrompt(props: { emitter: EventEmitter; request: DiagnoseRequest
     <Box flexDirection="column" marginTop={1}>
       <Step end symbol={STEP_QUESTION} title={<Text bold>{diagnoseQuestion(props.request)}</Text>}>
         {allowance && <Text>{allowance}</Text>}
-        <Text dimColor>{diagnosePrivacyNote(props.request)}</Text>
+        <Text {...MUTED}>{diagnosePrivacyNote(props.request)}</Text>
         <SelectInput items={[
           { label: 'Yes', value: 'yes' },
           { label: 'No', value: 'no' },

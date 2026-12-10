@@ -1,5 +1,6 @@
 import { Text, useInput } from 'ink';
 import React, { useState } from 'react';
+import { MUTED } from '../../theme.js';
 
 export function TextInput(props: {
   onSubmit: (value: string) => void;
@@ -31,7 +32,7 @@ export function TextInput(props: {
   return (
     <Text>
       {showPlaceholder
-        ? <Text dimColor>{placeholder}<Text inverse> </Text></Text>
+        ? <Text {...MUTED}>{placeholder}<Text inverse> </Text></Text>
         : <Text>{mask ? '*'.repeat(value.length) : value}<Text inverse> </Text></Text>
       }
     </Text>

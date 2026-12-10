@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 import type { ShellValidationError } from '../common/errors.js';
 import type { ApplyResult } from '../entities/apply-result.js';

@@ -1,6 +1,6 @@
 import { type Command, Help } from '@oclif/core';
 import { colorize } from '@oclif/core/ux';
-import chalk from 'chalk';
+import { chalk } from './ui/palette.js';
 import { stripVTControlCharacters as stripAnsi } from 'node:util';
 
 enum HelpSection {

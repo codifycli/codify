@@ -1,7 +1,7 @@
 import { Box, Text, useInput, useStdin } from 'ink';
 import React, { useLayoutEffect, useState } from 'react';
 
-import { KeyHints } from '../../theme.js';
+import { KeyHints, MUTED } from '../../theme.js';
 import Checkbox from './Checkbox.js';
 import Indicator from './Indicator.js';
 import { Item } from './Item.js';
@@ -150,7 +150,7 @@ export function MultiSelect(props: Props) {
 					);
 				})}
 			</Box>
-			{hasLimit() && <Text dimColor>{`  … ${props.items.length - limit()} more (↑↓ to scroll)`}</Text>}
+			{hasLimit() && <Text {...MUTED}>{`  … ${props.items.length - limit()} more (↑↓ to scroll)`}</Text>}
 			<KeyHints hints={[['space', 'select'], ...(props.allowSelectAll === false ? [] : [['a', 'all'] as [string, string]]), ['d', 'none'], ['enter', 'confirm']]} />
 		</Box>
 

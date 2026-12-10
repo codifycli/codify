@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from './palette.js';
 import { ResourceOperation } from '@codifycli/schemas';
 
 import { ApplyResultEntry } from '../entities/apply-result.js';

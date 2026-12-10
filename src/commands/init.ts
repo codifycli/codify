@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 import { BaseCommand } from '../common/base-command.js';
 import { InitializeOrchestrator } from '../orchestrators/init.js';

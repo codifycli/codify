@@ -1,5 +1,5 @@
 import { NoticeLevel } from '@codifycli/schemas';
-import chalk from 'chalk';
+import { chalk } from './palette.js';
 
 import { type Notice } from '../notices/notice-evaluator.js';
 

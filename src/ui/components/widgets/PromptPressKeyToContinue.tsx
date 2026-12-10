@@ -1,6 +1,7 @@
 import { Box, Text, useInput } from 'ink';
 import { StaticOutput } from '../static-output.js';
 import React from 'react';
+import { MUTED } from '../../theme.js';
 
 export function PromptPressKeyToContinue(props: {
   message?: string;
@@ -14,7 +15,7 @@ export function PromptPressKeyToContinue(props: {
     (item, idx) => (<Box flexDirection='column' key={idx} marginTop={1}>
       { props.message && (<Text wrap='wrap'>{props.message}</Text>) }
       <Text> </Text>
-      <Text color='gray' dimColor>{'<Press any key to continue>'}</Text>
+      <Text {...MUTED}>{'<Press any key to continue>'}</Text>
     </Box>)
   }</StaticOutput>
 }

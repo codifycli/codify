@@ -1,7 +1,7 @@
 // Port of the update command of @oclif/plugin-update (MIT, Copyright (c) 2018 Salesforce.com), see src/update/LICENSE.
 
 import { Args, Command, Flags, Interfaces, ux } from '@oclif/core';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { render } from 'ink';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';

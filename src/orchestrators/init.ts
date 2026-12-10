@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { LinuxDistro, OS } from '@codifycli/schemas';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -108,7 +108,7 @@ Enjoy!
   async promptSaveLocation(reporter: Reporter): Promise<string> {
     // A blank answer always works: codify.jsonc, or the first free codify-N.jsonc next to it
     const defaultLocation = await this.freeLocation(process.cwd());
-    const question = `Where to save the new Codify configs? ${chalk.grey.dim(`(leave blank for ${tildify(defaultLocation)})`)}`;
+    const question = `Where to save the new Codify configs? ${chalk.dim(`(leave blank for ${tildify(defaultLocation)})`)}`;
     let error: string | undefined;
 
     while (true) {

@@ -1,5 +1,5 @@
 import { Args } from '@oclif/core';
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 
 import { autoApproveAllFlag } from '../common/approval-flags.js';
 import { BaseCommand } from '../common/base-command.js';

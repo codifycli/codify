@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { Box, render, Text } from 'ink';
 import SelectInput from '../ui/components/widgets/SelectInput.js';
 import React from 'react';

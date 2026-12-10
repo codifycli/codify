@@ -20,6 +20,7 @@ import { shouldSendToolResults } from './client-tools.js';
 import { formatError, LivePartsView, type MessageData, TranscriptItemView } from './message-view.js';
 import { browseFrom, type HistoryIndex, promptHistory, stepHistory } from './prompt-history.js';
 import { advanceTranscript, createCursor, liveParts, type TranscriptItem } from './transcript.js';
+import { ACCENT, HEADING, MUTED, WARNING } from '../../ui/theme.js';
 
 export interface ChatAppProps {
   api: AgentApi;
@@ -192,8 +193,8 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
 
       {approval && (
         <Box flexDirection="column" marginTop={1}>
-          <Text><Text bold color="yellow">{approval.asRoot ? 'Run as root? ' : 'Allow this command? '}</Text><Text color="cyan">{approval.command}</Text></Text>
-          <Text dimColor>{approval.reason}</Text>
+          <Text><Text bold color={WARNING}>{approval.asRoot ? 'Run as root? ' : 'Allow this command? '}</Text><Text color={ACCENT}>{approval.command}</Text></Text>
+          <Text {...MUTED}>{approval.reason}</Text>
           <SelectInput
             items={[{ label: 'Yes, run it', value: 'yes' }, { label: 'No', value: 'no' }]}
             onSelect={(item) => approval.resolve(item.value === 'yes')}
@@ -225,7 +226,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
 
       {showComposer && (
         <Box borderColor="gray" borderStyle="round" marginTop={1} paddingX={1}>
-          <Text color="cyan">{'› '}</Text>
+          <Text color={ACCENT}>{'› '}</Text>
           <ComposerPrimitive.Input
             autoFocus
             placeholder={messages.length === 0 ? 'Describe a change, e.g. "upgrade node to the latest LTS"' : 'Reply…'}
@@ -233,7 +234,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
           />
         </Box>
       )}
-      {showComposer && <Text dimColor>{`  Enter to send${history.length > 0 ? ' · ↑↓ history' : ''} · Ctrl+C to exit`}</Text>}
+      {showComposer && <Text {...MUTED}>{`  Enter to send${history.length > 0 ? ' · ↑↓ history' : ''} · Ctrl+C to exit`}</Text>}
     </>
   );
 }
@@ -246,14 +247,14 @@ function summarized<T extends Exclude<TranscriptItem, { kind: 'banner' }>>(item:
 function Banner(props: { auth: AgentAuth; diagnosing: boolean; resumed: boolean }) {
   return (
     <Box flexDirection="column">
-      <Text bold color="magenta">Codify agent</Text>
-      <Text dimColor>
+      <Text bold color={HEADING}>Codify agent</Text>
+      <Text {...MUTED}>
         {props.diagnosing
           ? 'Looking into what failed. Ask follow-up questions here, or press Ctrl+C to leave. Nothing is applied without your approval.'
           : `${props.resumed ? 'Resuming your conversation. ' : ''}Describe a change and Codify will plan it against this machine. Nothing is applied without your approval.`}
       </Text>
       {props.auth.isAnonymous && !props.diagnosing && (
-        <Text dimColor>Not logged in: you have a few free prompts. Run `codify login` to keep going.</Text>
+        <Text {...MUTED}>Not logged in: you have a few free prompts. Run `codify login` to keep going.</Text>
       )}
     </Box>
   );
@@ -267,7 +268,7 @@ function Spinner(props: { label: string }) {
     return () => clearInterval(timer);
   }, []);
 
-  return <Box marginTop={1}><Text color="magenta">{frames[frame]} </Text><Text dimColor>{props.label}…</Text></Box>;
+  return <Box marginTop={1}><Text color={HEADING}>{frames[frame]} </Text><Text {...MUTED}>{props.label}…</Text></Box>;
 }
 
 interface QuestionArgs {

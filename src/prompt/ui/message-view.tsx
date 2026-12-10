@@ -4,6 +4,7 @@ import React from 'react';
 import { renderMarkdown, visibleWidth } from '../../ui/markdown.js';
 import { ApplyResultSummary, describeToolCall, ToolCallSummary } from './tool-summary.js';
 import type { TranscriptItem } from './transcript.js';
+import { ACCENT, HEADING } from '../../ui/theme.js';
 
 export { formatError } from './transcript.js';
 
@@ -32,7 +33,7 @@ export function TranscriptItemView(props: { item: Exclude<TranscriptItem, { kind
     case 'user': {
       return (
         <Box marginTop={1}>
-          <Text bold color="cyan">{'› '}</Text>
+          <Text bold color={ACCENT}>{'› '}</Text>
           <Text bold>{item.text}</Text>
         </Box>
       );
@@ -54,7 +55,7 @@ export function TranscriptItemView(props: { item: Exclude<TranscriptItem, { kind
       // Printed before the outcome is known; the result line below it says how it ended
       return (
         <Box marginTop={item.startsMessage ? 1 : 0}>
-          <Text><Text color="magenta">{'▸ '}</Text><Text bold>{describeToolCall('codify_apply', (item.part.args ?? {}) as Record<string, unknown>)}</Text></Text>
+          <Text><Text color={HEADING}>{'▸ '}</Text><Text bold>{describeToolCall('codify_apply', (item.part.args ?? {}) as Record<string, unknown>)}</Text></Text>
         </Box>
       );
     }

@@ -8,6 +8,7 @@ import { formatDuration } from '../../../utils/duration.js';
 import { applyEntryLabel } from '../../apply-result-formatter.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
 import { NoticeList } from './NoticeList.js';
+import { MUTED, SUCCESS, WARNING, muted } from '../../theme.js';
 
 export function ApplyComplete({ result }: { result: ApplyResult }) {
   const isPartial = result.isPartialFailure();
@@ -41,7 +42,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
             <Text bold>{entry.plan.id}</Text>
           </Box>
           <Box flexDirection="column" borderStyle="single" borderColor="red" borderRight={false} borderTop={false} borderBottom={false} paddingLeft={1} marginLeft={1} marginTop={1}>
-            <Text dimColor>Resource did not reach its desired state after apply.</Text>
+            <Text {...MUTED}>Resource did not reach its desired state after apply.</Text>
             <Box flexDirection="column" marginTop={1}>
               <Text bold>Changes still needed:</Text>
               <Text>{prettyFormatResourcePlan(entry.plan)}</Text>
@@ -49,7 +50,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
             {entry.logs.length > 0 && (
               <Box flexDirection="column" marginTop={1}>
                 <Text bold>Apply output:</Text>
-                <Text dimColor>{entry.logs.join('\n')}</Text>
+                <Text {...MUTED}>{entry.logs.join('\n')}</Text>
               </Box>
             )}
           </Box>
@@ -67,7 +68,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
               {error.logs.length > 0 && (
                 <Box flexDirection="column" borderStyle="single" borderColor="red" borderRight={false} borderTop={false} borderBottom={false} paddingLeft={1} marginLeft={1} marginTop={1}>
                   <Text bold>Apply output:</Text>
-                  <Text dimColor>{error.logs.join('\n')}</Text>
+                  <Text {...MUTED}>{error.logs.join('\n')}</Text>
                 </Box>
               )}
             </Box>
@@ -85,10 +86,10 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
       )}
 
       <Box>
-        <Text bold color={isPartial ? 'red' : 'green'}>
+        <Text bold color={isPartial ? 'red' : SUCCESS}>
           {isPartial ? '⚠ Apply completed with errors' : `✔ Applied ${changeCount(entries)}`}
         </Text>
-        {result.durationMs !== undefined && <Text dimColor>{`  in ${formatDuration(result.durationMs)}`}</Text>}
+        {result.durationMs !== undefined && <Text {...MUTED}>{`  in ${formatDuration(result.durationMs)}`}</Text>}
       </Box>
 
       {entries.length > 0 && (
@@ -99,9 +100,9 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
               <Text key={entry.id}>
                 <Text>{'  '}</Text>
                 <EntrySymbol entry={entry} />
-                <Text dimColor={entry.status === 'skipped'}>{` ${entry.id.padEnd(nameWidth)}  `}</Text>
-                <Text color={entry.status === 'failed' ? 'red' : undefined} dimColor={entry.status === 'skipped'}>{label.padEnd(labelWidth)}</Text>
-                {entry.durationMs !== undefined && <Text dimColor>{formatDuration(entry.durationMs).padStart(6)}</Text>}
+                <Text {...muted(entry.status === 'skipped')}>{` ${entry.id.padEnd(nameWidth)}  `}</Text>
+                <Text color={entry.status === 'failed' ? 'red' : undefined} {...muted(entry.status === 'skipped')}>{label.padEnd(labelWidth)}</Text>
+                {entry.durationMs !== undefined && <Text {...MUTED}>{formatDuration(entry.durationMs).padStart(6)}</Text>}
               </Text>
             );
           })}
@@ -112,7 +113,7 @@ export function ApplyComplete({ result }: { result: ApplyResult }) {
         <Box flexDirection="column" marginTop={1}>
           {groupNotesByMessage(result.notes).map(({ message, resourceTypes }) => (
             <Box key={message}>
-              <Text color="yellow" bold>{'⚠ '}</Text>
+              <Text color={WARNING} bold>{'⚠ '}</Text>
               {resourceTypes.length > 0 && <Text bold>{resourceTypes.join(', ')}: </Text>}
               <Text>{message}</Text>
             </Box>
@@ -133,13 +134,13 @@ function changeCount(entries: ApplyResult['entries']): string {
 /** The plan's symbol (+ ~ -) for applied resources, ✘ for failed ones, · for skipped ones */
 function EntrySymbol({ entry }: { entry: ApplyResult['entries'][number] }) {
   if (entry.status === 'failed') return <Text bold color="red">✘</Text>;
-  if (entry.status === 'skipped') return <Text dimColor>·</Text>;
+  if (entry.status === 'skipped') return <Text {...MUTED}>·</Text>;
   switch (entry.operation) {
-    case ResourceOperation.CREATE: return <Text bold color="green">+</Text>;
+    case ResourceOperation.CREATE: return <Text bold color={SUCCESS}>+</Text>;
     case ResourceOperation.DESTROY: return <Text bold color="red">-</Text>;
     case ResourceOperation.MODIFY:
-    case ResourceOperation.RECREATE: return <Text bold color="yellow">~</Text>;
-    default: return <Text bold color="green">✔</Text>;
+    case ResourceOperation.RECREATE: return <Text bold color={WARNING}>~</Text>;
+    default: return <Text bold color={SUCCESS}>✔</Text>;
   }
 }
 

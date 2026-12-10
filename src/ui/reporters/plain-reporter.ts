@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from '../palette.js';
 import { CommandRequestData } from '@codifycli/schemas';
 import readline from 'node:readline';
 
@@ -101,7 +101,7 @@ export class PlainReporter implements Reporter {
 
   promptPressKeyToContinue(message?: string | undefined): Promise<void> {
     ctx.log(message);
-    ctx.log(chalk.dim.gray('<press any key to continue>'))
+    ctx.log(chalk.dim('<press any key to continue>'))
     process.stdin.setRawMode(true)
     return new Promise((resolve) => {
       process.stdin.once('data', () => {

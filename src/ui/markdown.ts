@@ -1,8 +1,7 @@
-import chalk from 'chalk';
+import { chalk } from './palette.js';
 import { stripVTControlCharacters } from 'node:util';
 
 import { colorShellToken, isLightBackground, tokenizeShell } from './shell-highlight.js';
-import { HEADING } from './theme.js';
 
 /**
  * Markdown for the terminal: the agent's replies in `codify prompt`. Only what chat replies use: headings, lists,
@@ -83,7 +82,7 @@ function renderBlocks(lines: string[], width: number, isLight: boolean): string[
 
     const heading = HEADING_LINE.exec(line);
     if (heading) {
-      out.push(...wrapInline(heading[2], width, (text) => chalk.bold[HEADING](text)));
+      out.push(...wrapInline(heading[2], width, (text) => chalk.bold(chalk.magenta(text))));
       i++;
       continue;
     }

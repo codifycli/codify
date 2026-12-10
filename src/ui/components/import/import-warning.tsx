@@ -4,6 +4,7 @@ import React from 'react';
 import { RenderEvent } from '../../reporters/reporter.js';
 import SelectInput from '../widgets/SelectInput.js';
 import EventEmitter from 'node:events';
+import { SUCCESS, WARNING } from '../../theme.js';
 
 
 export function ImportWarning({
@@ -22,13 +23,13 @@ export function ImportWarning({
         {
           data.noParametersRequired.length > 0 && (<Box flexDirection='column'>
             <Text> </Text>
-            <Text bold color='green'>Resources that can be imported automatically:</Text>
-            <Text color='green'>{data.noParametersRequired.join(', ')}</Text>
+            <Text bold color={SUCCESS}>Resources that can be imported automatically:</Text>
+            <Text color={SUCCESS}>{data.noParametersRequired.join(', ')}</Text>
           </Box>)
         }
         <Text> </Text>
-        <Text bold color='yellow'>Resources that require additional information:</Text>
-        <Text color='yellow'>{data.requiresParameters.join(', ')}</Text>
+        <Text bold color={WARNING}>Resources that require additional information:</Text>
+        <Text color={WARNING}>{data.requiresParameters.join(', ')}</Text>
       </Box>
     }</StaticOutput>
     <Box marginTop={1}>

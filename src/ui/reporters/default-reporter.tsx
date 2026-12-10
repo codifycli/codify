@@ -25,7 +25,7 @@ import { ParameterListProps } from '../components/parameter-list/parameter-list.
 import { ProgressState, ProgressStatus } from '../components/progress/progress-display.js';
 import { RenderStatus, store } from '../store/index.js';
 import { PromptType, RenderEvent, Reporter } from './reporter.js';
-import chalk from 'chalk';
+import { chalk } from '../palette.js';
 import { describeDestroySelection, type DestroyItemsRequest, type DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
 import { type UninstallCandidate, uninstallScanMessage } from '../../orchestrators/uninstall-scan.js';
 import type { BrowseItem, BrowseRequest } from '../../browse/browser.js';

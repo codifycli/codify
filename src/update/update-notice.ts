@@ -2,7 +2,7 @@
 // stores the latest version of the user's channel in the cache; the init hook reads it and prints the notice when the
 // command exits. The notice never waits for the network: a new release shows up from the run after the check.
 
-import chalk from 'chalk';
+import { chalk } from '../ui/palette.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';

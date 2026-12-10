@@ -3,13 +3,14 @@ import React from 'react';
 
 import { type Notice } from '../../notices/notice-evaluator.js';
 import { NoticeList } from '../../ui/components/widgets/NoticeList.js';
+import { MUTED, SUCCESS, WARNING, muted } from '../../ui/theme.js';
 
 /** One line per tool call: what the agent is doing, and whether it finished */
 export function ToolCallSummary(props: { args: unknown; isError?: boolean; result: unknown; skipped?: boolean; toolName: string; }) {
   const args = (props.args ?? {}) as Record<string, unknown>;
   if (props.skipped) {
     // A call the agent made but that never ran (e.g. a lookup in the same step as a local tool). It retries if needed.
-    return <Text dimColor>{'– '}{describeToolCall(props.toolName, args)} (skipped)</Text>;
+    return <Text {...MUTED}>{'– '}{describeToolCall(props.toolName, args)} (skipped)</Text>;
   }
 
   const done = props.result !== undefined;
@@ -17,13 +18,13 @@ export function ToolCallSummary(props: { args: unknown; isError?: boolean; resul
   const declined = isRecord(props.result) && typeof props.result.declined === 'string';
 
   const marker = !done ? '○' : failed || declined ? '✗' : '●';
-  const color = !done ? 'gray' : failed ? 'red' : declined ? 'yellow' : 'green';
+  const color = !done ? 'gray' : failed ? 'red' : declined ? WARNING : SUCCESS;
 
   return (
     <Box flexDirection="column">
       <Text>
         <Text color={color}>{marker} </Text>
-        <Text dimColor={done}>{describeToolCall(props.toolName, args)}</Text>
+        <Text {...muted(done)}>{describeToolCall(props.toolName, args)}</Text>
       </Text>
       {done && <ToolCallDetail result={props.result} toolName={props.toolName} />}
     </Box>
@@ -35,7 +36,7 @@ function ToolCallDetail(props: { result: unknown; toolName: string }) {
   if (!isRecord(result)) return null;
 
   if (typeof result.declined === 'string') {
-    return <Text color="yellow">{'  ⎿ '}{result.declined}</Text>;
+    return <Text color={WARNING}>{'  ⎿ '}{result.declined}</Text>;
   }
 
   if (typeof result.error === 'string') {
@@ -47,7 +48,7 @@ function ToolCallDetail(props: { result: unknown; toolName: string }) {
       const output = typeof result.output === 'string' ? result.output.trim() : '';
       const lines = output.split('\n').filter(Boolean);
       return (
-        <Text dimColor>
+        <Text {...MUTED}>
           {'  ⎿ '}{lines.length === 0 ? `exit ${result.exitCode}` : lines.slice(0, 3).join('\n    ')}{lines.length > 3 ? `\n    … ${lines.length - 3} more lines` : ''}
         </Text>
       );
@@ -60,13 +61,13 @@ function ToolCallDetail(props: { result: unknown; toolName: string }) {
         installed.length > 0 ? `Found ${[...new Set(installed.map((r) => r.type))].join(', ')}` : 'Nothing found',
         missing.length > 0 ? `not installed: ${missing.join(', ')}` : '',
       ].filter(Boolean);
-      return <Text dimColor>{'  ⎿ '}{parts.join('; ')}</Text>;
+      return <Text {...MUTED}>{'  ⎿ '}{parts.join('; ')}</Text>;
     }
 
     case 'codify_plan': {
-      if (result.status === 'no-changes') return <Text dimColor>{'  ⎿ '}No changes needed</Text>;
+      if (result.status === 'no-changes') return <Text {...MUTED}>{'  ⎿ '}No changes needed</Text>;
       const resources = Array.isArray(result.resources) ? result.resources as Array<{ id: string; operation: string }> : [];
-      return <Text dimColor>{'  ⎿ '}{resources.map((r) => `${r.id} (${r.operation.toLowerCase()})`).join(', ')}</Text>;
+      return <Text {...MUTED}>{'  ⎿ '}{resources.map((r) => `${r.id} (${r.operation.toLowerCase()})`).join(', ')}</Text>;
     }
 
     default: {
@@ -82,7 +83,7 @@ export function ApplyResultSummary(props: { result: unknown }) {
 
   switch (result.status) {
     case 'declined': {
-      return <Text color="yellow">Not applied.</Text>;
+      return <Text color={WARNING}>Not applied.</Text>;
     }
 
     case 'no-changes': {
@@ -90,7 +91,7 @@ export function ApplyResultSummary(props: { result: unknown }) {
       const notices = Array.isArray(result.notices) ? result.notices as Notice[] : [];
       return (
         <Box flexDirection="column">
-          <Text color="green">Already up to date. Nothing to apply.</Text>
+          <Text color={SUCCESS}>Already up to date. Nothing to apply.</Text>
           <NoticeList notices={notices} />
         </Box>
       );
@@ -101,7 +102,7 @@ export function ApplyResultSummary(props: { result: unknown }) {
     }
 
     default: {
-      return typeof result.configPath === 'string' ? <Text dimColor>Config saved to {result.configPath}</Text> : null;
+      return typeof result.configPath === 'string' ? <Text {...MUTED}>Config saved to {result.configPath}</Text> : null;
     }
   }
 }

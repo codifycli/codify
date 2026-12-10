@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { chalk } from './palette.js';
 import * as Diff from 'diff'
 
 export function prettyFormatFileDiff(before: string, after: string): string {

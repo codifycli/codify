@@ -1,5 +1,5 @@
 import { ParameterOperation, PlanResponseData, ResourceOperation } from '@codifycli/schemas';
-import chalk from 'chalk';
+import { chalk } from './palette.js';
 
 import { Plan, ResourcePlan } from '../entities/plan.js';
 import { formatNotices } from './notice-formatter.js';

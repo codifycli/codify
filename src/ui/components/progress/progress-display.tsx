@@ -8,7 +8,7 @@ import { formatDuration } from '../../../utils/duration.js';
 import { VerbosityLevel } from '../../../utils/verbosity-level.js';
 import { RenderEvent } from '../../reporters/reporter.js';
 import { store, useAtomValue } from '../../store/index.js';
-import { ACCENT, KeyHints, STEP_QUESTION } from '../../theme.js';
+import { ACCENT, KeyHints, MUTED, MUTED_BORDER, STEP_QUESTION, SUCCESS, WARNING } from '../../theme.js';
 import Spinner from './spinner.js';
 
 export enum ProgressStatus {
@@ -76,13 +76,13 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const { label, status, subProgresses } = progress;
   // Resources applied so far, out of the plan's changes
   const done = subProgresses?.filter((s) => s.startedAt !== undefined && s.status !== ProgressStatus.IN_PROGRESS).length ?? 0;
-  const count = isApplyOrDestroy && planChanges > 0 ? <Text dimColor>{`  ${Math.min(done, planChanges)} of ${planChanges}`}</Text> : null;
+  const count = isApplyOrDestroy && planChanges > 0 ? <Text {...MUTED}>{`  ${Math.min(done, planChanges)} of ${planChanges}`}</Text> : null;
 
   return <Box flexDirection="column">
     {
       status === ProgressStatus.IN_PROGRESS
         ? <Box><Spinner bold label={label} type="dots" />{count}</Box>
-        : <Text><Text color="green">✔</Text> <Text bold>{label}</Text>{count}</Text>
+        : <Text><Text color={SUCCESS}>✔</Text> <Text bold>{label}</Text>{count}</Text>
     }
     <Box flexDirection="column" marginLeft={2}>
       <SubProgressDisplay subProgresses={subProgresses}/>
@@ -100,8 +100,8 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
           ...(canAttach ? [['i', 'interact'] as [string, string]] : []),
           ...(canStop ? [['x', 'stop'] as [string, string]] : []),
         ]} />
-        {passwordSaved && <Text color="green">✓ sudo password</Text>}
-        {sleepPrevented && <Text color="green">✓ sleep prevented</Text>}
+        {passwordSaved && <Text color={SUCCESS}>✓ sudo password</Text>}
+        {sleepPrevented && <Text color={SUCCESS}>✓ sleep prevented</Text>}
       </Box>
     )}
   </Box>
@@ -137,20 +137,20 @@ export function SubProgressDisplay(
 
   return <>
     {hiddenCount > 0 && (
-      <Text><Text color="green">✔</Text><Text dimColor> and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Text>
+      <Text><Text color={SUCCESS}>✔</Text><Text {...MUTED}> and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Text>
     )}
     {sorted.map((s, idx) => {
       const duration = s.durationMs ?? (s.status === ProgressStatus.IN_PROGRESS && s.startedAt !== undefined ? Date.now() - s.startedAt : undefined);
       const label = duration === undefined ? s.label : s.label.padEnd(labelWidth + 2);
-      const time = duration === undefined ? null : <Text dimColor>{formatDuration(duration)}</Text>;
+      const time = duration === undefined ? null : <Text {...MUTED}>{formatDuration(duration)}</Text>;
 
       if (s.status === ProgressStatus.IN_PROGRESS) {
         const runningTime = duration === undefined ? null : <Text color={ACCENT}>{formatDuration(duration)}</Text>;
         return <Box key={idx}><Spinner bold label={label} type="dots" />{runningTime}</Box>;
       }
       if (s.status === ProgressStatus.FAILED) return <Text key={idx}><Text color="red">✘</Text> {label}{time}</Text>;
-      if (s.status === ProgressStatus.SKIPPED) return <Text key={idx} dimColor>~ {s.label}</Text>;
-      return <Text key={idx}><Text color="green">✔</Text> {label}{time}</Text>;
+      if (s.status === ProgressStatus.SKIPPED) return <Text key={idx} {...MUTED}>~ {s.label}</Text>;
+      return <Text key={idx}><Text color={SUCCESS}>✔</Text> {label}{time}</Text>;
     })}
   </>
 }
@@ -168,13 +168,13 @@ export function SlowResourcePreview(props: { state: SlowResourceState }) {
   let caption: React.ReactNode = null;
   if (state.waitingForInput) {
     const action = state.command?.acceptsInput ? ', press [i] to interact' : '';
-    caption = <Text color="yellow" wrap="truncate-end">╰ Looks like it's waiting for input{action}{command ? ` · ${command}` : ''}</Text>;
+    caption = <Text color={WARNING} wrap="truncate-end">╰ Looks like it's waiting for input{action}{command ? ` · ${command}` : ''}</Text>;
   } else if (command) {
-    caption = <Text wrap="truncate-end"><Text dimColor>╰ </Text>$ {command}</Text>;
+    caption = <Text wrap="truncate-end"><Text {...MUTED}>╰ </Text>$ {command}</Text>;
   }
 
   return <Box flexDirection="column" marginLeft={2}>
-    {lines.map((line, idx) => <Text dimColor key={idx} wrap="truncate-end">{line}</Text>)}
+    {lines.map((line, idx) => <Text {...MUTED} key={idx} wrap="truncate-end">{line}</Text>)}
     {caption}
   </Box>
 }
@@ -185,10 +185,10 @@ export function SlowResourcePreview(props: { state: SlowResourceState }) {
  */
 export function WaitingForUser(props: { message?: string }) {
   return <Box flexDirection="column" marginLeft={2} marginTop={1}>
-    <Text><Text color="yellow">{STEP_QUESTION}</Text>{'  '}<Text bold color="yellow">Waiting for you</Text></Text>
+    <Text><Text color={WARNING}>{STEP_QUESTION}</Text>{'  '}<Text bold color={WARNING}>Waiting for you</Text></Text>
     {props.message && <Box
       borderBottom={false}
-      borderDimColor
+      {...MUTED_BORDER}
       borderRight={false}
       borderStyle="single"
       borderTop={false}
@@ -200,6 +200,6 @@ export function WaitingForUser(props: { message?: string }) {
 /** The last commands a plan started (its checks run in parallel, so only the commands are shown, not their output) */
 export function CommandPreview(props: { commands: string[] }) {
   return <Box flexDirection="column" marginLeft={2}>
-    {props.commands.slice(-PREVIEW_LINES).map((command, idx) => <Text dimColor key={idx} wrap="truncate-end">{command}</Text>)}
+    {props.commands.slice(-PREVIEW_LINES).map((command, idx) => <Text {...MUTED} key={idx} wrap="truncate-end">{command}</Text>)}
   </Box>
 }
