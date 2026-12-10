@@ -8,6 +8,7 @@ import { PluginInitOrchestrator } from '../common/initialize-plugins.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import { prettyFormatFileDiff } from '../ui/file-diff-pretty-printer.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { FileUtils } from '../utils/file.js';
 import { resolvePathWithVariables, tildify, untildify } from '../utils/index.js';
@@ -47,7 +48,8 @@ export const InitializeOrchestrator = {
       resourceDefinitions,
     );
 
-    const importResults = await Promise.all(typeIdsToImport.map(async (typeId) => {
+    // The commands the imports run are previewed under the spinner, like a plan's
+    const importResults = await pluginManager.previewCommands(() => Promise.all(typeIdsToImport.map(async (typeId) => {
       try {
         return await pluginManager.importResource({
           core: { type: typeId },
@@ -56,7 +58,7 @@ export const InitializeOrchestrator = {
       } catch {
         return null;
       }
-    }))
+    })))
     ctx.subprocessFinished(SubProcessName.IMPORT_RESOURCE)
 
     const flattenedResults = importResults.filter(Boolean).flatMap(p => p?.result).filter(Boolean)
@@ -68,13 +70,23 @@ export const InitializeOrchestrator = {
       ? await this.resolveSaveLocation(args.path)
       : await this.promptSaveLocation(reporter);
     ctx.log(`Save results to ${locationToSave}`)
-    await reporter.hide();
 
     const resourcesRaw = flattenedResults.filter((r) => r && userSelectedTypes.includes(r.core.type))
       .map((r) => ResourceConfig.fromJson(r!))
       .map((r) => r.raw);
+    const newFile = JSON.stringify(resourcesRaw, null, 2);
 
-    await FileUtils.writeFile(locationToSave, JSON.stringify(resourcesRaw, null, 2));
+    // Show the file before it is written, like codify import does
+    await reporter.displayFileModifications([{ file: locationToSave, modification: { newFile, diff: prettyFormatFileDiff('', newFile) } }]);
+    if (!(await reporter.promptConfirmation(`Save the changes? (${tildify(locationToSave)})`))) {
+      await reporter.hide();
+      await reporter.displayMessage('Nothing was saved.');
+      ctx.processFinished(ProcessName.INIT);
+      process.exit(0);
+    }
+
+    await reporter.hide();
+    await FileUtils.writeFile(locationToSave, newFile);
     ctx.log('File successfully saved');
 
     await reporter.displayMessage(`
@@ -93,15 +105,13 @@ Enjoy!
   },
 
   async promptSaveLocation(reporter: Reporter): Promise<string> {
-    const defaultLocation = path.join(process.cwd(), 'codify.jsonc');
+    // A blank answer always works: codify.jsonc, or the first free codify-N.jsonc next to it
+    const defaultLocation = await this.freeLocation(process.cwd());
+    const question = `Where to save the new Codify configs? ${chalk.grey.dim(`(leave blank for ${tildify(defaultLocation)})`)}`;
     let error: string | undefined;
 
     while (true) {
-      const input = (await reporter.promptInput(
-        `Where to save the new Codify configs? ${chalk.grey.dim(`(leave blank for ${tildify(defaultLocation)})`)}`,
-        error,
-        tildify(defaultLocation),
-      ))?.trim();
+      const input = (await reporter.promptInput(question, error, tildify(defaultLocation)))?.trim();
 
       // eslint-disable-next-line no-await-in-loop
       const locationToSave = await this.resolveSaveLocation(input || defaultLocation);
@@ -110,7 +120,18 @@ Enjoy!
         return locationToSave;
       }
 
-      error = `Invalid location: ${tildify(locationToSave)} already exists`;
+      error = `${tildify(locationToSave)} already exists. Type another file or folder, or leave blank for ${tildify(defaultLocation)}.`;
+    }
+  },
+
+  /** codify.jsonc in the directory, or codify-2.jsonc, codify-3.jsonc... when it is taken */
+  async freeLocation(directory: string): Promise<string> {
+    for (let n = 1; ; n++) {
+      const location = path.join(directory, n === 1 ? 'codify.jsonc' : `codify-${n}.jsonc`);
+      // eslint-disable-next-line no-await-in-loop
+      if (!(await this.pathExists(location))) {
+        return location;
+      }
     }
   },
 

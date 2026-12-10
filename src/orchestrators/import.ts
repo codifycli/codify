@@ -75,7 +75,8 @@ export class ImportOrchestrator {
       resourceDefinitions,
     );
 
-    const importResults = await Promise.all(typeIdsToImport.map(async (typeId) => {
+    // The commands the imports run are previewed under the spinner, like a plan's
+    const importResults = await pluginManager.previewCommands(() => Promise.all(typeIdsToImport.map(async (typeId) => {
       try {
         return await pluginManager.importResource({
           core: { type: typeId },
@@ -84,7 +85,7 @@ export class ImportOrchestrator {
       } catch {
         return null;
       }
-    }))
+    })))
 
     ctx.subprocessFinished(SubProcessName.IMPORT_RESOURCE);
 
@@ -147,8 +148,7 @@ export class ImportOrchestrator {
 
     ctx.subprocessStarted(SubProcessName.IMPORT_RESOURCE);
 
-    await Promise.all(resources.map(async (resource) => {
-
+    await pluginManager.previewCommands(() => Promise.all(resources.map(async (resource) => {
       try {
         const response = await pluginManager.importResource(resource.toJson());
 
@@ -166,8 +166,7 @@ export class ImportOrchestrator {
       } catch (error: any) {
         errors.push(error.message ?? error);
       }
-
-    }))
+    })));
 
     ctx.subprocessFinished(SubProcessName.IMPORT_RESOURCE);
 
