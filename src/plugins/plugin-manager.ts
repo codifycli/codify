@@ -184,15 +184,23 @@ export class PluginManager {
     return new Plan(await this.planResources(project, project.evaluationOrder!), project);
   }
 
-  /** Plans some resources of the project (ex: again, after their config changed) */
-  async planResources(project: Project, ids: string[]): Promise<ResourcePlan[]> {
-    // The progress view previews the commands the checks run
+  /**
+   * Runs checks that the progress view previews like a plan's: the last commands started are shown under the spinner
+   * (ex: the imports of codify init and codify import, which run in parallel).
+   */
+  async previewCommands<T>(run: () => Promise<T>): Promise<T> {
     const preview = commandOutputMonitor.watchCommands();
     try {
-      return await this.planAll(project, ids);
+      return await run();
     } finally {
       preview.finish();
     }
+  }
+
+  /** Plans some resources of the project (ex: again, after their config changed) */
+  async planResources(project: Project, ids: string[]): Promise<ResourcePlan[]> {
+    // The progress view previews the commands the checks run
+    return this.previewCommands(() => this.planAll(project, ids));
   }
 
   private planAll(project: Project, ids: string[]): Promise<ResourcePlan[]> {
