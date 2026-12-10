@@ -29,6 +29,8 @@ export enum RenderStatus {
   PROMPT_VARIABLE_FORM,
   PROMPT_BROWSER,
   PROMPT_DESTROY_ITEMS,
+  // codify uninstall without targets: pick what to uninstall from what the scan found (UninstallCandidate[])
+  PROMPT_UNINSTALL_SELECTION,
   SUDO_PROMPT,
   DISPLAY_MESSAGE,
   PLUGIN_ERROR,

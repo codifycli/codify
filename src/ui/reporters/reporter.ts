@@ -10,6 +10,7 @@ import { ResourceInfo } from '../../entities/resource-info.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
 import type { DestroyItemsRequest, DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
+import type { UninstallCandidate } from '../../orchestrators/uninstall-scan.js';
 import type { BrowseItem, BrowseRequest } from '../../browse/browser.js';
 import type { DiagnoseAnswer, DiagnoseRequest } from '../../diagnose/diagnose-request.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
@@ -136,6 +137,18 @@ export interface Reporter {
    * here). Reporters without it (not interactive) destroy the resource.
    */
   promptDestroyItems?(request: DestroyItemsRequest): Promise<DestroyItemsSelection | null>;
+
+  /**
+   * Optional: codify uninstall without targets. Explains the scan and asks whether to run it. Resolves null when it
+   * can't ask here (no terminal, embedded in the chat). Reporters without it keep the error asking for targets.
+   */
+  promptUninstallScan?(): Promise<boolean | null>;
+
+  /**
+   * Optional: after the scan of codify uninstall, lists what was found with checkboxes (nothing ticked) and resolves
+   * the types the user ticked.
+   */
+  promptUninstallSelection?(candidates: UninstallCandidate[]): Promise<string[]>;
 
   /**
    * Optional: after an apply or destroy with failures, asks whether to diagnose them with the Codify agent. Resolves

@@ -23,6 +23,8 @@ interface Props {
 	focus?: boolean;
 	initialIndex?: number;
 	limit?: number
+	/** The `a` key ticks every item (default true) */
+	allowSelectAll?: boolean;
 	onSelect?: (item: Item) => void;
 	onUnselect?: (item: Item) => void;
 	onSubmit?: (result: Item[]) => void;
@@ -92,7 +94,7 @@ export function MultiSelect(props: Props) {
 			onSubmit?.(newlySelected);
 		}
 
-		if (input === 'a') {
+		if (input === 'a' && props.allowSelectAll !== false) {
 			setSelected(items);
 		}
 
@@ -149,7 +151,7 @@ export function MultiSelect(props: Props) {
 				})}
 			</Box>
 			{hasLimit() && <Text dimColor>{`  … ${props.items.length - limit()} more (↑↓ to scroll)`}</Text>}
-			<KeyHints hints={[['space', 'select'], ['a', 'all'], ['d', 'none'], ['enter', 'confirm']]} />
+			<KeyHints hints={[['space', 'select'], ...(props.allowSelectAll === false ? [] : [['a', 'all'] as [string, string]]), ['d', 'none'], ['enter', 'confirm']]} />
 		</Box>
 
 	);

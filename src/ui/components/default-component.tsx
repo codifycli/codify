@@ -31,6 +31,7 @@ import { STEP_QUESTION, Step } from '../theme.js';
 import { ApplyComplete } from './widgets/ApplyComplete.js';
 import { DestroyItemsPrompt } from './widgets/DestroyItemsPrompt.js';
 import type { DestroyItemsRequest } from '../../orchestrators/destroy-items.js';
+import type { UninstallCandidate } from '../../orchestrators/uninstall-scan.js';
 import { NoticeList } from './widgets/NoticeList.js';
 import { PromptPressKeyToContinue } from './widgets/PromptPressKeyToContinue.js';
 import { SudoPasswordInput } from './widgets/SudoPasswordInput.js';
@@ -45,7 +46,7 @@ export function DefaultComponent(props: {
   const { suspendTerminal } = useApp();
   const renderState = useAtomValue(store.renderState);
   const { status: renderStatus, data: renderData } = renderState;
-  const { write } = useStdout();
+  const { stdout, write } = useStdout();
 
   // The reporter's app doesn't exit on Ctrl+C by itself (exitOnCtrlC: false): the values form and the browser cancel
   // with it. Elsewhere it exits like before (the reporter then exits the process). Not while nothing is shown, so the
@@ -220,6 +221,22 @@ export function DefaultComponent(props: {
             items={(renderData as string[]).map((o) => ({ label: o, value: o })).sort((a, b) => a.label.localeCompare(b.label))}
             limit={9}
             onSubmit={(result: unknown[]) => emitter.emit(RenderEvent.PROMPT_RESULT, result.map((r: any) => r?.label))}
+          />
+        </Box>
+      )
+    }
+    {
+      renderStatus === RenderStatus.PROMPT_UNINSTALL_SELECTION && (
+        <Box flexDirection='column'>
+          <Box flexDirection='column' marginBottom={1}>
+            <Text bold>{`Codify found ${(renderData as UninstallCandidate[]).length} things on this machine that it can uninstall.`}</Text>
+            <Text>Tick the ones to uninstall (you approve the plan before anything is removed):</Text>
+          </Box>
+          <MultiSelect
+            allowSelectAll={false}
+            items={(renderData as UninstallCandidate[]).map((c) => ({ label: c.type, value: c.type, description: c.description }))}
+            limit={Math.max(5, ((stdout as NodeJS.WriteStream | undefined)?.rows ?? 24) - 8)}
+            onSubmit={(result) => emitter.emit(RenderEvent.PROMPT_RESULT, result.map((r) => r.value))}
           />
         </Box>
       )

@@ -23,6 +23,8 @@ import {
   type DestroyItemsSelection,
   parseDestroySelection,
 } from '../../orchestrators/destroy-items.js';
+import { parseNumberSelection, type UninstallCandidate, uninstallScanMessage } from '../../orchestrators/uninstall-scan.js';
+import { approvalText } from '../template-command-formatter.js';
 import { prettyFormatPlan } from '../plan-pretty-printer.js';
 import { readableValue } from '../readable-value.js';
 import { PromptType, Reporter } from './reporter.js';
@@ -169,6 +171,43 @@ export class PlainReporter implements Reporter {
 
       ctx.log(`${request.resourceId}: remove -> ${describeDestroySelection(request, selection)}`);
       return selection;
+    }
+  }
+
+  async promptUninstallScan(): Promise<boolean | null> {
+    if (!process.stdin.isTTY) {
+      return null;
+    }
+
+    return this.promptConfirmation(approvalText(uninstallScanMessage()) + ' ');
+  }
+
+  async promptUninstallSelection(candidates: UninstallCandidate[]): Promise<string[]> {
+    ctx.log(`Codify found ${candidates.length} things on this machine that it can uninstall:`);
+    for (const [idx, candidate] of candidates.entries()) {
+      ctx.log(`  [${idx + 1}] ${candidate.type}${candidate.description ? chalk.dim(` ${candidate.description}`) : ''}`);
+    }
+
+    let error: string | undefined;
+    for (;;) {
+      if (error) {
+        ctx.log(chalk.red(error));
+      }
+
+      // eslint-disable-next-line no-await-in-loop
+      const answer = await new Promise<string>((resolve) => {
+        this.rl.question('Enter the numbers to uninstall, separated by commas or spaces. Empty: nothing.\n', (value) => resolve(value));
+      });
+
+      const selection = parseNumberSelection(answer, candidates.length);
+      if (typeof selection === 'string') {
+        error = selection;
+        continue;
+      }
+
+      const selected = selection.map((idx) => candidates[idx].type);
+      ctx.log(`Uninstall -> ${selected.length > 0 ? selected.join(', ') : 'nothing'}`);
+      return selected;
     }
   }
 

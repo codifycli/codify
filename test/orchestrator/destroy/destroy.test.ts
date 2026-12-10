@@ -12,6 +12,7 @@ import { MockResource, MockResourceConfig } from '../mocks/resource';
 import { ResourceSettings } from '@codifycli/plugin-core';
 import { ResourceInfo } from '../../../src/entities/resource-info';
 import { ResourceConfig } from '../../../src/entities/resource-config';
+import type { UninstallCandidate } from '../../../src/orchestrators/uninstall-scan.js';
 
 vi.mock('../mocks/get-mock-resources.js', async () => {
   return {
@@ -260,6 +261,72 @@ describe('Destroy orchestrator tests', () => {
   it('codify uninstall needs a resource type or template', async () => {
     await expect(DestroyOrchestrator.run({ command: 'uninstall', typeIds: [] }, new MockReporter()))
       .rejects.toThrow('Name the resource types or templates to uninstall. Ex: codify uninstall nvm');
+  });
+
+  it('codify uninstall without targets scans the machine and destroys what is ticked', async () => {
+    const promptUninstallSelection = vi.fn((candidates: UninstallCandidate[]) => {
+      expect(candidates).toEqual([{ type: 'mock', description: undefined }]);
+      return ['mock'];
+    });
+
+    const reporter = new MockReporter({
+      promptUninstallScan: () => true,
+      promptUninstallSelection,
+      promptOptions: () => 0,
+      validatePlan(plan: Plan) {
+        expect(plan.getResourcePlan('mock')).toMatchObject({ operation: ResourceOperation.DESTROY });
+      },
+    });
+
+    MockOs.create('mock', { propA: 'current', propB: 1, directory: '~/home' });
+
+    const status = await DestroyOrchestrator.run({ command: 'uninstall', typeIds: [], path: path.join(__dirname, 'codify.json') }, reporter);
+
+    expect(status).toBe('destroyed');
+    expect(promptUninstallSelection).toHaveBeenCalledTimes(1);
+    expect(MockOs.get('mock')).to.be.undefined;
+  });
+
+  it('codify uninstall without targets stops when the scan is declined', async () => {
+    const promptUninstallSelection = vi.fn(() => ['mock']);
+    const reporter = new MockReporter({ promptUninstallScan: () => false, promptUninstallSelection });
+
+    MockOs.create('mock', { propA: 'current', propB: 1, directory: '~/home' });
+
+    const status = await DestroyOrchestrator.run({ command: 'uninstall', typeIds: [], path: path.join(__dirname, 'codify.json') }, reporter);
+
+    expect(status).toBe('declined');
+    expect(promptUninstallSelection).not.toHaveBeenCalled();
+    expect(MockOs.get('mock')).toMatchObject({ propA: 'current' });
+  });
+
+  it('codify uninstall without targets removes nothing when nothing is ticked', async () => {
+    const validatePlan = vi.fn();
+    const reporter = new MockReporter({ promptUninstallScan: () => true, promptUninstallSelection: () => [], validatePlan });
+
+    MockOs.create('mock', { propA: 'current', propB: 1, directory: '~/home' });
+
+    const status = await DestroyOrchestrator.run({ command: 'uninstall', typeIds: [], path: path.join(__dirname, 'codify.json') }, reporter);
+
+    expect(status).toBe('declined');
+    expect(validatePlan).not.toHaveBeenCalled();
+    expect(MockOs.get('mock')).toMatchObject({ propA: 'current' });
+  });
+
+  it('codify uninstall without targets says so when the scan finds nothing', async () => {
+    const promptUninstallSelection = vi.fn(() => ['mock']);
+    const messages: string[] = [];
+    const reporter = new MockReporter({
+      promptUninstallScan: () => true,
+      promptUninstallSelection,
+      validateMessage: (message) => { messages.push(message); },
+    });
+
+    const status = await DestroyOrchestrator.run({ command: 'uninstall', typeIds: [], path: path.join(__dirname, 'codify.json') }, reporter);
+
+    expect(status).toBe('declined');
+    expect(promptUninstallSelection).not.toHaveBeenCalled();
+    expect(messages).toContain('Codify found nothing on this machine that it can uninstall.');
   });
 
   it('codify destroy of a file without resources points to codify uninstall', async () => {
