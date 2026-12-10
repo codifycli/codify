@@ -155,4 +155,20 @@ describe('VariableResolver with remembered answers', () => {
     expect(store.get('template:@codify/astro', 'kind')).toBe('docs');
     expect(store.get('template:@codify/astro', 'projectName')).toBe('my-blog');
   });
+  it('uses the remembered answer for a blank answer and forgets blank remembered answers', async () => {
+    // A blank line remembered by an older version is dropped
+    store.set('template:@codify/astro', 'gitName', '\n');
+    const first = prompter({});
+    await new VariableResolver(first.prompt, [], undefined, undefined, store)
+      .resolveScope([variable({ name: 'gitName', default: 'Ada' })], scope);
+    expect(first.requests[0].default).toBe('Ada');
+    expect(store.get('template:@codify/astro', 'gitName')).toBeUndefined();
+
+    // A blank answer on the form keeps the remembered answer
+    store.set('template:@codify/astro', 'gitName', 'Grace');
+    const resolver = new VariableResolver(prompter({}).prompt, [], async () => ({ gitName: '\n' }), undefined, store);
+    await resolver.resolveScope([variable({ name: 'gitName' })], scope);
+    expect(resolver.resolved.map((r) => r.value)).toEqual(['Grace']);
+    expect(store.get('template:@codify/astro', 'gitName')).toBe('Grace');
+  });
 });

@@ -100,7 +100,8 @@ export interface VariableForm {
 /** Asks for all the fields of a form. Resolves the raw answers by variable name (missing or '' = use the default). */
 export type VariableFormPrompter = (form: VariableForm) => Promise<Record<string, unknown>>;
 
-const isEmptyAnswer = (answer: unknown) => answer === undefined || answer === '';
+// Blank text (spaces, a line break) counts as no answer: the default is used
+const isEmptyAnswer = (answer: unknown) => answer === undefined || (typeof answer === 'string' && answer.trim() === '');
 
 /**
  * Asks for the values of the variables of a config (or of a template) and applies them:
@@ -516,6 +517,12 @@ export class VariableResolver {
       return undefined;
     }
 
+    // A blank answer is never a useful default (older versions could remember the line break of an Enter)
+    if (isEmptyAnswer(value)) {
+      this.memory!.delete(scope.rememberKey!, variable.name);
+      return undefined;
+    }
+
     try {
       return coerceVariableValue(variable, value);
     } catch {
@@ -537,7 +544,7 @@ export class VariableResolver {
       defaultValue = undefined;
     }
 
-    if (defaultValue !== undefined && JSON.stringify(defaultValue) === JSON.stringify(value)) {
+    if (isEmptyAnswer(value) || (defaultValue !== undefined && JSON.stringify(defaultValue) === JSON.stringify(value))) {
       this.memory!.delete(scope.rememberKey!, variable.name);
     } else {
       this.memory!.set(scope.rememberKey!, variable.name, value);
@@ -564,7 +571,7 @@ export class VariableResolver {
       });
 
       // No answer: use the default
-      if ((answer === undefined || answer === '') && defaultValue !== undefined) {
+      if (isEmptyAnswer(answer) && defaultValue !== undefined) {
         return defaultValue;
       }
 

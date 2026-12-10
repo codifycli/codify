@@ -5,6 +5,7 @@ import React, { useMemo, useState } from 'react';
 import type { VariableForm, VariableFormField } from '../../../variables/variable-resolver.js';
 import { formatVariableValue } from '../../../variables/variable-values.js';
 import { ACCENT, KeyHints, MUTED, SUCCESS } from '../../theme.js';
+import { printable, withEnter } from '../widgets/enter-key.js';
 
 const GUTTER = 'gray';
 
@@ -89,7 +90,8 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
     onSubmit(Object.fromEntries(finalFields.filter((f) => current[f.name] !== undefined).map((f) => [f.name, current[f.name]])));
   };
 
-  useInput((input, key) => {
+  useInput((input, rawKey) => {
+    const key = withEnter(input, rawKey);
     if (!focused) {
       return;
     }
@@ -146,8 +148,8 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
     const text = answers[focused.name] === undefined ? '' : String(answers[focused.name]);
     if (key.backspace || key.delete) {
       setAnswers({ ...answers, [focused.name]: text.slice(0, -1) });
-    } else if (input && !key.ctrl && !key.meta) {
-      setAnswers({ ...answers, [focused.name]: text + input });
+    } else if (input && !key.ctrl && !key.meta && printable(input)) {
+      setAnswers({ ...answers, [focused.name]: text + printable(input) });
     }
   });
 

@@ -203,4 +203,19 @@ describe('VariableResolver with a form', () => {
 
     expect(formPrompter).not.toHaveBeenCalled();
   });
+  it('treats an Enter that arrives as a line feed as Enter, so a text field keeps its default', async () => {
+    const form = await formFor([variable({ name: 'gitName', default: 'Ada' }), variable({ name: 'gitEmail', default: 'ada@example.com' })]);
+    const onSubmit = vi.fn();
+    const { stdin } = render(<VariableFormPrompt form={form} onCancel={() => {}} onSubmit={onSubmit}/>);
+    await tick();
+
+    // Between two prompts the terminal is briefly out of raw mode: Enter reaches the form as "\n"
+    stdin.write('\n');
+    await tick();
+    stdin.write('\n');
+    await tick();
+
+    // Nothing typed: the defaults are used
+    expect(onSubmit).toHaveBeenCalledWith({});
+  });
 });
