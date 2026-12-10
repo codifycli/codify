@@ -27,6 +27,7 @@ import { RenderStatus, store } from '../store/index.js';
 import { PromptType, RenderEvent, Reporter } from './reporter.js';
 import chalk from 'chalk';
 import { describeDestroySelection, type DestroyItemsRequest, type DestroyItemsSelection } from '../../orchestrators/destroy-items.js';
+import { type UninstallCandidate, uninstallScanMessage } from '../../orchestrators/uninstall-scan.js';
 import type { BrowseItem, BrowseRequest } from '../../browse/browser.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
 import { type ApprovalMessage, approvalText, secretsApproval, templateCommandApproval } from '../template-command-formatter.js';
@@ -74,6 +75,7 @@ const ProgressLabelMapping = {
   [SubProcessName.GET_REQUIRED_PARAMETERS]: 'Getting required parameters',
   [SubProcessName.IMPORT_RESOURCE]: 'Importing resource',
   [SubProcessName.FIND_EXISTING_RESOURCES]: 'Finding existing resources',
+  [SubProcessName.SCAN_SYSTEM]: 'Scanning this machine',
   [SubProcessName.TEST_INITIALIZE_AND_VALIDATE]: 'Initializing and validating your configs',
   [SubProcessName.TEST_CHECKING_VM_INSTALLED]: 'Checking if VM is installed',
   [SubProcessName.TEST_STARTING_VM]: 'Starting VM',
@@ -287,6 +289,28 @@ export class DefaultReporter implements Reporter {
     ctx.log(`${request.resourceId}: remove -> ${describeDestroySelection(request, selection)}`);
 
     return selection;
+  }
+
+  async promptUninstallScan(): Promise<boolean | null> {
+    // The chat drives its own UI, and without a terminal there are no keys to read
+    if (this.embedded || !process.stdin.isTTY) {
+      return null;
+    }
+
+    return this.promptApproval(uninstallScanMessage());
+  }
+
+  async promptUninstallSelection(candidates: UninstallCandidate[]): Promise<string[]> {
+    const previousRenderState = this.getRenderState();
+    const selected = await this.showOnAlternateScreen(() => this.updateStateAndAwaitEvent<string[]>(
+      () => this.updateRenderState(RenderStatus.PROMPT_UNINSTALL_SELECTION, candidates),
+      RenderEvent.PROMPT_RESULT,
+    ));
+
+    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
+    ctx.log(`Uninstall -> ${selected.length > 0 ? selected.join(', ') : 'nothing'}`);
+
+    return selected;
   }
 
   async promptInput(prompt: string, error?: string, placeholder?: string): Promise<string> {

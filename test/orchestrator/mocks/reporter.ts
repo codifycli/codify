@@ -10,6 +10,7 @@ import type { VariablePromptRequest } from '../../../src/variables/variable-reso
 import { ResourceInfo } from '../../../src/entities/resource-info.js';
 import { FileModificationResult } from '../../../src/generators/index.js';
 import { ImportResult } from '../../../src/orchestrators/import.js';
+import type { UninstallCandidate } from '../../../src/orchestrators/uninstall-scan.js';
 import { prettyFormatPlan } from '../../../src/ui/plan-pretty-printer.js';
 import type { BrowseItem, BrowseRequest } from '../../../src/browse/browser.js';
 import type { TemplateCommandApprovalRequest } from '../../../src/templates/template-command-approval.js';
@@ -33,6 +34,9 @@ export interface MockReporterConfig {
   promptVariable?: (request: VariablePromptRequest) => Promise<unknown> | unknown;
   promptInput?: (prompt: string, error?: string | undefined) => Promise<string>
   promptInitResultSelection?: (availableTypes: string[]) => Promise<string[]> | string[];
+  // Not configured: codify uninstall without targets keeps its error (resolves null)
+  promptUninstallScan?: () => boolean | null;
+  promptUninstallSelection?: (candidates: UninstallCandidate[]) => Promise<string[]> | string[];
   hide?: () => void;
   displayImportResult?: (importResult: ImportResult, showConfigs: boolean) => Promise<void> | void;
   displayFileModifications?: (diff: { file: string; modification: FileModificationResult; }[]) => void,
@@ -63,6 +67,14 @@ export class MockReporter implements Reporter {
 
   async promptInitResultSelection(availableTypes: string[]): Promise<string[]> {
     return (await this.config?.promptInitResultSelection?.(availableTypes)) ?? [];
+  }
+
+  async promptUninstallScan(): Promise<boolean | null> {
+    return this.config?.promptUninstallScan?.() ?? null;
+  }
+
+  async promptUninstallSelection(candidates: UninstallCandidate[]): Promise<string[]> {
+    return (await this.config?.promptUninstallSelection?.(candidates)) ?? [];
   }
 
   async promptInput(prompt: string, error?: string | undefined): Promise<string> {

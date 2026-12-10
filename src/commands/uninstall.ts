@@ -22,12 +22,16 @@ Resources that can exist several times (ex: git repositories) are found on the s
 you pick the one to remove. A template removes every resource of the template; the answers
 given to its variables during the last install (3 days) are the defaults.
 
+Without arguments, Codify asks to scan this machine for what it can remove, then lists
+what it found with checkboxes (space ticks, enter confirms) and continues with the ticked ones.
+
 The plan is shown and has to be approved before anything is removed. To remove everything a
 codify file declares, use ${chalk.bold.bgMagenta(' codify destroy ')}.
 
 For more information, visit: https://codifycli.com/docs/commands/uninstall`
 
   static examples = [
+    '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> nvm',
     '<%= config.bin %> <%= command.id %> homebrew pyenv',
     '<%= config.bin %> <%= command.id %> @codify/python-data',

@@ -8,6 +8,7 @@ import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { DestroyItemSelector } from './destroy-items.js';
+import { UninstallScan } from './uninstall-scan.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { PromptType, Reporter } from '../ui/reporters/reporter.js';
@@ -43,8 +44,20 @@ export class DestroyOrchestrator {
   /** Returns how the destroy ended. The command maps it to the exit code. */
   static async run(args: DestroyArgs, reporter: Reporter): Promise<'declined' | 'destroyed' | 'failed' | 'no-changes'> {
     const allIds = args.typeIds?.filter(Boolean) ?? [];
-    if (args.command === 'uninstall' && allIds.length === 0) {
-      throw new Error('Name the resource types or templates to uninstall. Ex: codify uninstall nvm, codify uninstall @codify/python-data');
+
+    // codify uninstall without targets: scan the machine and let the user pick what to uninstall (interactive only)
+    const scanForTargets = args.command === 'uninstall' && allIds.length === 0;
+    if (scanForTargets) {
+      const approved = reporter.promptUninstallSelection ? (await reporter.promptUninstallScan?.()) ?? null : null;
+      if (approved === null) {
+        throw new Error('Name the resource types or templates to uninstall. Ex: codify uninstall nvm, codify uninstall @codify/python-data');
+      }
+
+      if (!approved) {
+        await reporter.hide();
+        await reporter.displayMessage('Nothing was scanned.');
+        return 'declined';
+      }
     }
 
     ctx.processStarted(ProcessName.PLAN)
@@ -58,6 +71,15 @@ export class DestroyOrchestrator {
       templateTargets: (resourceTypes) => allIds.filter((id) => DestroyOrchestrator.isTemplateName(id, resourceTypes)),
     }, reporter);
     const { pluginManager, project } = initializationResult;
+
+    if (scanForTargets) {
+      const picked = await DestroyOrchestrator.pickFromScan(initializationResult, reporter);
+      if (picked.length === 0) {
+        return 'declined';
+      }
+
+      allIds.push(...picked);
+    }
 
     const templateNames = new Set(project.source?.type === CodifySourceType.TEMPLATE
       ? sourceTemplates(project.source).map((t) => t.location)
@@ -132,6 +154,28 @@ export class DestroyOrchestrator {
     } finally {
       inhibitor?.stop();
     }
+  }
+
+  /**
+   * codify uninstall without targets: imports every resource type that can be destroyed here, lists what exists and
+   * resolves the types the user ticks (empty when nothing was found or ticked, after saying so).
+   */
+  private static async pickFromScan(initializationResult: InitializationResult, reporter: Reporter): Promise<string[]> {
+    const { pluginManager, resourceDefinitions } = initializationResult;
+    const candidates = await UninstallScan.scan(pluginManager, resourceDefinitions);
+    if (candidates.length === 0) {
+      await reporter.hide();
+      await reporter.displayMessage('Codify found nothing on this machine that it can uninstall.');
+      return [];
+    }
+
+    const picked = await reporter.promptUninstallSelection!(candidates);
+    if (picked.length === 0) {
+      await reporter.hide();
+      await reporter.displayMessage('Nothing selected.');
+    }
+
+    return picked;
   }
 
   /**
