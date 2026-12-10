@@ -38,10 +38,22 @@ import { SecretRedactor } from '../../utils/secret-redactor.js';
 import { type DiagnoseAnswer, type DiagnoseRequest, diagnoseQuestion } from '../../diagnose/diagnose-request.js';
 import { VerbosityLevel } from '../../utils/verbosity-level.js';
 
+// The terminal's alternate screen (like less, fzf or tmux): a separate screen without scrollback. Leaving it brings
+// back the normal screen as it was.
+const ENTER_ALTERNATE_SCREEN = '\u001B[?1049h\u001B[H';
+const EXIT_ALTERNATE_SCREEN = '\u001B[?1049l';
+// Set while a prompt is shown on the alternate screen
+let onAlternateScreen = false;
+
 // Set when the process exits on its own (Ink unmounts the app then too)
 let exiting = false;
 process.once('exit', () => {
   exiting = true;
+  // Never leave the terminal on the alternate screen (ex: the process is killed while a prompt is shown)
+  if (onAlternateScreen) {
+    process.stdout.write(EXIT_ALTERNATE_SCREEN);
+    onAlternateScreen = false;
+  }
 });
 
 const ProgressLabelMapping = {
@@ -197,10 +209,10 @@ export class DefaultReporter implements Reporter {
 
   async promptVariableForm(form: VariableForm): Promise<Record<string, unknown>> {
     const previousRenderState = this.getRenderState();
-    const answers = await this.updateStateAndAwaitEvent<null | Record<string, unknown>>(
+    const answers = await this.showOnAlternateScreen(() => this.updateStateAndAwaitEvent<null | Record<string, unknown>>(
       () => this.updateRenderState(RenderStatus.PROMPT_VARIABLE_FORM, form),
       RenderEvent.PROMPT_RESULT,
-    );
+    ));
 
     await this.updateRenderState(previousRenderState.status, previousRenderState.data);
     if (answers === null) {
@@ -238,10 +250,10 @@ export class DefaultReporter implements Reporter {
     }
 
     const previousRenderState = this.getRenderState();
-    const items = await this.updateStateAndAwaitEvent<BrowseItem[] | null>(
+    const items = await this.showOnAlternateScreen(() => this.updateStateAndAwaitEvent<BrowseItem[] | null>(
       () => this.updateRenderState(RenderStatus.PROMPT_BROWSER, request),
       RenderEvent.PROMPT_RESULT,
-    );
+    ));
 
     // Cancelled: only a message or the error follows, so the progress isn't shown again
     if (!items || items.length === 0) {
@@ -266,10 +278,10 @@ export class DefaultReporter implements Reporter {
     }
 
     const previousRenderState = this.getRenderState();
-    const selection = await this.updateStateAndAwaitEvent<DestroyItemsSelection>(
+    const selection = await this.showOnAlternateScreen(() => this.updateStateAndAwaitEvent<DestroyItemsSelection>(
       () => this.updateRenderState(RenderStatus.PROMPT_DESTROY_ITEMS, request),
       RenderEvent.PROMPT_RESULT,
-    );
+    ));
 
     await this.updateRenderState(previousRenderState.status, previousRenderState.data);
     ctx.log(`${request.resourceId}: remove -> ${describeDestroySelection(request, selection)}`);
@@ -414,10 +426,10 @@ export class DefaultReporter implements Reporter {
   private async promptParameterList(props: Omit<ParameterListProps, 'onCancel' | 'onSubmit'>): Promise<string[]> {
     const prevRenderState = this.getRenderState();
 
-    const values = await this.updateStateAndAwaitEvent<null | string[]>(
+    const values = await this.showOnAlternateScreen(() => this.updateStateAndAwaitEvent<null | string[]>(
       () => this.updateRenderState(RenderStatus.PROMPT_PARAMETER_LIST, props),
       RenderEvent.PROMPT_PARAMETER_LIST_RESULT,
-    );
+    ));
 
     // Cancelled (Ctrl+C): `codify install` / `apply` exit quietly, like closing the browser. Only a message or the error
     // follows, so the progress isn't shown again.
@@ -826,6 +838,39 @@ export class DefaultReporter implements Reporter {
 
     store.set(store.renderState, state);
     await committed;
+  }
+
+  /**
+   * Shows a prompt on the terminal's alternate screen, like less, fzf or tmux: full screen prompts (the browser, the
+   * values and variable forms, the destroy items list) don't leave their frames in the scrollback, can use the whole
+   * terminal and resizing can't leave copies behind. Ink's frame is cleared before each switch, so it never erases
+   * lines of the other screen; it renders nothing when the prompt is done and the caller shows what comes next on the
+   * normal screen. Only for the reporter's own app in a terminal (the chat owns its screen).
+   */
+  private async showOnAlternateScreen<T>(show: () => Promise<T>): Promise<T> {
+    const suspendTerminal = this.inkSuspendTerminal;
+    if (this.embedded || !suspendTerminal || !process.stdout.isTTY || onAlternateScreen) {
+      return show();
+    }
+
+    // Nothing of the live area (the spinners) is copied to the alternate screen
+    await this.hide();
+    // Ink flushes and erases its frame, the screen switches, then Ink draws again from scratch
+    await suspendTerminal(async () => {
+      process.stdout.write(ENTER_ALTERNATE_SCREEN);
+    });
+    onAlternateScreen = true;
+
+    try {
+      return await show();
+    } finally {
+      // Leave an empty frame behind: Ink's next frame on the normal screen starts where it left off
+      await this.hide();
+      await suspendTerminal(async () => {
+        process.stdout.write(EXIT_ALTERNATE_SCREEN);
+      });
+      onAlternateScreen = false;
+    }
   }
 
   // This is needed if we await any prompts. It makes the UI feel a lot more fluid since the await is no longer blocking

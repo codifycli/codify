@@ -110,7 +110,18 @@ For more information, visit: https://codifycli.com/docs/commands/settings`;
 
   private async showPage(): Promise<void> {
     const filePath = (Settings.filePath() ?? '').replace(os.homedir(), '~');
-    const app = render(React.createElement(SettingsScreen, { filePath }), { exitOnCtrlC: false });
+    const before = new Map(Settings.definitions.map((d) => [d.key, Settings.get(d.key as SettingKey)]));
+    // On the alternate screen, like less or fzf: closing the page brings back the terminal as it was
+    const app = render(React.createElement(SettingsScreen, { filePath }), { alternateScreen: true, exitOnCtrlC: false });
     await app.waitUntilExit();
+
+    // The page is gone with the screen: say what changed
+    for (const definition of Settings.definitions) {
+      const value = Settings.get(definition.key as SettingKey);
+      if (value !== before.get(definition.key)) {
+        const option = definition.options.find((o) => o.value === value);
+        console.log(`${chalk.green('✔')} ${definition.label}: ${option?.label ?? value}`);
+      }
+    }
   }
 }
