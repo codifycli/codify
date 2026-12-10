@@ -44,13 +44,29 @@ describe('Login orchestrator tests', () => {
       return checkPortStatus(config.loginServerPort);
     }, {}).toBeTruthy()
 
-    expect(openSpy).toBeCalledWith('https://dashboard.codifycli.com/auth/cli');
+    expect(openSpy).toBeCalledWith(expect.stringMatching(/^https:\/\/dashboard\.codifycli\.com\/auth\/cli\?state=[\da-f-]{36}$/));
+    const state = new URL(openSpy.mock.calls[0][0] as string).searchParams.get('state');
+
+    // Without the dashboard's origin, a request must carry the state of this run
+    const refused = await fetch(`http://localhost:${config.loginServerPort}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessToken: tempJWT, state: 'another-run' })
+    })
+    expect(refused.status).toBe(403);
+    expect(LoginHelper.get().isLoggedIn).to.be.false;
+
+    // The page the dashboard navigates to on Safari
+    const callback = await fetch(`http://localhost:${config.loginServerPort}/callback`);
+    expect(callback.headers.get('content-type')).toContain('text/html');
+    expect(await callback.text()).toContain('location.hash');
 
     const saveResponse = await fetch(`http://localhost:${config.loginServerPort}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         accessToken: tempJWT,
+        state,
       })
     })
 
@@ -61,6 +77,30 @@ describe('Login orchestrator tests', () => {
     })
 
     expect(() => checkPortStatus(config.loginServerPort)).to.throw
+  });
+
+  it('It accepts the dashboard without a state (older dashboards)', async () => {
+    await fakeLogout();
+    LoginOrchestrator.run();
+
+    await expect.poll(async () => checkPortStatus(config.loginServerPort), {}).toBeTruthy()
+
+    const withoutOrigin = await fetch(`http://localhost:${config.loginServerPort}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessToken: tempJWT })
+    })
+    expect(withoutOrigin.status).toBe(403);
+
+    const saveResponse = await fetch(`http://localhost:${config.loginServerPort}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: config.dashboardUrl },
+      body: JSON.stringify({ accessToken: tempJWT })
+    })
+
+    expect(saveResponse.ok).to.be.true;
+    expect(LoginHelper.get().isLoggedIn).to.be.true;
+    await expect.poll(async () => checkPortStatus(config.loginServerPort).catch(() => false), {}).toBe(false);
   });
 
   it('It will login via credentials (wrong credentials)', async () => {
