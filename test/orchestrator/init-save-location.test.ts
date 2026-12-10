@@ -40,9 +40,18 @@ describe('init save location', () => {
 
   it('asks again when the file already exists', async () => {
     fs.writeFileSync(path.join(dir, 'codify.jsonc'), '[]');
-    const { promptInput, reporter } = reporterAnswering('', 'other.jsonc');
+    const { promptInput, reporter } = reporterAnswering('codify.jsonc', 'other.jsonc');
     expect(await InitializeOrchestrator.promptSaveLocation(reporter)).toBe(path.join(dir, 'other.jsonc'));
     expect(promptInput).toHaveBeenCalledTimes(2);
-    expect((promptInput.mock.calls[1] as unknown[])[1]).toContain('already exists');
+    expect((promptInput.mock.calls[1] as unknown[])[1]).toContain('already exists. Type another file or folder');
+  });
+
+  it('defaults to the first free name when codify.jsonc is taken', async () => {
+    fs.writeFileSync(path.join(dir, 'codify.jsonc'), '[]');
+    fs.writeFileSync(path.join(dir, 'codify-2.jsonc'), '[]');
+    const { promptInput, reporter } = reporterAnswering('');
+    expect(await InitializeOrchestrator.promptSaveLocation(reporter)).toBe(path.join(dir, 'codify-3.jsonc'));
+    expect(promptInput).toHaveBeenCalledTimes(1);
+    expect((promptInput.mock.calls[0] as unknown[])[0]).toContain('codify-3.jsonc');
   });
 });
