@@ -123,7 +123,7 @@ type FormState = {
 const INDENT = '  ';
 const MAX_LABEL_WIDTH = 24;
 const SUGGEST_DEBOUNCE_MS = 120;
-const MAX_SUGGESTIONS = 20;
+const MAX_SUGGESTIONS = 30;
 // Suggestions are shown on this many rows under the field
 const SUGGESTION_ROWS = 1;
 // Keys that only identify the resource (shown in the header)
@@ -198,8 +198,6 @@ export function ParameterList(props: ParameterListProps) {
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
   // The field whose suggestions are being looked up: a spinner is shown in their place
   const [loadingKey, setLoadingKey] = useState<string | undefined>();
-  // How many suggestions fit on the rows under the field (Tab cycles through those)
-  const visibleSuggestions = useRef(0);
   const lookup = input && canHaveSuggestions(input, Boolean(suggest)) ? input : undefined;
 
   useEffect(() => {
@@ -372,7 +370,7 @@ export function ParameterList(props: ParameterListProps) {
         return;
       }
 
-      const count = Math.min(current.items.length, visibleSuggestions.current);
+      const count = current.items.length;
       const index = key.shift
         ? (current.index <= 0 ? count - 1 : current.index - 1)
         : (current.index + 1) % count;
@@ -494,8 +492,10 @@ export function ParameterList(props: ParameterListProps) {
   const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
   const isLoading = Boolean(input && loadingKey === input.key);
   const focusedIndent = (lines.find((l) => l.key === focused?.key)?.indent ?? 0) + 1;
-  const suggestionRows = shown ? layoutSuggestions(shown.items, suggestionRowWidth(formWidth, focusedIndent)) : [];
-  visibleSuggestions.current = suggestionRows.flat().length;
+  // Tab pages through the suggestions: the row shows the page of the highlighted one
+  const suggestionPages = shown ? pageSuggestions(shown.items, suggestionRowWidth(formWidth, focusedIndent)) : [];
+  const suggestionPage = suggestionPages.find((page) => page.some(({ idx }) => idx === shown!.index)) ?? suggestionPages[0];
+  const suggestionRows = suggestionPage ? [suggestionPage] : [];
   const shownLines = lines.flatMap((line): Line[] => {
     if (!focused || line.key !== focused.key) {
       return [line];
@@ -531,7 +531,7 @@ export function ParameterList(props: ParameterListProps) {
 
         const row = /-suggestions-(\d+)$/.exec(line.key);
         if (row && shown) {
-          return <SuggestionRow indent={line.indent} items={suggestionRows[Number(row[1])] ?? []} key={line.key} selected={shown.index} />;
+          return <SuggestionRow indent={line.indent} items={suggestionRows[Number(row[1])] ?? []} key={line.key} selected={shown.index} total={shown.items.length} />;
         }
 
         if (line.key.endsWith('-suggestion-keys')) {
@@ -799,20 +799,35 @@ function SuggestionsLoading(props: { indent: number }) {
   );
 }
 
-/** The suggestions on one row, as many as fit. The highlighted one (picked with Tab) is shown inverted. */
-function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item: string }>; selected: number }) {
-  const { indent, items, selected } = props;
+/**
+ * One page of suggestions. The highlighted one (picked with Tab) is shown inverted. Dim counts on each side say how many
+ * come before and after the page (Tab and Shift+Tab reach them).
+ */
+function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item: string }>; selected: number; total: number }) {
+  const { indent, items, selected, total } = props;
+  const before = items[0]?.idx ?? 0;
+  const after = total - before - items.length;
   return (
-    <Text>
+    <Text wrap="truncate-end">
       {' '.repeat(suggestionPrefix(indent))}
-      {items.map(({ idx, item }) => (
+      {before > 0 && <Text dimColor>{earlierLabel(before)}</Text>}
+      {items.map(({ idx, item }, i) => (
         <Text key={item}>
           {idx === selected ? <Text color="cyan" inverse>{item}</Text> : <Text>{item}</Text>}
-          {'  '}
+          {i < items.length - 1 || after > 0 ? '  ' : ''}
         </Text>
       ))}
+      {after > 0 && <Text dimColor>{laterLabel(after)}</Text>}
     </Text>
   );
+}
+
+function earlierLabel(count: number): string {
+  return `‹ ${count}  `;
+}
+
+function laterLabel(count: number): string {
+  return `${count} more ›`;
 }
 
 function suggestionPrefix(indent: number): number {
@@ -824,30 +839,38 @@ function suggestionRowWidth(columns: number, indent: number): number {
 }
 
 /**
- * Fills up to {@link SUGGESTION_ROWS} rows of the given width with suggestions, in order (best first). A suggestion
- * that doesn't fit ends the layout, so Tab never selects one that isn't shown.
+ * Splits the suggestions into pages that fit on a row of the given width, in order (best first). When they don't all
+ * fit, room is kept for the counts of the suggestions before and after the page. A suggestion longer than a row gets a
+ * page of its own (cut at the end of the row).
  */
-export function layoutSuggestions(items: string[], width: number, maxRows = SUGGESTION_ROWS): Array<Array<{ idx: number; item: string }>> {
-  const rows: Array<Array<{ idx: number; item: string }>> = [[]];
+export function pageSuggestions(items: string[], width: number): Array<Array<{ idx: number; item: string }>> {
+  // Each suggestion is followed by two spaces, except the last one of a row without a count after it
+  const fitsOnOneRow = items.reduce((sum, item) => sum + item.length + 2, 0) - 2 <= width;
+  if (fitsOnOneRow) {
+    return items.length > 0 ? [items.map((item, idx) => ({ idx, item }))] : [];
+  }
+
+  const room = width - earlierLabel(items.length).length - laterLabel(items.length).length;
+  const pages: Array<Array<{ idx: number; item: string }>> = [];
+  let page: Array<{ idx: number; item: string }> = [];
   let used = 0;
   for (const [idx, item] of items.entries()) {
     const itemWidth = item.length + 2;
-    const row = rows.at(-1)!;
-    if (row.length > 0 && used + itemWidth > width) {
-      if (rows.length === maxRows) {
-        break;
-      }
-
-      rows.push([{ idx, item }]);
-      used = itemWidth;
-      continue;
+    if (page.length > 0 && used + itemWidth > room) {
+      pages.push(page);
+      page = [];
+      used = 0;
     }
 
-    row.push({ idx, item });
+    page.push({ idx, item });
     used += itemWidth;
   }
 
-  return rows.filter((row) => row.length > 0);
+  if (page.length > 0) {
+    pages.push(page);
+  }
+
+  return pages;
 }
 
 function initialState(fields: ParameterListField[]): FormState {

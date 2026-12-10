@@ -2,7 +2,7 @@ import { Console } from 'node:console';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { layoutSuggestions, ParameterList, ParameterListResource, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
+import { pageSuggestions, ParameterList, ParameterListResource, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -369,32 +369,56 @@ describe('ParameterList', () => {
       expect(lines[lines.findIndex((l) => l.includes('Formulae')) + 1]).toContain('jq');
     });
 
-    it('shows one row of suggestions and only cycles through the ones shown', async () => {
+    it('pages through the suggestions with Tab and says how many there are on each side', async () => {
       const many = Array.from({ length: 20 }, (_, i) => `formula-${String(i).padStart(2, '0')}`);
       const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: async () => many });
 
       await type(stdin, 'f');
       await wait();
-      const lines = lastFrame()!.split('\n');
-      const field = lines.findIndex((l) => l.includes('Formulae'));
-      expect(lines[field + 1]).toContain('formula-00');
-      expect(lines[field + 2]).toContain('Tab next');
+      const row = () => lineAfter(lastFrame()!, 'Formulae')!;
+      const first = row().match(/formula-\d\d/g)!;
+      expect(first[0]).toBe('formula-00');
+      expect(first.length).toBeLessThan(many.length);
+      expect(row()).toContain(`${many.length - first.length} more ›`);
+      expect(row()).not.toContain('‹');
 
-      const shown = lines[field + 1].match(/formula-\d\d/g)!;
-      expect(shown.length).toBeLessThan(many.length);
-      // Shift+Tab from the start goes to the last suggestion shown, not the last one returned
+      // Tab past the last one shown moves on to the next page, highlighted first
+      for (let i = 0; i <= first.length; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await type(stdin, '\t');
+      }
+
+      const second = row().match(/formula-\d\d/g)!;
+      expect(second[0]).toBe(`formula-${String(first.length).padStart(2, '0')}`);
+      expect(row()).toContain(`‹ ${first.length}`);
+      expect(lineContaining(lastFrame()!, 'Formulae')).toContain(second[0]);
+
+      // Shift+Tab goes back to the previous page
       await type(stdin, KEYS.shiftTab);
-      expect(lineContaining(lastFrame()!, 'Formulae')).toContain(shown.at(-1));
+      expect(row().match(/formula-\d\d/g)).toEqual(first);
+      expect(lineContaining(lastFrame()!, 'Formulae')).toContain(first.at(-1));
+
+      // Shift+Tab from the first one wraps around to the last suggestion
+      for (let i = 0; i < first.length; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await type(stdin, KEYS.shiftTab);
+      }
+
+      expect(lineContaining(lastFrame()!, 'Formulae')).toContain('formula-19');
+      expect(row()).not.toContain('more ›');
     });
   });
 
-  it('lays suggestions out on the given number of rows', () => {
-    expect(layoutSuggestions(['aaaa', 'bbbb', 'cccc'], 12).map((row) => row.map(({ item }) => item))).toEqual([['aaaa', 'bbbb']]);
-    const rows = layoutSuggestions(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 12, 2);
-    expect(rows.map((row) => row.map(({ item }) => item))).toEqual([['aaaa', 'bbbb'], ['cccc', 'dddd']]);
-    expect(rows[1][0].idx).toBe(2);
-    // A suggestion longer than a row still shows
-    expect(layoutSuggestions(['a-very-long-formula-name'], 12)).toEqual([[{ idx: 0, item: 'a-very-long-formula-name' }]]);
+  it('splits suggestions into pages that fit on a row', () => {
+    const items = (pages: Array<Array<{ item: string }>>) => pages.map((page) => page.map(({ item }) => item));
+    // Everything fits: one page, no room kept for the counts
+    expect(items(pageSuggestions(['aaaa', 'bbbb'], 10))).toEqual([['aaaa', 'bbbb']]);
+    // Room is kept for "‹ 5  " and "5 more ›" (13 columns)
+    const pages = pageSuggestions(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 25);
+    expect(items(pages)).toEqual([['aaaa', 'bbbb'], ['cccc', 'dddd'], ['eeee']]);
+    expect(pages[1][0].idx).toBe(2);
+    // A suggestion longer than a row gets a page of its own
+    expect(items(pageSuggestions(['a-very-long-formula-name', 'jq'], 12))).toEqual([['a-very-long-formula-name'], ['jq']]);
   });
 });
 
