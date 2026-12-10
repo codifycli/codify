@@ -16,7 +16,7 @@ import { OsUtils } from '../utils/os-utils.js';
 import { spawnSafe } from '../utils/spawn.js';
 import { SudoUtils } from '../utils/sudo.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
-import { PluginError, prettyPrintError, ShellValidationError } from './errors.js';
+import { NothingSelectedError, PluginError, prettyPrintError, ShellValidationError } from './errors.js';
 
 export abstract class BaseCommand extends Command {
   static baseFlags = {
@@ -197,6 +197,14 @@ export abstract class BaseCommand extends Command {
   }
 
   protected async catch(err: Error): Promise<void> {
+    // The user cancelled a prompt (Ctrl+C in a form, nothing picked): not an error
+    if (err instanceof NothingSelectedError) {
+      await this.reporter?.hide();
+      console.log(err.message);
+      await this.trackCompleted('cancelled');
+      process.exit(0);
+    }
+
     await this.trackCompleted('failed', err);
 
     if (err instanceof PluginError && this.reporter) {
