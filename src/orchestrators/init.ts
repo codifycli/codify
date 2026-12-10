@@ -1,5 +1,6 @@
 import chalk from 'chalk';
 import { LinuxDistro, OS } from '@codifycli/schemas';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -63,7 +64,9 @@ export const InitializeOrchestrator = {
     const userSelectedTypes = await reporter.promptInitResultSelection([...new Set(flattenedResults.map((r) => r!.core.type))])
     ctx.log('Resource types were chosen to be imported.')
 
-    const locationToSave = args.path ?? await this.promptSaveLocation(reporter);
+    const locationToSave = args.path
+      ? await this.resolveSaveLocation(args.path)
+      : await this.promptSaveLocation(reporter);
     ctx.log(`Save results to ${locationToSave}`)
     await reporter.hide();
 
@@ -90,31 +93,41 @@ Enjoy!
   },
 
   async promptSaveLocation(reporter: Reporter): Promise<string> {
-    let locationToSave = '';
-    let input = '';
-    let isValidSaveLocation = false;
-    let error = false;
+    const defaultLocation = path.join(process.cwd(), 'codify.jsonc');
+    let error: string | undefined;
 
-    while (!isValidSaveLocation) {
-      input = (await reporter.promptInput(
-          `Where to save the new Codify configs? ${chalk.grey.dim(`(leave blank for ${tildify(process.cwd())}/codify.jsonc)`)}`,
-          error ? `Invalid location: ${input} already exists` : undefined,
-          `${tildify(process.cwd())}/codify.jsonc`)
-      )
-      input = input ?? `${process.cwd()}/codify.jsonc`;
+    while (true) {
+      const input = (await reporter.promptInput(
+        `Where to save the new Codify configs? ${chalk.grey.dim(`(leave blank for ${tildify(defaultLocation)})`)}`,
+        error,
+        tildify(defaultLocation),
+      ))?.trim();
 
-      locationToSave = path.resolve(untildify(resolvePathWithVariables(input)));
-
-      try {
-        isValidSaveLocation = !(await FileUtils.fileExists(locationToSave));
-        error = !isValidSaveLocation;
-      } catch {
-        isValidSaveLocation = false;
-        error = true;
+      // eslint-disable-next-line no-await-in-loop
+      const locationToSave = await this.resolveSaveLocation(input || defaultLocation);
+      // eslint-disable-next-line no-await-in-loop
+      if (!(await this.pathExists(locationToSave))) {
+        return locationToSave;
       }
-    }
 
-    return locationToSave;
+      error = `Invalid location: ${tildify(locationToSave)} already exists`;
+    }
+  },
+
+  /** A directory means a codify.jsonc inside it. */
+  async resolveSaveLocation(input: string): Promise<string> {
+    const location = path.resolve(untildify(resolvePathWithVariables(input)));
+    const isDirectory = await fs.stat(location).then((s) => s.isDirectory(), () => false);
+    return isDirectory ? path.join(location, 'codify.jsonc') : location;
+  },
+
+  async pathExists(location: string): Promise<boolean> {
+    try {
+      await fs.lstat(location);
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   filterByOperatingSystemAndDistro(typeId: string, resourceDefinitions: ResourceDefinitionMap, linuxDistro?: LinuxDistro): boolean {
