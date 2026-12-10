@@ -42,7 +42,7 @@ export function needsTerminalQuery(env: NodeJS.ProcessEnv = process.env, setting
  * The colors of the terminal UI. On a dark background they are the terminal's own colors. On a light one the
  * terminal's cyan, yellow and green are too pale to read on white (around 3:1 in Terminal.app, worse in iTerm2) and
  * faint text is a light gray, so darker shades are used instead (each at least 5:1 on white) and metadata is a dark
- * gray (12.6:1) instead of faint. They are live bindings: `applyPalette` changes them for every importer.
+ * gray (6.4:1) instead of faint. They are live bindings: `applyPalette` changes them for every importer.
  */
 
 /** The accent (teal, from the logo): pointers, selection, focused rows and badges */
@@ -67,12 +67,12 @@ export function applyPalette(isLight: boolean): void {
   HEADING = isLight ? '#8b1d8b' : 'magenta';
   WARNING = isLight ? '#8a5a00' : 'yellow';
   SUCCESS = isLight ? '#1a7f37' : 'green';
-  MUTED_COLOR = isLight ? '#333333' : undefined;
+  MUTED_COLOR = isLight ? '#5f5f5f' : undefined;
   MUTED = isLight ? { color: MUTED_COLOR } : { dimColor: true };
   MUTED_BORDER = isLight ? { borderColor: MUTED_COLOR } : { borderDimColor: true };
   lightStyles = isLight
     ? {
-      cyan: ACCENT, dim: '#333333', gray: '#333333', green: SUCCESS, grey: '#333333', magenta: HEADING,
+      cyan: ACCENT, dim: '#5f5f5f', gray: '#5f5f5f', green: SUCCESS, grey: '#5f5f5f', magenta: HEADING,
       yellow: WARNING, yellowBright: WARNING,
     }
     : null;
