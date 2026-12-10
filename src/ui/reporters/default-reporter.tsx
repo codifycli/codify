@@ -188,6 +188,17 @@ export class DefaultReporter implements Reporter {
   }
 
   async promptPressKeyToContinue(message?: string): Promise<void> {
+    // During an apply the prompt goes in the progress view, under the resource that asks, so it stays clear which
+    // resource waits and the progress doesn't disappear
+    if (this.getRenderState().status === RenderStatus.PROGRESS) {
+      await this.updateStateAndAwaitEvent<void>(
+        () => store.set(store.pressKeyPrompt, { message }),
+        RenderEvent.PROMPT_RESULT,
+      );
+      store.set(store.pressKeyPrompt, null);
+      return;
+    }
+
     const previousRenderState = this.getRenderState();
 
     await this.updateStateAndAwaitEvent<boolean>(

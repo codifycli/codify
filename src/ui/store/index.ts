@@ -79,6 +79,11 @@ export const store = new class {
   commandPreview = new Atom<string[] | null>(null)
   /** Resources the plan changes: the progress view shows how many of them are done */
   planChanges = new Atom(0)
+  /**
+   * A plugin waits for the user to do something by hand (press-key-to-continue request) during an apply: the progress
+   * view shows the message under the resource being applied. Undefined message = a prompt without a message.
+   */
+  pressKeyPrompt = new Atom<{ message?: string } | null>(null)
 
   get<Value>(atom: Atom<Value>): Value {
     return atom.get();

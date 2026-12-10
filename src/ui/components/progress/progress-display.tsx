@@ -8,7 +8,7 @@ import { formatDuration } from '../../../utils/duration.js';
 import { VerbosityLevel } from '../../../utils/verbosity-level.js';
 import { RenderEvent } from '../../reporters/reporter.js';
 import { store, useAtomValue } from '../../store/index.js';
-import { ACCENT, KeyHints } from '../../theme.js';
+import { ACCENT, KeyHints, STEP_QUESTION } from '../../theme.js';
 import Spinner from './spinner.js';
 
 export enum ProgressStatus {
@@ -42,13 +42,20 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const slowResource = useAtomValue(store.slowResource);
   const commandPreview = useAtomValue(store.commandPreview);
   const planChanges = useAtomValue(store.planChanges);
+  const pressKeyPrompt = useAtomValue(store.pressKeyPrompt);
   const canAttach = Boolean(slowResource?.command?.acceptsInput);
   const canStop = Boolean(slowResource?.command?.canStop);
 
   const isApplyOrDestroy = progress?.name === ProcessName.APPLY || progress?.name === ProcessName.DESTROY;
 
-  useInput((input) => {
-    if (!isApplyOrDestroy) return;
+  useInput((input, key) => {
+    // Ctrl+C cancels the run (DefaultComponent), it doesn't answer the prompt
+    if (pressKeyPrompt && !(key.ctrl && input === 'c')) {
+      emitter.emit(RenderEvent.PROMPT_RESULT);
+      return;
+    }
+
+    if (!isApplyOrDestroy || pressKeyPrompt) return;
     if (input === 'p' && !passwordSaved) {
       emitter.emit(RenderEvent.SUDO_PASSWORD_TOGGLE);
     }
@@ -79,10 +86,14 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
     }
     <Box flexDirection="column" marginLeft={2}>
       <SubProgressDisplay subProgresses={subProgresses}/>
-      {isApplyOrDestroy && slowResource && !isVerbose && <SlowResourcePreview state={slowResource} />}
+      {pressKeyPrompt && <WaitingForUser message={pressKeyPrompt.message} />}
+      {isApplyOrDestroy && slowResource && !isVerbose && !pressKeyPrompt && <SlowResourcePreview state={slowResource} />}
       {commandPreview && !isVerbose && <CommandPreview commands={commandPreview} />}
     </Box>
-    {isApplyOrDestroy && (
+    {pressKeyPrompt && (
+      <Box marginTop={1}><KeyHints hints={[['any key', 'continue'], ['ctrl+c', 'cancel']]} /></Box>
+    )}
+    {isApplyOrDestroy && !pressKeyPrompt && (
       <Box flexDirection="row" gap={2} marginTop={1}>
         <KeyHints hints={[
           ...(passwordSaved ? [] : [['p', 'enter sudo password'] as [string, string]]),
@@ -165,6 +176,24 @@ export function SlowResourcePreview(props: { state: SlowResourceState }) {
   return <Box flexDirection="column" marginLeft={2}>
     {lines.map((line, idx) => <Text dimColor key={idx} wrap="truncate-end">{line}</Text>)}
     {caption}
+  </Box>
+}
+
+/**
+ * A resource waits for the user (a press-key-to-continue request): what to do, under the resource's row, in yellow so
+ * it stands out from the dim command preview it replaces. The message comes from the plugin as written.
+ */
+export function WaitingForUser(props: { message?: string }) {
+  return <Box flexDirection="column" marginLeft={2} marginTop={1}>
+    <Text><Text color="yellow">{STEP_QUESTION}</Text>{'  '}<Text bold color="yellow">Waiting for you</Text></Text>
+    {props.message && <Box
+      borderBottom={false}
+      borderDimColor
+      borderRight={false}
+      borderStyle="single"
+      borderTop={false}
+      paddingLeft={2}
+    ><Text wrap="wrap">{props.message}</Text></Box>}
   </Box>
 }
 
