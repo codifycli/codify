@@ -24,7 +24,7 @@ export function isLightBackground(env: NodeJS.ProcessEnv = process.env, setting:
 /**
  * The colors of the terminal UI. On a dark background they are the terminal's own colors. On a light one the
  * terminal's cyan, yellow and green are too pale to read on white (around 3:1 in Terminal.app, worse in iTerm2) and
- * faint text is a light gray, so darker shades are used instead (each at least 5:1 on white, the gray 7:1) and metadata is a
+ * faint text is a light gray, so darker shades are used instead (each at least 5:1 on white, the gray 9.7:1) and metadata is a
  * readable gray instead of faint.
  */
 const isLight = isLightBackground();
@@ -38,7 +38,7 @@ export const WARNING = isLight ? '#8a5a00' : 'yellow';
 /** Create, success */
 export const SUCCESS = isLight ? '#1a7f37' : 'green';
 /** Metadata (descriptions, sources, hints). Faint on dark backgrounds, gray on light ones. */
-export const MUTED_COLOR = isLight ? '#555555' : undefined;
+export const MUTED_COLOR = isLight ? '#444444' : undefined;
 
 /** Props for an Ink `<Text>` with metadata: `<Text {...MUTED}>` instead of `<Text dimColor>` */
 export const MUTED: { color?: string; dimColor?: boolean } = isLight ? { color: MUTED_COLOR } : { dimColor: true };
