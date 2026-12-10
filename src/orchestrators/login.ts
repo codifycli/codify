@@ -1,4 +1,4 @@
-import { chalk } from '../ui/palette.js';
+import { randomUUID } from 'node:crypto';
 
 import { DashboardApiClient } from '../api/dashboard/index.js';
 import { config } from '../config.js';
@@ -7,13 +7,17 @@ import { LoginHelper } from '../connect/login-helper.js';
 import { ajv } from '../utils/ajv.js';
 import open from '../utils/open.js';
 import { registerKillListeners } from '../utils/register-kill-listeners.js';
+import { chalk } from '../ui/palette.js';
 
 const schema = {
   type: 'object',
   properties: {
     accessToken: {
       type: 'string',
-    }
+    },
+    state: {
+      type: 'string',
+    },
   },
   additionalProperties: false,
   required: ['accessToken'],
@@ -55,15 +59,23 @@ export class LoginOrchestrator {
   }
 
   private static async loginViaBrowser() {
+    // Sent to the dashboard and back: only requests that carry it can log in from a page other than the dashboard
+    // (the callback page below), so other websites can't log the CLI into their account
+    const state = randomUUID();
     const router = new Router();
     const received = new Promise<void>((resolve, reject) => {
       router.post('/', async (req, res) => {
         try {
-          const body = req.body as { accessToken: string };
+          const body = req.body as { accessToken: string; state?: string };
 
           if (!ajv.validate(schema, body)) {
             console.error(chalk.red('Received invalid credentials. Please submit a support ticket'))
             return res.status(400).json({ message: ajv.errorsText() })
+          }
+
+          const fromDashboard = config.corsAllowedOrigins.includes(req.header('origin') ?? '');
+          if ((!fromDashboard || body.state !== undefined) && body.state !== state) {
+            return res.status(403).json({ message: 'This sign-in link is for another run of codify login. Run codify login again.' })
           }
 
           console.log(chalk.green('\nSuccessfully received sign-in credentials...'))
@@ -77,6 +89,16 @@ export class LoginOrchestrator {
           reject(error);
         }
       });
+
+      // Safari doesn't let the dashboard (https) call this server with fetch (mixed content), so the dashboard opens
+      // this page instead, with the token in the fragment (never sent over the network or kept in history), and the
+      // page posts it from this server's own origin
+      router.get('/callback', (_req, res) => {
+        res.raw.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.raw.setHeader('Cache-Control', 'no-store');
+        res.raw.setHeader('Referrer-Policy', 'no-referrer');
+        res.raw.end(CALLBACK_PAGE);
+      });
     });
 
     const server = createHttpApp(router, { corsOrigins: config.corsAllowedOrigins });
@@ -89,13 +111,69 @@ export class LoginOrchestrator {
       process.exit(1);
     }
 
+    const url = `${config.dashboardUrl}/auth/cli?state=${state}`;
     console.log(
       `Opening CLI auth page...
-Manually open it here: ${config.dashboardUrl}/auth/cli`
+Manually open it here: ${url}`
     )
-    open(`${config.dashboardUrl}/auth/cli`);
+    open(url);
 
     await received;
     server.close(() => {});
   }
 }
+
+const CALLBACK_PAGE = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codify CLI sign-in</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; min-height: 100vh;
+    align-items: center; justify-content: center; margin: 0; background: #fafafa; color: #09090b; }
+  main { max-width: 380px; text-align: center; padding: 24px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { color: #52525b; font-size: 14px; line-height: 1.5; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Signing in to the Codify CLI…</h1>
+  <p id="message">Please wait.</p>
+</main>
+<script>
+(async () => {
+  const params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+  const show = (title, message) => {
+    document.getElementById('title').textContent = title;
+    document.getElementById('message').textContent = message;
+  };
+
+  const accessToken = params.get('token');
+  if (!accessToken) {
+    show('Nothing to sign in with', 'Run codify login again.');
+    return;
+  }
+
+  try {
+    const response = await fetch('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessToken, state: params.get('state') ?? '' }),
+    });
+    if (response.ok) {
+      show("You're signed in", 'You can close this tab and go back to your terminal.');
+    } else {
+      const { message } = await response.json().catch(() => ({}));
+      show('Error saving credentials', message ?? 'Run codify login again.');
+    }
+  } catch {
+    show('Error saving credentials', 'Make sure codify login is still running, then run it again.');
+  }
+})();
+</script>
+</body>
+</html>
+`;
