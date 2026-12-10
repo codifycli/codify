@@ -13,6 +13,7 @@ import { Reporter } from '../ui/reporters/reporter.js';
 import { FileUtils } from '../utils/file.js';
 import { resolvePathWithVariables, tildify, untildify } from '../utils/index.js';
 import { ShellUtils } from '../utils/shell.js';
+import { IMPORT_CONCURRENCY, mapConcurrent } from '../utils/map-concurrent.js';
 import { removeSupersededTypes } from '../utils/superseded-types.js';
 
 export interface InitArgs {
@@ -49,7 +50,7 @@ export const InitializeOrchestrator = {
     );
 
     // The commands the imports run are previewed under the spinner, like a plan's
-    const importResults = await pluginManager.previewCommands(() => Promise.all(typeIdsToImport.map(async (typeId) => {
+    const importResults = await pluginManager.previewCommands(() => mapConcurrent(typeIdsToImport, IMPORT_CONCURRENCY, async (typeId) => {
       try {
         return await pluginManager.importResource({
           core: { type: typeId },
@@ -58,7 +59,7 @@ export const InitializeOrchestrator = {
       } catch {
         return null;
       }
-    })))
+    }))
     ctx.subprocessFinished(SubProcessName.IMPORT_RESOURCE)
 
     const flattenedResults = importResults.filter(Boolean).flatMap(p => p?.result).filter(Boolean)

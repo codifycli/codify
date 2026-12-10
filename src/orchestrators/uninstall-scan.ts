@@ -7,6 +7,7 @@ import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.
 import { parameterLabel } from '../ui/parameter-label.js';
 import type { ApprovalMessage } from '../ui/template-command-formatter.js';
 import { ShellUtils } from '../utils/shell.js';
+import { IMPORT_CONCURRENCY, mapConcurrent } from '../utils/map-concurrent.js';
 import { removeSupersededTypes } from '../utils/superseded-types.js';
 import { InitializeOrchestrator } from './init.js';
 
@@ -53,7 +54,8 @@ export const UninstallScan = {
     const types = await UninstallScan.scannableTypes(resourceDefinitions);
 
     const results = await ctx.subprocess(SubProcessName.SCAN_SYSTEM, () => pluginManager.previewCommands(() =>
-      Promise.all(types.map(async (type) => {
+      // Not all at once: each pending request holds listeners on the plugin process (MaxListenersExceededWarning)
+      mapConcurrent(types, IMPORT_CONCURRENCY, async (type) => {
         try {
           // Resources that can't be imported (ex: alias) can still list their instances (empty for single ones)
           const response = resourceDefinitions.get(type)?.import?.disabled
@@ -64,7 +66,7 @@ export const UninstallScan = {
           ctx.debug(`Unable to scan for ${type}: ${error}`);
           return { type, found: [] };
         }
-      }))
+      })
     ));
 
     return results

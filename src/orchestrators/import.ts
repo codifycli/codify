@@ -18,6 +18,7 @@ import { prettyFormatFileDiff } from '../ui/file-diff-pretty-printer.js';
 import { PromptType, Reporter } from '../ui/reporters/reporter.js';
 import { FileUtils } from '../utils/file.js';
 import { groupBy, sleep } from '../utils/index.js';
+import { IMPORT_CONCURRENCY, mapConcurrent } from '../utils/map-concurrent.js';
 import { removeSupersededTypes } from '../utils/superseded-types.js';
 import { wildCardMatch } from '../utils/wild-card-match.js';
 import { LoginOrchestrator } from './login.js';
@@ -76,7 +77,7 @@ export class ImportOrchestrator {
     );
 
     // The commands the imports run are previewed under the spinner, like a plan's
-    const importResults = await pluginManager.previewCommands(() => Promise.all(typeIdsToImport.map(async (typeId) => {
+    const importResults = await pluginManager.previewCommands(() => mapConcurrent(typeIdsToImport, IMPORT_CONCURRENCY, async (typeId) => {
       try {
         return await pluginManager.importResource({
           core: { type: typeId },
@@ -85,7 +86,7 @@ export class ImportOrchestrator {
       } catch {
         return null;
       }
-    })))
+    }))
 
     ctx.subprocessFinished(SubProcessName.IMPORT_RESOURCE);
 
