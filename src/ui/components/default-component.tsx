@@ -48,11 +48,12 @@ export function DefaultComponent(props: {
   const { status: renderStatus, data: renderData } = renderState;
   const { stdout, write } = useStdout();
 
-  // The reporter's app doesn't exit on Ctrl+C by itself (exitOnCtrlC: false): the values form and the browser cancel
-  // with it. Elsewhere it exits like before (the reporter then exits the process). Not while nothing is shown, so the
+  // The reporter's app doesn't exit on Ctrl+C by itself (exitOnCtrlC: false): the values form, the variable form and the
+  // browser cancel with it. Elsewhere it exits like before (the reporter then exits the process). Not while nothing is shown, so the
   // terminal stays out of raw mode and Ctrl+C is a plain SIGINT there.
   const { exit } = useApp();
-  const cancelsWithCtrlC = renderStatus === RenderStatus.PROMPT_PARAMETER_LIST || renderStatus === RenderStatus.PROMPT_BROWSER;
+  const cancelsWithCtrlC = renderStatus === RenderStatus.PROMPT_PARAMETER_LIST || renderStatus === RenderStatus.PROMPT_BROWSER
+    || renderStatus === RenderStatus.PROMPT_VARIABLE_FORM;
   useInput((input, key) => {
     if (key.ctrl && input === 'c') exit();
   }, { isActive: !cancelsWithCtrlC && renderStatus !== RenderStatus.NOTHING });

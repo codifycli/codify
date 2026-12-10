@@ -228,10 +228,13 @@ export class DefaultReporter implements Reporter {
       RenderEvent.PROMPT_RESULT,
     ));
 
-    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
+    // Cancelled (Ctrl+C or Esc): the command prints "Cancelled." and exits quietly, like the values form
     if (answers === null) {
-      throw new Error('Cancelled: the variables were not provided');
+      await this.hide();
+      throw new NothingSelectedError('Cancelled.');
     }
+
+    await this.updateRenderState(previousRenderState.status, previousRenderState.data);
 
     const sensitive = new Set(form.fields(answers).filter((f) => f.sensitive).map((f) => f.name));
     for (const [name, value] of Object.entries(answers)) {

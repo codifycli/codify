@@ -23,7 +23,7 @@ type Answers = Record<string, unknown>;
  *   │
  *   ○  port  3000
  *   │
- *   ╰  ↑↓ move · enter next · esc cancel
+ *   ╰  ↑↓ move · enter next · ctrl+c cancel (esc too)
  *
  * Questions show the label of the variable (or its name). The name is shown next to the focused question: it's the
  * identifier used by the config and --var. Answered fields collapse to one line and can be edited again at any time. Fields appear and disappear as the answers
@@ -94,7 +94,7 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
       return;
     }
 
-    if (key.escape) {
+    if (key.escape || (key.ctrl && input === 'c')) {
       onCancel();
       return;
     }
@@ -327,7 +327,7 @@ function typeLabel(field: VariableFormField): string {
 
 function hints(field: VariableFormField | undefined, isLast: boolean): Array<[key: string, action: string]> {
   const next: [string, string] = ['enter', isLast ? 'continue' : 'next'];
-  const cancel: [string, string] = ['esc', 'cancel'];
+  const cancel: [string, string] = ['ctrl+c', 'cancel'];
   switch (field?.valueType) {
     case VariableValueType.ENUM:
     case VariableValueType.BOOLEAN: {
