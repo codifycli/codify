@@ -84,6 +84,7 @@ const ProgressLabelMapping = {
 
 export class DefaultReporter implements Reporter {
   private renderEmitter = new EventEmitter();
+  private inputPromptCount = 0;
   private inkWrite: ((data: string) => void) | null = null;
   private progressState: ProgressState | null = null
   private sudoPasswordSubmittedCallback: ((password: string) => Promise<boolean>) | null = null;
@@ -291,7 +292,8 @@ export class DefaultReporter implements Reporter {
 
   async promptInput(prompt: string, error?: string, placeholder?: string): Promise<string> {
     return this.updateStateAndAwaitEvent<string>(
-      () => this.updateRenderState(RenderStatus.PROMPT_INPUT, { prompt, error, placeholder }),
+      // A new id each time: the field starts empty again when the question is asked again (ex: after an error)
+      () => this.updateRenderState(RenderStatus.PROMPT_INPUT, { error, id: ++this.inputPromptCount, placeholder, prompt }),
       RenderEvent.PROMPT_RESULT,
     )
   }

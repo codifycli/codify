@@ -105,15 +105,13 @@ Enjoy!
   },
 
   async promptSaveLocation(reporter: Reporter): Promise<string> {
-    const defaultLocation = path.join(process.cwd(), 'codify.jsonc');
+    // A blank answer always works: codify.jsonc, or the first free codify-N.jsonc next to it
+    const defaultLocation = await this.freeLocation(process.cwd());
+    const question = `Where to save the new Codify configs? ${chalk.grey.dim(`(leave blank for ${tildify(defaultLocation)})`)}`;
     let error: string | undefined;
 
     while (true) {
-      const input = (await reporter.promptInput(
-        `Where to save the new Codify configs? ${chalk.grey.dim(`(leave blank for ${tildify(defaultLocation)})`)}`,
-        error,
-        tildify(defaultLocation),
-      ))?.trim();
+      const input = (await reporter.promptInput(question, error, tildify(defaultLocation)))?.trim();
 
       // eslint-disable-next-line no-await-in-loop
       const locationToSave = await this.resolveSaveLocation(input || defaultLocation);
@@ -122,7 +120,18 @@ Enjoy!
         return locationToSave;
       }
 
-      error = `Invalid location: ${tildify(locationToSave)} already exists`;
+      error = `${tildify(locationToSave)} already exists. Type another file or folder, or leave blank for ${tildify(defaultLocation)}.`;
+    }
+  },
+
+  /** codify.jsonc in the directory, or codify-2.jsonc, codify-3.jsonc... when it is taken */
+  async freeLocation(directory: string): Promise<string> {
+    for (let n = 1; ; n++) {
+      const location = path.join(directory, n === 1 ? 'codify.jsonc' : `codify-${n}.jsonc`);
+      // eslint-disable-next-line no-await-in-loop
+      if (!(await this.pathExists(location))) {
+        return location;
+      }
     }
   },
 
