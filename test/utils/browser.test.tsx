@@ -1,5 +1,6 @@
 import { Console } from 'node:console';
 import React from 'react';
+import stringWidth from 'string-width';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, TemplateSummary } from '../../src/api/dashboard/types.js';
@@ -227,6 +228,21 @@ describe('BrowserPrompt', () => {
     stdin.write(ENTER);
     await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith([{ kind: 'setup', setup: setups[0] }]), WAIT);
   });
+  it('keeps rows within the terminal in select mode', async () => {
+    const long = 'Installs this tool and keeps going with a description much longer than the terminal is wide, so it is cut';
+    const { lastFrame, stdin, waitForFrame } = await setup(async () => listing, undefined, {
+      kinds: ['resource'],
+      searchResources: async () => ({ popular: [], resources: [resource('apt', { description: long }), resource('dnf', { description: long })], searched: false }),
+    });
+
+    stdin.write(CTRL_T);
+    await waitForFrame('Selecting');
+    // The checkbox used to shrink to nothing while still drawn: the row was a column too wide and wrapped
+    const lines = lastFrame()!.split('\n');
+    expect(Math.max(...lines.map((line) => stringWidth(line)))).toBeLessThanOrEqual(100);
+    expect(lines.filter((line) => line.trim() === '…')).toEqual([]);
+  });
+
   it('picks several templates and resources in select mode, across tabs, and applies them in order', async () => {
     const setups: DocumentSummary[] = [
       { id: 'work', isDefault: true, name: 'Work laptop', owned: true, ownerName: null, resources: ['nvm'], updatedAt: null },
