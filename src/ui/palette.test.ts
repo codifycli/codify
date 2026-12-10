@@ -22,8 +22,8 @@ describe('palette', () => {
   it('uses darker shades and a gray instead of faint text on light backgrounds', async () => {
     const palette = await loadPalette('light');
     expect(palette.ACCENT).toBe('#00727a');
-    expect(palette.MUTED).toEqual({ color: '#444444' });
-    expect(palette.muted(true)).toEqual({ color: '#444444' });
+    expect(palette.MUTED).toEqual({ color: '#333333' });
+    expect(palette.muted(true)).toEqual({ color: '#333333' });
 
     const styled = palette.chalk.dim('a') + palette.chalk.yellow('b') + palette.chalk.white('c');
     expect(styled).not.toContain('\u001B[2m');
