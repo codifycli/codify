@@ -218,4 +218,35 @@ describe('VariableResolver with a form', () => {
     // Nothing typed: the defaults are used
     expect(onSubmit).toHaveBeenCalledWith({});
   });
+  it('fills in the previous answers, which can be kept with Enter or deleted', async () => {
+    const field = (name: string, remembered: unknown, dflt?: unknown) => ({ name, scope: [], valueType: 'text', default: dflt, remembered, sensitive: false, implicit: false });
+    const form: VariableForm = {
+      scope: [],
+      location: 'template @codify/github',
+      fields: () => [field('gitName', 'Ada'), field('projectDirectory', '~/code/site', '~/projects/site')] as never,
+      initialAnswers: { gitName: 'Ada', projectDirectory: '~/code/site' },
+      validate: () => undefined,
+    };
+    const onSubmit = vi.fn();
+    const { lastFrame, stdin } = render(<VariableFormPrompt form={form} onCancel={() => {}} onSubmit={onSubmit}/>);
+    await tick();
+
+    let frame = plain(lastFrame());
+    expect(frame).toMatch(/Ada\s+last used/);
+    expect(frame).toContain('~/code/site  last used');
+
+    // Enter keeps the name. Ctrl+U deletes the directory: its default shows again.
+    stdin.write(KEY.enter);
+    await tick();
+    stdin.write('\u0015');
+    await tick();
+    frame = plain(lastFrame());
+    expect(frame).not.toContain('~/code/site');
+    expect(frame).toContain('~/projects/site');
+
+    stdin.write(KEY.enter);
+    await tick();
+    expect(onSubmit).toHaveBeenCalledWith({ gitName: 'Ada', projectDirectory: '' });
+  });
+
 });

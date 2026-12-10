@@ -79,7 +79,11 @@ export interface SavedReferences {
 export type VariablePrompter = (request: VariablePromptRequest) => Promise<unknown>;
 
 /** A variable shown in a {@link VariableForm} */
-export type VariableFormField = Omit<VariablePromptRequest, 'error'>;
+export type VariableFormField = Omit<VariablePromptRequest, 'error' | 'remembered'> & {
+  // The answer of a previous run (see RememberedAnswers). The form starts with it filled in, so it can be edited or
+  // deleted; default is the default of the variable.
+  remembered?: VariableValue;
+};
 
 /**
  * All of the variables of a file (or of a template) that need a value, asked on a single screen. The fields depend on
@@ -93,6 +97,8 @@ export interface VariableForm {
   location: string;
   /** The fields to show for the answers, in the order they are asked */
   fields(answers: Record<string, unknown>): VariableFormField[];
+  /** The answers the form starts with: the remembered answers of the fields that are shown with them */
+  initialAnswers: Record<string, unknown>;
   /** Why an answer isn't valid, or undefined. An empty answer (undefined or '') uses the default of the variable. */
   validate(name: string, answer: unknown, answers: Record<string, unknown>): string | undefined;
 }
@@ -322,6 +328,7 @@ export class VariableResolver {
       scope: scope.labels,
       location: scope.location,
       fields: (answers) => fields(answers).map((f) => f.field),
+      initialAnswers: VariableResolver.initialAnswers((answers) => fields(answers).map((f) => f.field)),
       validate(name, answer, answers) {
         const field = fields(answers).find((f) => f.field.name === name)?.field;
         if (isEmptyAnswer(answer)) {
@@ -372,16 +379,12 @@ export class VariableResolver {
 
       const provided = this.providedValue(variable, scope);
       let defaultValue: undefined | VariableValue;
-      let remembered: undefined | VariableValue;
       if (provided === undefined) {
         try {
           defaultValue = variable.default === undefined ? undefined : coerceVariableValue(variable, substitute(variable.default, lookup));
         } catch {
           defaultValue = undefined;
         }
-
-        remembered = this.rememberedValue(variable, scope);
-        defaultValue = remembered ?? defaultValue;
 
         fields.push({
           field: {
@@ -392,7 +395,7 @@ export class VariableResolver {
             description: variable.description,
             options: variable.options,
             default: defaultValue,
-            remembered: remembered === undefined ? undefined : true,
+            remembered: this.rememberedValue(variable, scope),
             sensitive: variable.sensitive,
             implicit: variable.implicit,
           },
@@ -422,6 +425,22 @@ export class VariableResolver {
     }
 
     return fields;
+  }
+
+  /**
+   * The remembered answers of the fields shown with them. A remembered answer can show more fields (ex: deploy now = yes
+   * shows the site name), so the fields are computed again until nothing is added.
+   */
+  private static initialAnswers(fields: (answers: Record<string, unknown>) => VariableFormField[]): Record<string, unknown> {
+    let answers: Record<string, unknown> = {};
+    while (true) {
+      const added = fields(answers).filter((f) => f.remembered !== undefined && !Object.hasOwn(answers, f.name));
+      if (added.length === 0) {
+        return answers;
+      }
+
+      answers = { ...answers, ...Object.fromEntries(added.map((f) => [f.name, f.remembered])) };
+    }
   }
 
   /** The value passed by the template declaration or a preset (--var, forwarded values). Undefined if there is none. */
@@ -458,9 +477,10 @@ export class VariableResolver {
       this.remember(variable, scope, value, () => this.resolveDefault(variable, scope, lookup));
     } else if (provided === undefined) {
       const declaredDefault = this.resolveDefault(variable, scope, lookup);
-      const remembered = this.rememberedValue(variable, scope);
+      // Left empty (or emptied) on the form: the default of the variable. The remembered answer was filled in, so an
+      // empty answer means it was deleted.
+      const remembered = answers ? undefined : this.rememberedValue(variable, scope);
       const defaultValue = remembered ?? declaredDefault;
-      // Left empty on the form: the default
       value = answers && defaultValue !== undefined
         ? defaultValue
         : await this.ask(variable, scope, defaultValue, remembered !== undefined);
