@@ -7,7 +7,7 @@ import { PluginInitOrchestrator } from '../../common/initialize-plugins.js';
 import { InitializeOrchestrator } from '../../orchestrators/init.js';
 import type { PluginManager, ResourceDefinitionMap } from '../../plugins/plugin-manager.js';
 import { StubReporter } from '../../ui/reporters/stub-reporter.js';
-import { ShellUtils } from '../../utils/shell.js';
+import { OsUtils } from '../../utils/os-utils.js';
 import { removeSupersededTypes } from '../../utils/superseded-types.js';
 
 /**
@@ -72,7 +72,7 @@ export async function inspect(
   pluginManager: PluginManager,
   definitions: ResourceDefinitionMap,
 ): Promise<InspectResult> {
-  const distro = os.type() === OS.Linux ? await ShellUtils.getLinuxDistro() : undefined;
+  const distro = os.type() === OS.Linux ? await OsUtils.getOsRelease() : undefined;
   const supportedHere = (type: string) => InitializeOrchestrator.filterByOperatingSystemAndDistro(type, definitions, distro);
 
   let typesToInspect: string[];

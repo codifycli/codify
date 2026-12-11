@@ -1,3 +1,4 @@
+import { ResourceCategory } from '@codifycli/schemas';
 import type { OS, ResourceDefinition } from '@codifycli/schemas';
 
 import type { RegistryResourceSummary } from '../api/dashboard/types.js';
@@ -7,21 +8,24 @@ import { parameterLabel } from '../ui/parameter-label.js';
 /** Resources in the Popular section of the browser */
 export const POPULAR_RESOURCE_COUNT = 5;
 
-// The registry's categories (ResourceCategory of @codifycli/schemas), in the order they are shown
-export const CATEGORY_LABELS: Record<string, string> = {
-  'package-managers': 'Package managers',
-  'languages-runtimes': 'Languages & runtimes',
-  'editors-ides': 'Editors & IDEs',
-  'ai-tools': 'AI tools',
-  'git-github': 'Git & GitHub',
-  'shell-files': 'Shell & files',
-  ssh: 'SSH',
-  'cloud-infrastructure': 'Cloud & infrastructure',
-  'containers-vms': 'Containers & VMs',
-  'mobile-development': 'Mobile development',
-  'macos-system': 'macOS & system',
-  'projects-scripts': 'Projects & scripts',
-  utilities: 'Utilities',
+// The registry's categories, in the order they are shown. Typed against the enum, so a category added to the schemas
+// fails to compile until it has a label here.
+export const CATEGORY_LABELS: Record<ResourceCategory, string> = {
+  [ResourceCategory.PACKAGE_MANAGERS]: 'Package managers',
+  [ResourceCategory.LANGUAGES_RUNTIMES]: 'Languages & runtimes',
+  [ResourceCategory.BUILD_TOOLS]: 'Compilers & build tools',
+  [ResourceCategory.EDITORS_IDES]: 'Editors & IDEs',
+  [ResourceCategory.AI_TOOLS]: 'AI tools',
+  [ResourceCategory.GIT_GITHUB]: 'Git & GitHub',
+  [ResourceCategory.SHELL_FILES]: 'Shell & files',
+  [ResourceCategory.SSH]: 'SSH',
+  [ResourceCategory.CLOUD_INFRASTRUCTURE]: 'Cloud & infrastructure',
+  [ResourceCategory.CONTAINERS_VMS]: 'Containers & VMs',
+  [ResourceCategory.DATABASES]: 'Databases',
+  [ResourceCategory.MOBILE_DEVELOPMENT]: 'Mobile development',
+  [ResourceCategory.SYSTEM_DESKTOP]: 'System & desktop',
+  [ResourceCategory.PROJECTS_SCRIPTS]: 'Projects & scripts',
+  [ResourceCategory.UTILITIES]: 'Utilities',
 };
 const CATEGORY_ORDER = Object.keys(CATEGORY_LABELS);
 const OTHER_CATEGORY = 'Other';
@@ -49,7 +53,8 @@ export type ResourceBrowserResults = {
 }
 
 export function categoryLabel(category: null | string): string {
-  return (category && CATEGORY_LABELS[category]) ?? OTHER_CATEGORY;
+  // The registry may send a category this CLI doesn't know yet (a newer plugin): listed under Other
+  return (category && (CATEGORY_LABELS as Record<string, string>)[category]) ?? OTHER_CATEGORY;
 }
 
 export const ResourceCatalog = {

@@ -1,5 +1,5 @@
 import { chalk } from '../ui/palette.js';
-import { LinuxDistro, OS } from '@codifycli/schemas';
+import { OS } from '@codifycli/schemas';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import { prettyFormatFileDiff } from '../ui/file-diff-pretty-printer.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { FileUtils } from '../utils/file.js';
 import { resolvePathWithVariables, tildify, untildify } from '../utils/index.js';
-import { ShellUtils } from '../utils/shell.js';
+import { OsRelease, OsUtils } from '../utils/os-utils.js';
 import { IMPORT_CONCURRENCY, mapConcurrent } from '../utils/map-concurrent.js';
 import { removeSupersededTypes } from '../utils/superseded-types.js';
 
@@ -39,7 +39,7 @@ export const InitializeOrchestrator = {
 
     ctx.subprocessStarted(SubProcessName.IMPORT_RESOURCE)
 
-    const currentDistro = os.type() === OS.Linux ? await ShellUtils.getLinuxDistro() : undefined;
+    const currentDistro = os.type() === OS.Linux ? await OsUtils.getOsRelease() : undefined;
 
     // Omit sensitive resources and resources not supported on the current OS
     const typeIdsToImport = removeSupersededTypes(
@@ -152,17 +152,15 @@ Enjoy!
     }
   },
 
-  filterByOperatingSystemAndDistro(typeId: string, resourceDefinitions: ResourceDefinitionMap, linuxDistro?: LinuxDistro): boolean {
+  filterByOperatingSystemAndDistro(typeId: string, resourceDefinitions: ResourceDefinitionMap, linuxDistro?: OsRelease): boolean {
     const supportedOperatingSystems = resourceDefinitions.get(typeId)?.operatingSystems;
-    if (supportedOperatingSystems) {
-      return supportedOperatingSystems.includes(os.type() as OS);
+    if (supportedOperatingSystems && !supportedOperatingSystems.includes(os.type() as OS)) {
+      return false;
     }
 
-    if (os.type() === OS.Linux && linuxDistro) {
-      const distros = resourceDefinitions.get(typeId)?.linuxDistros;
-      if (distros) {
-        return distros.includes(linuxDistro);
-      }
+    const distros = resourceDefinitions.get(typeId)?.linuxDistros;
+    if (os.type() === OS.Linux && linuxDistro?.id && distros) {
+      return distros.some((d) => OsUtils.distroMatches(d, linuxDistro));
     }
 
     return true;

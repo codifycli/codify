@@ -1,7 +1,5 @@
-import { LinuxDistro } from '@codifycli/schemas';
 import * as pty from 'node-pty';
 import cp from 'node:child_process';
-import * as fs from 'node:fs/promises';
 import util from 'node:util';
 import os from 'node:os';
 import { stripVTControlCharacters as stripAnsi } from 'node:util';
@@ -86,24 +84,5 @@ export const ShellUtils = {
         resolve({ startupOutput: lines.length === 0 ? null : lines.join('\n') });
       });
     });
-  },
-
-  async getLinuxDistro(): Promise<LinuxDistro | undefined> {
-    for (const candidate of ['/etc/os-release', '/usr/lib/os-release']) {
-      let osRelease: string;
-      try {
-        osRelease = await fs.readFile(candidate, 'utf8');
-      } catch {
-        continue;
-      }
-      for (const line of osRelease.split('\n')) {
-        if (line.startsWith('ID=')) {
-          const distroId = line.slice(3).trim().replaceAll('"', '');
-          return Object.values(LinuxDistro).includes(distroId as LinuxDistro) ? distroId as LinuxDistro : undefined;
-        }
-      }
-    }
-
-    return undefined;
   },
 }
