@@ -3,6 +3,7 @@ import { LoginHelper } from '../../connect/login-helper.js';
 import { RegistryResourceSummary, RemoteDocument, RegistryTemplate, DocumentSummary, TemplateList, TemplateSort } from './types.js';
 import { UnauthorizedError } from '../../common/errors.js';
 import { parseTemplateRef } from '../../templates/template-ref.js';
+import { fetchWithRetry } from '../../utils/fetch-retry.js';
 
 export const DashboardApiClient = {
   async getDocument(id: string): Promise<RemoteDocument> {
@@ -40,7 +41,8 @@ export const DashboardApiClient = {
   async getTemplate(nameOrId: string, version?: string): Promise<null | RegistryTemplate> {
     const ref = version ? { source: nameOrId, version } : parseTemplateRef(nameOrId);
     const query = ref.version ? `?version=${encodeURIComponent(ref.version)}` : '';
-    const res = await fetch(
+    // Templates are often fetched several at a time (nested templates): a dropped connection shouldn't stop the run
+    const res = await fetchWithRetry(
       `${config.apiUrl}/v1/templates/${encodeURIComponent(ref.source)}${query}`,
       { method: 'GET', headers: { 'Content-Type': 'application/json' } },
     );
@@ -51,7 +53,7 @@ export const DashboardApiClient = {
 
     if (!res.ok) {
       const message = await res.text();
-      throw new Error(`Unable to fetch template "${nameOrId}": ${message}`);
+      throw new Error(`Unable to fetch template "${nameOrId}": ${res.status} ${message}`.trim());
     }
 
     return await res.json() as RegistryTemplate;
