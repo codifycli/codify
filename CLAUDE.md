@@ -229,8 +229,11 @@ Keep dependencies few: they add risk and size. Prefer Node built-ins and the sma
 `ApplyOrchestrator.run` and `DestroyOrchestrator.run` call `checkClock()` first (once per process): it compares this
 machine's clock with the `Date` header of a `HEAD` request to `config.apiUrl`. More than 5 minutes off makes apt reject
 package lists ("not valid yet") and can break HTTPS, so the user is told. On Linux in an interactive terminal it offers to
-run `sudo timedatectl set-ntp true` and waits up to 30 seconds for the clock to catch up; with `-y`, on macOS or with the
-JSON reporter it only warns. It never changes anything without asking, and an unreachable server skips it. Tests that
+make the running time service set the clock now: chrony (Ubuntu 25.10+, Fedora) `chronyc burst 4/4` + `chronyc makestep`,
+systemd-timesyncd a restart, none `timedatectl set-ntp true` first. `set-ntp` alone isn't enough: chrony only jumps the
+clock in its first updates after it starts (`makestep 1 3`) and otherwise slews at most 1/12 faster, days for a VM resumed
+10 hours behind. It shows progress, waits up to 30 seconds, and if the clock is still off (NTP blocked) offers to set it
+from the server's time (`date -u -s @<time>`). With `-y`, on macOS or with the JSON reporter it only warns. It never changes anything without asking, and an unreachable server skips it. Tests that
 run the orchestrators mock it (it calls the network).
 
 ## Template Resource Architecture
