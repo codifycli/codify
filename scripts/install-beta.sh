@@ -87,5 +87,13 @@ SCRIPT
   END_ESCAPE='\033[0m'
 
   printf "${CYAN}\n🎉 %s 🎉\n%s${END_ESCAPE}\n" "Successfully installed Codify. Type codify --help for a list of commands." "Visit the documentation at https://codifycli.com/docs for more info."
+
+  # Tab completion for the login shell, if the user says yes. This script is piped into bash (curl | bash), so the
+  # answer is read from the terminal. Without one (CI, Docker builds) nothing is asked.
+  if [ -n "$LOCATION" ] && ( exec </dev/tty ) 2>/dev/null; then
+    "$LOCATION" completion --install --ask </dev/tty || true
+  else
+    echo "Turn on Tab completion any time with: codify completion --install"
+  fi
   exit 0;
 }

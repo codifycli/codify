@@ -224,6 +224,29 @@ Keep dependencies few: they add risk and size. Prefer Node built-ins and the sma
 8. **Mock reporter async assertions**: Assertions inside `MockReporter` config callbacks (e.g. `displayFileModifications`) will silently pass if the call isn't awaited. Making display methods async surfaced latent bugs where expected file paths were wrong.
 9. **Sudo prompt vs. progress view**: plugins continue as soon as a command request is answered, so the CLI takes the terminal back (`disableRawMode`) before it answers, and `DefaultReporter.displayProgress()` shows a sudo prompt still waiting for its password (`pendingSudoPrompt`) instead of the progress view. Otherwise a redraw that comes in later hides the prompt and the apply waits forever.
 
+## Tab completion (`src/completion/`, `codify completion`)
+
+zsh, bash and fish complete commands, flags, and resource types and template names after `install`, `uninstall` and
+`run`. Pressing Tab must stay instant, so the scripts only read local files: never run `codify` or the network there.
+
+- `scripts.ts`: `completionModel()` turns oclif's commands (visible ones and their aliases) into a small model, and
+  `zshScript` / `bashScript` / `fishScript` generate the scripts from it. The first line names the CLI version.
+- `lists.ts`: the resource types (for this OS) and listed templates (`v1/templates`, limit 100) cached in
+  `~/.cache/codify/completions/{resources,templates}.txt`, one `name<TAB>description` per line (first sentence, at most
+  60 characters), plus `meta.json`. Written atomically.
+- `setup.ts`: where each shell loads a script from (zsh `~/.codify/completions/_codify`, bash
+  `~/.local/share/bash-completion/completions/codify`, fish `~/.config/fish/completions/codify.fish`). zsh gets a
+  marked block in `~/.zshrc` (`fpath` + `compdef`, or `compinit` when no completion system runs yet); bash only when
+  bash-completion isn't installed; fish never. `currentShellName()` is the shell codify runs from (parent processes),
+  falling back to `$SHELL` for shells Codify can't complete in.
+- The init hook (`keepCompletionCurrent`) rewrites scripts written by another version and refreshes lists older than a
+  day in a detached `completion --refresh --quiet` (same node and entry script, so it works from source too).
+- `codify settings` shows a Tab completion section (Install/Reinstall, Refresh, Uninstall buttons; ⏎ runs the
+  focused one) through `CompletionControls` (`completion-section.tsx`).
+- The installer asks at the end: `codify completion --install --ask </dev/tty` (login shell, `[Y/n]`, Enter is yes);
+  without a terminal it only prints how to turn it on.
+- `@oclif/plugin-autocomplete` was removed: this replaces it.
+
 ## Clock check (`src/utils/clock-check.ts`)
 
 `ApplyOrchestrator.run` and `DestroyOrchestrator.run` call `checkClock()` first (once per process): it compares this

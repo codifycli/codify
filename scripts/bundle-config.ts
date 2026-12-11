@@ -5,7 +5,6 @@
 // - node-pty: a native addon. Plugins also load it from the CLI's node_modules (NODE_PATH, see plugin-process.ts)
 export const RUNTIME_DEPENDENCIES = [
   '@oclif/core',
-  '@oclif/plugin-autocomplete',
   '@oclif/plugin-help',
   'node-pty',
 ];

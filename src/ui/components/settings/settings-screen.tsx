@@ -1,9 +1,19 @@
 import { Box, Text, useApp, useInput, useStdout } from 'ink';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { SECTIONS, type SettingDefinition, type SettingKey, Settings } from '../../../settings/settings.js';
 import { ACCENT, Badge, KeyHints, MUTED, MUTED_BORDER, STEP, SUCCESS, WARNING } from '../../theme.js';
 import { wrapWords } from '../parameter-list/parameter-list.js';
+import {
+  COMPLETION_ACTIONS,
+  type CompletionAction,
+  type CompletionControls,
+  CompletionPanel,
+  CompletionSection,
+  type CompletionState,
+  isEnabled,
+  runCompletionAction,
+} from './completion-section.js';
 
 /** From this width the focused setting's description and choices are in a panel on the right */
 export const SETTINGS_PANEL_MIN_COLUMNS = 100;
@@ -15,6 +25,8 @@ export interface SettingsScreenProps {
   filePath: string;
   /** Saves a value. Defaults to Settings.set. */
   onChange?: (key: SettingKey, value: string) => void;
+  /** The Tab completion buttons (install, refresh, uninstall), for the shell the page was opened from */
+  completion?: CompletionControls;
 }
 
 /**
@@ -32,7 +44,23 @@ export function SettingsScreen(props: SettingsScreenProps) {
   const [saved, setSaved] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
 
+  // Tab completion: buttons after the settings, one focus index for both
+  const controls = props.completion;
+  const actions: CompletionAction[] = controls ? (controls.supported ? COMPLETION_ACTIONS : ['install']) : [];
+  const [completion, setCompletion] = useState<CompletionState>(() => ({ installed: controls?.installed() ?? false, lists: undefined }));
+  useEffect(() => {
+    controls?.lists().then((lists) => setCompletion((current) => ({ ...current, lists }))).catch(() => {});
+  }, []);
+  const focusedAction: CompletionAction | undefined = focused >= definitions.length ? actions[focused - definitions.length] : undefined;
+
+  const runAction = (action: CompletionAction) => {
+    if (!controls || completion.running || !isEnabled(action, completion, controls)) return;
+    setCompletion({ ...completion, done: undefined, error: undefined, running: action });
+    runCompletionAction(action, controls, completion).then(setCompletion);
+  };
+
   const change = (direction: -1 | 1, wrap: boolean) => {
+    if (focusedAction) return;
     const definition = definitions[focused];
     const index = definition.options.findIndex((o) => o.value === values[definition.key]);
     let next = index + direction;
@@ -56,19 +84,23 @@ export function SettingsScreen(props: SettingsScreenProps) {
     } else if (key.upArrow || input === 'k') {
       setFocused(Math.max(0, focused - 1));
     } else if (key.downArrow || input === 'j') {
-      setFocused(Math.min(definitions.length - 1, focused + 1));
+      setFocused(Math.min(definitions.length + actions.length - 1, focused + 1));
     } else if (key.leftArrow || input === 'h') {
       change(-1, false);
     } else if (key.rightArrow || input === 'l') {
       change(1, false);
     } else if (key.return || input === ' ') {
-      change(1, true);
+      if (focusedAction) runAction(focusedAction);
+      else change(1, true);
     }
   });
 
   const labelWidth = Math.max(...definitions.map((d) => d.label.length)) + 3;
   const withPanel = columns >= SETTINGS_PANEL_MIN_COLUMNS;
-  const focusedDefinition = definitions[focused];
+  const focusedDefinition = definitions[Math.min(focused, definitions.length - 1)];
+  const panel = (width: number) => (focusedAction && controls
+    ? <CompletionPanel action={focusedAction} controls={controls} state={completion} width={width} />
+    : <SettingPanel definition={focusedDefinition} value={values[focusedDefinition.key]} width={width} />);
 
   return <Box flexDirection="column">
     <Text><Text color={ACCENT}>{STEP}</Text>{'  '}<Text bold>Settings</Text>{'  '}<Text {...MUTED}>{props.filePath}</Text></Text>
@@ -78,24 +110,25 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <Badge>{section}</Badge>
           {definitions.filter((d) => d.section === section).map((definition) => <SettingRow
             definition={definition}
-            focused={definition === focusedDefinition}
+            focused={!focusedAction && definition === focusedDefinition}
             key={definition.key}
             labelWidth={labelWidth}
             value={values[definition.key]}
           />)}
         </Box>)}
+        {controls && <CompletionSection controls={controls} focused={focusedAction} state={completion} />}
       </Box>
       {withPanel && <Box flexShrink={0} borderBottom={false} {...MUTED_BORDER} borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" paddingLeft={2} width={PANEL_WIDTH + 3}>
-        <SettingPanel definition={focusedDefinition} value={values[focusedDefinition.key]} width={PANEL_WIDTH} />
+        {panel(PANEL_WIDTH)}
       </Box>}
     </Box>
     {!withPanel && <Box flexDirection="column" marginTop={1}>
-      <SettingPanel definition={focusedDefinition} value={values[focusedDefinition.key]} width={Math.max(20, columns - 2)} />
+      {panel(Math.max(20, columns - 2))}
     </Box>}
     <Box flexDirection="column" marginTop={1}>
       {error && <Text color="red">✖ {error}</Text>}
       {!error && saved && <Text><Text color={SUCCESS}>✔</Text> <Text {...MUTED}>Saved</Text> {saved}</Text>}
-      <KeyHints hints={[['↑↓', 'move'], ['←→', 'change'], ['esc', 'close']]} />
+      <KeyHints hints={focusedAction ? [['↑↓', 'move'], ['⏎', 'run'], ['esc', 'close']] : [['↑↓', 'move'], ['←→', 'change'], ['esc', 'close']]} />
     </Box>
   </Box>;
 }
