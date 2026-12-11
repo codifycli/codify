@@ -7,6 +7,8 @@ import { parseTargets, targetFlags } from '../common/target-flags.js';
 export default class Install extends ApplyCommand {
   // Any number of resource types and templates can be passed
   static strict = false;
+  // Templates and resources are often actions (a script to run), so `codify run <name>` reads better for them
+  static aliases = ['run'];
   static summary = 'Install tools, apps, settings and templates.';
   static description =
 `Install tools, apps, settings and templates, without a codify file.
@@ -18,6 +20,9 @@ approved before anything is installed. Resource types and templates can be combi
 resources of later templates that match earlier ones are merged into them. Use
 ${chalk.bold.bgMagenta(' --resource ')} or ${chalk.bold.bgMagenta(' --template ')} to skip the detection (ex: when a template has the same
 name as a resource type).
+
+${chalk.bold.bgMagenta(' codify run ')} is the same command, for templates and resources that run something
+rather than install it.
 
 With no argument, or a name that isn't found, the browser opens (see ${chalk.bold.bgMagenta(' codify browse ')}).
 
