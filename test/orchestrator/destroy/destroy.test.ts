@@ -14,6 +14,9 @@ import { ResourceInfo } from '../../../src/entities/resource-info';
 import { ResourceConfig } from '../../../src/entities/resource-config';
 import type { UninstallCandidate } from '../../../src/orchestrators/uninstall-scan.js';
 
+// The clock check calls Codify's API
+vi.mock('../../../src/utils/clock-check.js', () => ({ checkClock: async () => {} }));
+
 vi.mock('../mocks/get-mock-resources.js', async () => {
   return {
     getMockResources: () => ([
