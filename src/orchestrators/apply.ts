@@ -14,6 +14,7 @@ import { templateUsage } from '../templates/template-usage.js';
 import type { TargetKind } from '../parser/resolver.js';
 import type { BrowseKind } from '../browse/browser.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
+import { checkClock } from '../utils/clock-check.js';
 
 export interface ApplyArgs {
   path?: string;
@@ -58,6 +59,9 @@ export const ApplyOrchestrator = {
    * that don't exit should call `outcome.pluginManager.dispose()`.
    */
   async run(args: ApplyArgs, reporter: Reporter): Promise<ApplyOutcome> {
+    // A clock that is behind makes package installs fail: say so (and offer time sync) before planning
+    await checkClock(reporter, { autoApprove: args.autoApprove || args.autoApproveAll });
+
     // Registry templates loaded while planning are recorded here; their apply result is reported at the end.
     templateUsage.reset();
     const planResult = await PlanOrchestrator.run({

@@ -15,6 +15,9 @@ import { MockReporter } from '../mocks/reporter.js';
 import { mockActionRefreshes } from '../mocks/resource.js';
 import { MockOs } from '../mocks/system.js';
 
+// The clock check calls Codify's API
+vi.mock('../../../src/utils/clock-check.js', () => ({ checkClock: async () => {} }));
+
 vi.mock('../../../src/utils/shell.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/utils/shell.js')>();
   return {

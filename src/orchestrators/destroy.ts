@@ -15,6 +15,7 @@ import { PromptType, Reporter } from '../ui/reporters/reporter.js';
 import { SleepInhibitor } from '../utils/sleep-inhibitor.js';
 import { wildCardMatch } from '../utils/wild-card-match.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
+import { checkClock } from '../utils/clock-check.js';
 
 export interface DestroyArgs {
   // codify destroy: every resource of the codify file (no typeIds). codify uninstall: the resource types and templates
@@ -43,6 +44,9 @@ export class DestroyOrchestrator {
 
   /** Returns how the destroy ended. The command maps it to the exit code. */
   static async run(args: DestroyArgs, reporter: Reporter): Promise<'declined' | 'destroyed' | 'failed' | 'no-changes'> {
+    // Destroying runs package managers too (uninstalls): warn about a clock that is behind first
+    await checkClock(reporter, { autoApprove: args.autoApprove || args.autoApproveAll });
+
     const allIds = args.typeIds?.filter(Boolean) ?? [];
 
     // codify uninstall without targets: scan the machine and let the user pick what to uninstall (interactive only)
