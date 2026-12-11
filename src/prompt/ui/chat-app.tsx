@@ -15,6 +15,7 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { DOTS_SPINNER } from '../../ui/components/progress/spinner.js';
 import type { AgentApi } from '../agent-api.js';
 import type { AgentAuth } from '../auth.js';
+import { getMachineInfo } from '../machine-info.js';
 import type { ToolHost } from '../tool-host.js';
 import { shouldSendToolResults } from './client-tools.js';
 import { formatError, LivePartsView, type MessageData, TranscriptItemView } from './message-view.js';
@@ -95,6 +96,8 @@ export function ChatApp(props: ChatAppProps) {
           messages: last ? [last] : [],
           memory: { thread: threadIdRef.current, resource: props.auth.userId },
           ...(props.mode ? { mode: props.mode } : {}),
+          // The OS, version, arch and shell, so the agent doesn't ask for them (added to its instructions)
+          machine: await getMachineInfo(),
         },
       };
     },
