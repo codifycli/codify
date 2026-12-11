@@ -22,6 +22,50 @@ const RPM_BASED_DISTROS: LinuxDistro[] = [
   LinuxDistro.SUSE,
 ];
 
+const ARCH_BASED_DISTROS: LinuxDistro[] = [
+  LinuxDistro.ARCH,
+  LinuxDistro.MANJARO,
+  LinuxDistro.ENDEAVOUROS,
+  LinuxDistro.CACHYOS,
+  LinuxDistro.GARUDA,
+];
+
+/**
+ * The family filters and the os-release `ID_LIKE` values that also put a distro in them, so derivatives the schemas
+ * don't list (Artix, Zorin, Rocky...) still match: their ID_LIKE names the distro they are built on.
+ */
+const DISTRO_FAMILIES: Partial<Record<LinuxDistro, { distros: LinuxDistro[]; idLike: string[] }>> = {
+  [LinuxDistro.ARCH_BASED]: { distros: ARCH_BASED_DISTROS, idLike: ['arch'] },
+  [LinuxDistro.DEBIAN_BASED]: { distros: DEBIAN_BASED_DISTROS, idLike: ['debian', 'ubuntu'] },
+  [LinuxDistro.RPM_BASED]: { distros: RPM_BASED_DISTROS, idLike: ['fedora', 'rhel', 'centos', 'suse', 'opensuse'] },
+};
+
+/** The fields of /etc/os-release that identify the distro. */
+export interface OsRelease {
+  /** `ID=`: arch, endeavouros, ubuntu... (any value, also ones `LinuxDistro` doesn't list) */
+  id?: string;
+  /** `ID_LIKE=`: the distros it is based on, ex: ["arch"] on EndeavourOS, ["ubuntu", "debian"] on Mint */
+  idLike: string[];
+}
+
+function osReleaseValue(line: string, prefix: string): string {
+  return line.slice(prefix.length).trim().replaceAll(/^["']|["']$/g, '').toLowerCase();
+}
+
+export function parseOsRelease(contents: string): OsRelease {
+  const result: OsRelease = { idLike: [] };
+  for (const rawLine of contents.split('\n')) {
+    const line = rawLine.trim();
+    if (line.startsWith('ID=')) {
+      result.id = osReleaseValue(line, 'ID=') || undefined;
+    } else if (line.startsWith('ID_LIKE=')) {
+      result.idLike = osReleaseValue(line, 'ID_LIKE=').split(/\s+/).filter(Boolean);
+    }
+  }
+
+  return result;
+}
+
 export enum Shell {
   ZSH = 'zsh',
   BASH = 'bash',
@@ -151,23 +195,23 @@ export const OsUtils = {
   },
 
 
-  async getLinuxDistro(): Promise<LinuxDistro | undefined> {
+  /** The `ID` and `ID_LIKE` of /etc/os-release (or /usr/lib/os-release), undefined when neither can be read. */
+  async getOsRelease(): Promise<OsRelease | undefined> {
     for (const candidate of ['/etc/os-release', '/usr/lib/os-release']) {
-      let osRelease: string;
       try {
-        osRelease = await fs.readFile(candidate, 'utf8');
+        return parseOsRelease(await fs.readFile(candidate, 'utf8'));
       } catch {
         continue;
-      }
-      for (const line of osRelease.split('\n')) {
-        if (line.startsWith('ID=')) {
-          const distroId = line.slice(3).trim().replaceAll('"', '');
-          return Object.values(LinuxDistro).includes(distroId as LinuxDistro) ? distroId as LinuxDistro : undefined;
-        }
       }
     }
 
     return undefined;
+  },
+
+  /** The os-release `ID` when it is a `LinuxDistro`. Use `getOsRelease` and `distroMatches` for families. */
+  async getLinuxDistro(): Promise<LinuxDistro | undefined> {
+    const id = (await this.getOsRelease())?.id;
+    return id && (Object.values(LinuxDistro) as string[]).includes(id) ? id as LinuxDistro : undefined;
   },
   async isUbuntu(): Promise<boolean> {
     return (await this.getLinuxDistro()) === LinuxDistro.UBUNTU;
@@ -201,16 +245,26 @@ export const OsUtils = {
     return fsSync.existsSync('/etc/redhat-release');
   },
 
+  /**
+   * Whether a `distro` filter value matches the machine: its own id, or a family (`arch-based`, `debian-based`,
+   * `rpm-based`) that contains the id or one of the `ID_LIKE` distros.
+   */
+  distroMatches(filter: LinuxDistro, current: OsRelease): boolean {
+    if (filter === current.id) {
+      return true;
+    }
+
+    const family = DISTRO_FAMILIES[filter];
+    if (!family) {
+      return false;
+    }
+
+    return (current.id !== undefined && (family.distros as string[]).includes(current.id))
+      || current.idLike.some((like) => family.idLike.includes(like));
+  },
+
   distroMatchesCurrent(filter: LinuxDistro, current: LinuxDistro): boolean {
-    if (filter === LinuxDistro.DEBIAN_BASED) {
-      return DEBIAN_BASED_DISTROS.includes(current);
-    }
-
-    if (filter === LinuxDistro.RPM_BASED) {
-      return RPM_BASED_DISTROS.includes(current);
-    }
-
-    return filter === current;
+    return this.distroMatches(filter, { id: current, idLike: [] });
   }
 };
 

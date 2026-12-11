@@ -9,6 +9,10 @@ function makeResource(type: string, os?: ResourceOs[], distro?: LinuxDistro[]): 
   return new ResourceConfig({ type, ...(os ? { os } : {}), ...(distro ? { distro } : {}) });
 }
 
+function mockDistro(id?: string, idLike: string[] = []) {
+  vi.spyOn(OsUtils, 'getOsRelease').mockResolvedValue(id === undefined ? undefined : { id, idLike });
+}
+
 function makeProject(...configs: ResourceConfig[]): Project {
   return new Project(null, configs, []);
 }
@@ -105,7 +109,7 @@ describe('Project Unit Tests', () => {
 
     it('does nothing when distro cannot be determined', async () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
-      vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(undefined);
+      mockDistro();
 
       const project = makeProject(
         makeResource('tool', undefined, [LinuxDistro.UBUNTU]),
@@ -118,7 +122,7 @@ describe('Project Unit Tests', () => {
 
     it('keeps resources with no distro filter', async () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
-      vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(LinuxDistro.UBUNTU);
+      mockDistro(LinuxDistro.UBUNTU);
 
       const project = makeProject(
         makeResource('tool-a'),
@@ -132,7 +136,7 @@ describe('Project Unit Tests', () => {
 
     it('keeps resources that match the current distro exactly', async () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
-      vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(LinuxDistro.UBUNTU);
+      mockDistro(LinuxDistro.UBUNTU);
 
       const project = makeProject(
         makeResource('ubuntu-tool', undefined, [LinuxDistro.UBUNTU]),
@@ -147,7 +151,7 @@ describe('Project Unit Tests', () => {
 
     it('keeps resources when current distro matches debian-based group', async () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
-      vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(LinuxDistro.UBUNTU);
+      mockDistro(LinuxDistro.UBUNTU);
 
       const project = makeProject(
         makeResource('debian-tool', undefined, [LinuxDistro.DEBIAN_BASED]),
@@ -162,7 +166,7 @@ describe('Project Unit Tests', () => {
 
     it('keeps resources when current distro matches rpm-based group', async () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
-      vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(LinuxDistro.FEDORA);
+      mockDistro(LinuxDistro.FEDORA);
 
       const project = makeProject(
         makeResource('debian-tool', undefined, [LinuxDistro.DEBIAN_BASED]),
@@ -188,7 +192,7 @@ describe('Project Unit Tests', () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
 
       for (const distro of debianDistros) {
-        vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(distro);
+        mockDistro(distro);
 
         const project = makeProject(
           makeResource('tool', undefined, [LinuxDistro.DEBIAN_BASED]),
@@ -213,7 +217,7 @@ describe('Project Unit Tests', () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
 
       for (const distro of rpmDistros) {
-        vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(distro);
+        mockDistro(distro);
 
         const project = makeProject(
           makeResource('tool', undefined, [LinuxDistro.RPM_BASED]),
@@ -227,7 +231,7 @@ describe('Project Unit Tests', () => {
 
     it('removes resources when no distro in filter matches the current distro', async () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
-      vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(LinuxDistro.ARCH);
+      mockDistro(LinuxDistro.ARCH);
 
       const project = makeProject(
         makeResource('tool', undefined, [LinuxDistro.UBUNTU, LinuxDistro.DEBIAN]),
@@ -240,7 +244,7 @@ describe('Project Unit Tests', () => {
 
     it('keeps resources that list multiple distros including the current one', async () => {
       vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
-      vi.spyOn(OsUtils, 'getLinuxDistro').mockResolvedValue(LinuxDistro.ARCH);
+      mockDistro(LinuxDistro.ARCH);
 
       const project = makeProject(
         makeResource('tool', undefined, [LinuxDistro.UBUNTU, LinuxDistro.ARCH]),
@@ -249,6 +253,44 @@ describe('Project Unit Tests', () => {
       await project.removeResourcesUsingDistroFilter();
 
       expect(project.resourceConfigs).toHaveLength(1);
+    });
+  });
+
+  describe('arch-based distro filter', () => {
+    it('matches Arch and the derivatives the schemas list', async () => {
+      vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
+      for (const distro of [LinuxDistro.ARCH, LinuxDistro.MANJARO, LinuxDistro.ENDEAVOUROS, LinuxDistro.CACHYOS, LinuxDistro.GARUDA]) {
+        mockDistro(distro);
+        const project = makeProject(
+          makeResource('arch-tool', undefined, [LinuxDistro.ARCH_BASED]),
+          makeResource('debian-tool', undefined, [LinuxDistro.DEBIAN_BASED]),
+        );
+
+        await project.removeResourcesUsingDistroFilter();
+
+        expect(project.resourceConfigs.map((r) => r.type)).toEqual(['arch-tool']);
+      }
+    });
+
+    it('matches derivatives the schemas do not list through ID_LIKE', async () => {
+      vi.spyOn(OsUtils, 'isLinux').mockReturnValue(true);
+      mockDistro('artix', ['arch']);
+
+      const project = makeProject(
+        makeResource('arch-tool', undefined, [LinuxDistro.ARCH_BASED]),
+        makeResource('rpm-tool', undefined, [LinuxDistro.RPM_BASED]),
+        makeResource('plain-arch-tool', undefined, [LinuxDistro.ARCH]),
+      );
+
+      await project.removeResourcesUsingDistroFilter();
+
+      expect(project.resourceConfigs.map((r) => r.type)).toEqual(['arch-tool']);
+    });
+
+    it('matches debian-based through ID_LIKE too', () => {
+      expect(OsUtils.distroMatches(LinuxDistro.DEBIAN_BASED, { id: 'zorin', idLike: ['ubuntu', 'debian'] })).toBe(true);
+      expect(OsUtils.distroMatches(LinuxDistro.RPM_BASED, { id: 'rocky', idLike: ['rhel', 'centos', 'fedora'] })).toBe(true);
+      expect(OsUtils.distroMatches(LinuxDistro.ARCH_BASED, { id: 'ubuntu', idLike: ['debian'] })).toBe(false);
     });
   });
 

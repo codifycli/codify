@@ -6,7 +6,7 @@ import { SubProcessName, ctx } from '../events/context.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { parameterLabel } from '../ui/parameter-label.js';
 import type { ApprovalMessage } from '../ui/template-command-formatter.js';
-import { ShellUtils } from '../utils/shell.js';
+import { OsUtils } from '../utils/os-utils.js';
 import { IMPORT_CONCURRENCY, mapConcurrent } from '../utils/map-concurrent.js';
 import { removeSupersededTypes } from '../utils/superseded-types.js';
 import { InitializeOrchestrator } from './init.js';
@@ -39,7 +39,7 @@ export const UninstallScan = {
    * A type superseded by another in the list is left out (ex: alias by aliases), like for init.
    */
   async scannableTypes(resourceDefinitions: ResourceDefinitionMap): Promise<string[]> {
-    const distro = os.type() === OS.Linux ? await ShellUtils.getLinuxDistro() : undefined;
+    const distro = os.type() === OS.Linux ? await OsUtils.getOsRelease() : undefined;
 
     return removeSupersededTypes(
       [...resourceDefinitions.keys()]

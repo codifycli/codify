@@ -1,4 +1,4 @@
-import { OS, PlanRequestData, ResourceOperation, ValidateResponseData } from '@codifycli/schemas';
+import { LinuxDistro, OS, PlanRequestData, ResourceOperation, ValidateResponseData } from '@codifycli/schemas';
 import * as os from 'node:os'
 
 import {
@@ -327,19 +327,16 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       throw new OperatingSystemNotSupportedError(invalidConfigs, this.sourceMaps);
     }
 
-    if (os.type() === OS.Linux) {
-      const currentDistro = await OsUtils.getLinuxDistro();
-      if (!currentDistro) {
+    const limitedToDistros = this.resourceConfigs.filter((c) => resourceDefinitions.get(c.type)?.linuxDistros);
+    if (os.type() === OS.Linux && limitedToDistros.length > 0) {
+      const currentDistro = await OsUtils.getOsRelease();
+      if (!currentDistro?.id) {
         throw new Error('Unable to determine Linux distribution');
       }
 
-      const distroInvalidConfigs = this.resourceConfigs.filter((c) => {
-        const distros = resourceDefinitions.get(c.type)?.linuxDistros;
-        if (!distros) {
-          return false;
-        }
-
-        return !distros.includes(currentDistro);
+      const distroInvalidConfigs = limitedToDistros.filter((c) => {
+        const distros = resourceDefinitions.get(c.type)!.linuxDistros!;
+        return !distros.some((d) => OsUtils.distroMatches(d, currentDistro));
       });
 
       if (distroInvalidConfigs.length > 0) {
@@ -372,15 +369,15 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       return;
     }
 
-    const currentDistro = await OsUtils.getLinuxDistro();
-    if (!currentDistro) {
+    const currentDistro = await OsUtils.getOsRelease();
+    if (!currentDistro?.id) {
       return;
     }
 
     const before = new Set(this.resourceConfigs.map((r) => r.id));
     const matchesDistro = (distro?: string[]) => !distro
       || distro.length === 0
-      || distro.some((d) => OsUtils.distroMatchesCurrent(d as never, currentDistro));
+      || distro.some((d) => OsUtils.distroMatches(d as LinuxDistro, currentDistro));
 
     this.resourceConfigs = this.resourceConfigs.filter((r) =>
       matchesDistro(r.distro) && this.filterOrigins(r, (template) => matchesDistro(template.distro))

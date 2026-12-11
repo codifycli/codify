@@ -154,7 +154,7 @@ Parent Process              Plugin Process
 2. **Cloud-First**: UUIDs are valid "file paths" - enables seamless local/cloud switching
 3. **Required resources instead of always installing Xcode Command Line Tools**: `xcode-tools` (and `homebrew`) are only added when a resource `requires` them. Definitions without `requires` (plugins built before plugin-core 2.1) require `xcode-tools` on macOS, like before
 4. **Test VM Strategy**: Uses Tart VMs with bind mounts (not copying) + file watcher for live config editing
-5. **OS Filtering**: Resources specify `os: ["Darwin", "Linux"]` for conditional inclusion
+5. **OS Filtering**: Resources specify `os: ["Darwin", "Linux"]` for conditional inclusion. `distro` takes distro ids and the families `debian-based`, `rpm-based` and `arch-based` (Arch, Manjaro, EndeavourOS, CachyOS, Garuda); `OsUtils.distroMatches` also puts a distro in a family through its os-release `ID_LIKE`, so derivatives the schemas don't list match too (Artix, Zorin, Rocky). Resource definitions' `linuxDistros` use the same matching
 6. **Secure Mode**: `--secure` flag (or the Sudo password setting on "Ask every time") forces sudo prompt for every command (no password caching)
 
 ### Common Implementation Patterns
