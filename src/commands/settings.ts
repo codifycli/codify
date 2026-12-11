@@ -6,6 +6,10 @@ import React from 'react';
 
 import { SECTIONS, type SettingKey, Settings } from '../settings/settings.js';
 import { SettingsScreen } from '../ui/components/settings/settings-screen.js';
+import type { CompletionControls } from '../ui/components/settings/completion-section.js';
+import { readListsStatus, refreshLists } from '../completion/lists.js';
+import { completionModel } from '../completion/scripts.js';
+import { completionShell, currentShellName, installCompletion, isInstalled, uninstallCompletion } from '../completion/setup.js';
 
 type SettingsJson = Record<string, { overriddenBy?: string; value: string }>;
 
@@ -100,6 +104,21 @@ For more information, visit: https://codifycli.com/docs/commands/settings`;
     return lines.join('\n');
   }
 
+  /** The Tab completion buttons, for the shell codify settings runs in */
+  private async completionControls(): Promise<CompletionControls> {
+    const name = await currentShellName();
+    const shell = completionShell(name);
+    return {
+      install: () => installCompletion(shell!, completionModel(this.config.commands), this.config.version),
+      installed: () => (shell ? isInstalled(shell) : false),
+      lists: () => readListsStatus(),
+      refresh: () => refreshLists(),
+      shell: name,
+      supported: shell !== null,
+      uninstall: () => uninstallCompletion(shell!),
+    };
+  }
+
   private requireKey(key: string | undefined): SettingKey {
     if (!key || !Settings.definition(key)) {
       this.error(`${key ? `Unknown setting "${key}". ` : 'Name a setting. '}Settings: ${Settings.definitions.map((d) => d.key).join(', ')}`);
@@ -111,9 +130,16 @@ For more information, visit: https://codifycli.com/docs/commands/settings`;
   private async showPage(): Promise<void> {
     const filePath = (Settings.filePath() ?? '').replace(os.homedir(), '~');
     const before = new Map(Settings.definitions.map((d) => [d.key, Settings.get(d.key as SettingKey)]));
+    const completion = await this.completionControls();
+    const completionBefore = completion.installed();
     // On the alternate screen, like less or fzf: closing the page brings back the terminal as it was
-    const app = render(React.createElement(SettingsScreen, { filePath }), { alternateScreen: true, exitOnCtrlC: false });
+    const app = render(React.createElement(SettingsScreen, { completion, filePath }), { alternateScreen: true, exitOnCtrlC: false });
     await app.waitUntilExit();
+
+    const completionAfter = completion.installed();
+    if (completionAfter !== completionBefore) {
+      console.log(`${chalk.green('✔')} Tab completion: ${completionAfter ? `on for ${completion.shell}. Open a new terminal to use it.` : 'off'}`);
+    }
 
     // The page is gone with the screen: say what changed
     for (const definition of Settings.definitions) {

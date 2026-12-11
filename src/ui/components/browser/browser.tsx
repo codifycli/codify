@@ -9,7 +9,7 @@ import { categoryLabel, type ResourceBrowserResults, type ResourceSummary } from
 import type { SetupBrowserResults } from '../../../browse/setup-catalog.js';
 import { formatAge } from '../../../utils/relative-time.js';
 import { displayName, type TemplateBrowserResults } from '../../../templates/template-browser.js';
-import { ACCENT, Badge, HEADING, KeyHints, MUTED, WARNING } from '../../theme.js';
+import { ACCENT, BOX_BORDER, Badge, HEADING, KeyHints, MUTED, WARNING } from '../../theme.js';
 import { wrapWords } from '../parameter-list/parameter-list.js';
 import { POINTER } from '../widgets/SelectInput.js';
 import { Checkbox } from '../multi-select/Checkbox.js';
@@ -389,7 +389,7 @@ function TemplateColumns({ showSource, template }: { showSource: boolean; templa
 
 function Details({ children }: { children: React.ReactNode }) {
   return (
-    <Box alignSelf="flex-start" borderColor="gray" borderStyle="round" flexDirection="column" marginTop={1} paddingX={1}>
+    <Box alignSelf="flex-start" borderColor={BOX_BORDER} borderStyle="round" flexDirection="column" marginTop={1} paddingX={1}>
       {children}
     </Box>
   );

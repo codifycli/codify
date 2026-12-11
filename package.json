@@ -9,7 +9,6 @@
     "@codifycli/schemas": "2.1.0",
     "@mischnic/json-sourcemap": "^0.1.1",
     "@oclif/core": "^4.0.8",
-    "@oclif/plugin-autocomplete": "^3.2.24",
     "@oclif/plugin-help": "^6.2.4",
     "ai": "^7.0.174",
     "ajv": "^8.12.0",
@@ -83,8 +82,7 @@
     ],
     "defaultCommand": "edit",
     "plugins": [
-      "@oclif/plugin-help",
-      "@oclif/plugin-autocomplete"
+      "@oclif/plugin-help"
     ],
     "topicSeparator": " ",
     "topics": {},
