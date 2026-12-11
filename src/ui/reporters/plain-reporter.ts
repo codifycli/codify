@@ -24,7 +24,7 @@ import {
   parseDestroySelection,
 } from '../../orchestrators/destroy-items.js';
 import { parseNumberSelection, type UninstallCandidate, uninstallScanMessage } from '../../orchestrators/uninstall-scan.js';
-import { approvalText } from '../template-command-formatter.js';
+import { type ApprovalMessage, approvalText } from '../template-command-formatter.js';
 import { prettyFormatPlan } from '../plan-pretty-printer.js';
 import { readableValue } from '../readable-value.js';
 import { PromptType, Reporter } from './reporter.js';
@@ -180,6 +180,14 @@ export class PlainReporter implements Reporter {
     }
 
     return this.promptConfirmation(approvalText(uninstallScanMessage()) + ' ');
+  }
+
+  async promptOsMismatch(message: ApprovalMessage): Promise<boolean | null> {
+    if (!process.stdin.isTTY) {
+      return null;
+    }
+
+    return this.promptConfirmation(approvalText(message) + ' ');
   }
 
   async promptUninstallSelection(candidates: UninstallCandidate[]): Promise<string[]> {

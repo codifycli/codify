@@ -21,6 +21,7 @@ import { DefaultReporter } from './default-reporter.js';
 import { JsonReporter } from './json-reporter.js';
 import { PlainReporter } from './plain-reporter.js';
 import { StubReporter } from './stub-reporter.js';
+import type { ApprovalMessage } from '../template-command-formatter.js';
 
 export enum RenderEvent {
   LOG = 'log',
@@ -143,6 +144,12 @@ export interface Reporter {
    * can't ask here (no terminal, embedded in the chat). Reporters without it keep the error asking for targets.
    */
   promptUninstallScan?(): Promise<boolean | null>;
+
+  /**
+   * Optional: `codify install` (or the browser) picked templates that aren't made for this OS (`TemplateOsCheck`).
+   * Resolves whether to continue anyway, or null when it can't ask here (then the run continues).
+   */
+  promptOsMismatch?(message: ApprovalMessage): Promise<boolean | null>;
 
   /**
    * Optional: after the scan of codify uninstall, lists what was found with checkboxes (nothing ticked) and resolves
