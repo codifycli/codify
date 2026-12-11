@@ -155,6 +155,7 @@ describe('TemplateCommandApproval', () => {
     expect(approvalReason(make('action', { action: 'x' }))).toBe('Runs a command');
     expect(approvalReason(make('github-cli-alias', { shell: true }))).toContain('shell command');
     expect(approvalReason(make('ssh-config', {}))).toContain('SSH');
+    expect(approvalReason(make('aur', { install: ['spotify'] }))).toContain('AUR');
     expect(approvalReason(make('env-vars', { vars: [{ variable: 'PATH', value: '/x' }, { variable: 'HOME_DIR', value: '/y' }] }))).toBe('Sets PATH, which changes how programs run');
     expect(approvalReason(make('env-var', { variable: 'DYLD_INSERT_LIBRARIES', value: '/tmp/x.dylib' }))).toContain('DYLD_INSERT_LIBRARIES');
     expect(approvalReason(make('env-var', { variable: 'JAVA_HOME', value: '/opt' }))).toBeNull();

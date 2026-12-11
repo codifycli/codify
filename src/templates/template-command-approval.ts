@@ -65,6 +65,10 @@ export function approvalReason(resource: ResourceConfig): null | string {
       return 'Changes your PATH, which decides which programs run';
     }
 
+    case 'aur': {
+      return 'Builds and installs packages from the AUR, community build scripts nobody reviews';
+    }
+
     case 'env-var':
     case 'env-vars': {
       const risky = envVarNames(p).filter((name) => RISKY_ENV_VAR.test(name));
