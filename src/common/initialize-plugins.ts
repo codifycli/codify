@@ -18,6 +18,7 @@ import { SavedValuesLoader } from '../variables/saved-values.js';
 import { Settings } from '../settings/settings.js';
 import { RememberedAnswers } from '../variables/remembered-answers.js';
 import { ResolvedVariable, VariableResolver } from '../variables/variable-resolver.js';
+import { TemplateOsCheck } from '../templates/template-os-check.js';
 
 export interface InitializeArgs {
   path?: string;
@@ -152,6 +153,7 @@ export class PluginInitOrchestrator {
     // Only the plugins of the default project: a target that isn't found has no file to declare plugins
     const defaultDefinitions = () => getResourceDefinitions(null);
     const source = await PluginInitOrchestrator.resolveSource(args, reporter, defaultDefinitions);
+    await TemplateOsCheck.confirm(source, reporter);
 
     ctx.subprocessStarted(SubProcessName.PARSE);
     let project = await PluginInitOrchestrator.parseSource(source);

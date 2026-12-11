@@ -20,6 +20,8 @@ export interface RegistryTemplate {
   version?: null | string;
   versionId?: null | string;
   latestVersion?: null | string;
+  // Where the template is listed (macOS, linux). Older API responses don't have it; empty means every OS.
+  os?: string[];
 }
 
 /** A template in a list (GET /v1/templates): no contents, fetch the template itself (getTemplate) for those. */
