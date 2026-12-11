@@ -4,7 +4,9 @@ import React, { useMemo, useState } from 'react';
 
 import type { VariableForm, VariableFormField } from '../../../variables/variable-resolver.js';
 import { formatVariableValue } from '../../../variables/variable-values.js';
+import { useTerminalSize } from '../../hooks/use-terminal-size.js';
 import { ACCENT, KeyHints, MUTED, SUCCESS } from '../../theme.js';
+import { wrapWords } from '../parameter-list/parameter-list.js';
 import { printable, withEnter } from '../widgets/enter-key.js';
 
 const GUTTER = 'gray';
@@ -30,7 +32,10 @@ type Answers = Record<string, unknown>;
  * identifier used by the config and --var. Answered fields collapse to one line and can be edited again at any time. Fields appear and disappear as the answers
  * change their when conditions, and defaults that reference other variables follow the answers.
  */
-export function VariableFormPrompt({ form, onSubmit, onCancel }: {
+export function VariableFormPrompt({ form, onSubmit, onCancel, columns: fixedColumns, rows: fixedRows }: {
+  /** The terminal's size, for tests. Defaults to the terminal's; the questions scroll when they don't fit. */
+  columns?: number;
+  rows?: number;
   form: VariableForm;
   onSubmit: (answers: Answers) => void;
   onCancel: () => void;
@@ -43,6 +48,7 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
   // Fields that were left once: their errors are shown
   const [visited, setVisited] = useState<Set<string>>(new Set());
   const [submitted, setSubmitted] = useState(false);
+  const { columns, rows } = useTerminalSize({ columns: fixedColumns, rows: fixedRows });
 
   const fields = useMemo(() => form.fields(answers), [form, answers]);
   const focusedIndex = Math.max(0, fields.findIndex((f) => f.name === focusedName));
@@ -158,6 +164,34 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
   });
 
   const isLast = focusedIndex === fields.length - 1;
+  const hintList = hints(focused, isLast);
+
+  // The questions scroll between the header and the key hints when they don't fit
+  const width = Math.max(10, columns - GUTTER_WIDTH);
+  const hintRows = Math.max(1, Math.ceil((GUTTER_WIDTH + hintList.map(([key, action]) => `${key} ${action}`).join(' · ').length) / columns));
+  const available = Math.max(4, rows - FORM_CHROME_ROWS - hintRows);
+  const layout = (descriptionLimit?: number) => fields.flatMap((field, idx) => fieldLines({
+    answers,
+    cursor: cursors[field.name],
+    descriptionLimit: idx === focusedIndex ? descriptionLimit : undefined,
+    error: showsError(field) ? errorOf(field) : undefined,
+    field,
+    index: idx,
+    isFocused: idx === focusedIndex,
+    width,
+  }));
+  let lines = layout();
+  // A focused question taller than the window gives up description lines first, so its choices stay in view
+  const focusedRows = lines.filter((l) => l.field === focusedIndex).reduce((sum, l) => sum + l.rows, 0);
+  const descriptionRows = lines.filter((l) => l.field === focusedIndex && l.key.includes('-description-')).length;
+  const room = available - 2;
+  if (focusedRows > room && descriptionRows > 0) {
+    lines = layout(Math.max(1, descriptionRows - (focusedRows - room)));
+  }
+  const { end, start } = formWindow(lines, focusedIndex, available);
+  // Questions whose title is outside the window
+  const hiddenAbove = lines.slice(0, start).filter((l) => l.key.endsWith('-title')).length;
+  const hiddenBelow = lines.slice(end).filter((l) => l.key.endsWith('-title')).length;
 
   return (
     <Box flexDirection='column' paddingTop={1}>
@@ -168,104 +202,176 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
       </Text>
       <Gutter/>
 
-      {fields.map((field, idx) => (
-        <FieldRow
-          answers={answers}
-          cursor={cursors[field.name]}
-          error={showsError(field) ? errorOf(field) : undefined}
-          field={field}
-          isFocused={idx === focusedIndex}
-          key={field.name}
-        />
-      ))}
+      {start > 0 && <Text><Text color={GUTTER}>│  </Text><Text {...MUTED}>↑ {moreText(hiddenAbove, start)}</Text></Text>}
+      {lines.slice(start, end).map((line) => <Box key={line.key}>{line.node}</Box>)}
+      {end < lines.length && <Text><Text color={GUTTER}>│  </Text><Text {...MUTED}>↓ {moreText(hiddenBelow, lines.length - end)}</Text></Text>}
 
       <Text>
         <Text color={GUTTER}>╰  </Text>
-        <KeyHints hints={hints(focused, isLast)} />
+        <KeyHints hints={hintList} />
       </Text>
     </Box>
   );
 }
 
-function FieldRow({ field, answers, isFocused, cursor, error }: {
+/** The "│  " in front of a field's lines */
+const GUTTER_WIDTH = 3;
+/** Rows besides the questions: the reporter's top margin, the padding, the header and its gutter line, one spare */
+const FORM_CHROME_ROWS = 5;
+
+type FormLine = { field: number; key: string; node: React.ReactNode; rows: number };
+
+function moreText(questions: number, lines: number): string {
+  if (questions > 0) return `${questions} more ${questions === 1 ? 'question' : 'questions'}`;
+  return `${lines} more ${lines === 1 ? 'line' : 'lines'}`;
+}
+
+/**
+ * The lines to show when the questions don't fit: the focused question whole (or from its top when it's taller than the
+ * window), then as many lines around it as fit, the next question first. Two rows go to the "more" lines.
+ */
+export function formWindow(lines: Array<{ field: number; rows: number }>, focused: number, available: number): { end: number; start: number } {
+  const height = (from: number, to: number) => lines.slice(from, to).reduce((sum, l) => sum + l.rows, 0);
+  if (height(0, lines.length) <= available) return { end: lines.length, start: 0 };
+
+  const size = Math.max(1, available - 2);
+  let start = Math.max(0, lines.findIndex((l) => l.field === focused));
+  let end = start;
+  while (end < lines.length && lines[end].field === focused && height(start, end + 1) <= size) end++;
+  end = Math.max(end, start + 1);
+
+  // Grow downwards first (the next question), then alternate
+  let down = true;
+  for (;;) {
+    const canDown = end < lines.length && height(start, end + 1) <= size;
+    const canUp = start > 0 && height(start - 1, end) <= size;
+    if (!canDown && !canUp) break;
+    if ((down && canDown) || !canUp) end++;
+    else start--;
+    down = !down;
+  }
+
+  return { end, start };
+}
+
+/** A field's lines: the question, and when focused its description and input; an error; the gutter after it */
+function fieldLines({ field, answers, isFocused, cursor, descriptionLimit, error, index, width }: {
+  /** Description lines to show at most; the last one ends with … */
+  descriptionLimit?: number;
   field: VariableFormField;
   answers: Answers;
   isFocused: boolean;
   cursor?: number;
   error?: string;
-}) {
+  index: number;
+  width: number;
+}): FormLine[] {
   const answer = answers[field.name];
   const hasAnswer = answer !== undefined && answer !== '' && !(Array.isArray(answer) && answer.length === 0 && field.default === undefined);
   const marker = error ? '▲' : isFocused ? '◆' : hasAnswer || field.default !== undefined ? '◇' : '○';
   const markerColor = error ? 'red' : isFocused ? ACCENT : hasAnswer ? SUCCESS : GUTTER;
+  const lines: FormLine[] = [];
+  const add = (key: string, node: React.ReactNode, rows = 1) => lines.push({ field: index, key: `${field.name}-${key}`, node, rows });
+  const gutter = (node: React.ReactNode) => <Text><Text color={GUTTER}>│  </Text>{node}</Text>;
+
+  add('title', <Text wrap="truncate-end">
+    <Text color={markerColor}>{marker}  </Text>
+    <Text bold={isFocused} color={isFocused ? ACCENT : undefined}>{field.label ?? field.name}</Text>
+    {isFocused && field.label && field.label !== field.name && <Text {...MUTED}>  {field.name}</Text>}
+    {!isFocused && <Text>  {summary(field, answer)}</Text>}
+    {isFocused && field.valueType !== VariableValueType.TEXT && <Text {...MUTED}>  {typeLabel(field)}</Text>}
+  </Text>);
+
+  if (isFocused && (field.description || field.implicit)) {
+    let description = wrapWords(field.description ?? 'Used in the config without a variable block', width);
+    if (descriptionLimit !== undefined && description.length > descriptionLimit) {
+      description = description.slice(0, descriptionLimit);
+      description[description.length - 1] = `${[...description.at(-1)!].slice(0, width - 1).join('')}…`;
+    }
+
+    for (const [idx, line] of description.entries()) {
+      add(`description-${idx}`, gutter(<Text {...MUTED}>{line}</Text>));
+    }
+  }
+
+  if (isFocused) {
+    const options = selectOptions(field);
+    if (options) {
+      for (const [idx, row] of optionRows(options, width).entries()) {
+        add(`options-${idx}`, gutter(<OptionRow answers={answers} cursor={cursor} field={field} options={options} row={row}/>));
+      }
+    } else {
+      const text = answer === undefined ? '' : String(answer);
+      add('input', gutter(<TextFieldInput answers={answers} field={field}/>), Math.max(1, Math.ceil((GUTTER_WIDTH + text.length + 12) / (width + GUTTER_WIDTH))));
+    }
+  }
+
+  if (error) {
+    for (const [idx, line] of wrapWords(error, width).entries()) add(`error-${idx}`, gutter(<Text color='red'>{line}</Text>));
+  }
+
+  add('gutter', <Gutter/>);
+  return lines;
+}
+
+/** Splits the options into rows that fit the width, so a row never breaks in the middle of an option */
+function optionRows(options: Array<{ label: string }>, width: number): number[][] {
+  const rows: number[][] = [[]];
+  let used = 0;
+  for (const [idx, option] of options.entries()) {
+    const size = 2 + [...option.label].length;
+    const row = rows.at(-1)!;
+    if (row.length > 0 && used + OPTION_GAP + size > width) {
+      rows.push([idx]);
+      used = size;
+    } else {
+      used += (row.length > 0 ? OPTION_GAP : 0) + size;
+      row.push(idx);
+    }
+  }
+
+  return rows;
+}
+
+const OPTION_GAP = 3;
+
+function OptionRow({ field, answers, cursor, options, row }: {
+  field: VariableFormField;
+  answers: Answers;
+  cursor?: number;
+  options: Array<{ label: string; value: unknown }>;
+  row: number[];
+}) {
+  const highlighted = cursor ?? defaultCursor(field, options, answers[field.name]);
+  // Single choice: the highlighted option is the one that is picked when the field is left
+  const selected = field.valueType === VariableValueType.MULTI_ENUM
+    ? multiValue(field, answers)
+    : [String(answers[field.name] ?? field.default ?? options[highlighted].value)];
 
   return (
-    <Box flexDirection='column'>
-      <Text>
-        <Text color={markerColor}>{marker}  </Text>
-        <Text bold={isFocused} color={isFocused ? ACCENT : undefined}>{field.label ?? field.name}</Text>
-        {isFocused && field.label && field.label !== field.name && <Text {...MUTED}>  {field.name}</Text>}
-        {!isFocused && <Text>  {summary(field, answer)}</Text>}
-        {isFocused && field.valueType !== VariableValueType.TEXT && <Text {...MUTED}>  {typeLabel(field)}</Text>}
-      </Text>
-
-      {isFocused && (field.description || field.implicit) && (
-        <Text>
-          <Text color={GUTTER}>│  </Text>
-          <Text {...MUTED}>{field.description ?? 'Used in the config without a variable block'}</Text>
-        </Text>
-      )}
-
-      {isFocused && (
-        <Text>
-          <Text color={GUTTER}>│  </Text>
-          <FieldInput answers={answers} cursor={cursor} field={field}/>
-        </Text>
-      )}
-
-      {error && (
-        <Text>
-          <Text color={GUTTER}>│  </Text>
-          <Text color='red'>{error}</Text>
-        </Text>
-      )}
-
-      <Gutter/>
-    </Box>
+    <Text>
+      {row.map((idx, position) => {
+        const option = options[idx];
+        const isSelected = selected.includes(String(option.value));
+        const isHighlighted = idx === highlighted;
+        const symbol = field.valueType === VariableValueType.MULTI_ENUM
+          ? (isSelected ? '■' : '□')
+          : (isSelected ? '●' : '○');
+        return (
+          <Text key={option.label}>
+            <Text color={isSelected ? ACCENT : GUTTER}>{symbol} </Text>
+            <Text bold={isHighlighted} color={isHighlighted ? ACCENT : undefined} underline={isHighlighted && field.valueType === VariableValueType.MULTI_ENUM}>
+              {option.label}
+            </Text>
+            {position < row.length - 1 && <Text>{' '.repeat(OPTION_GAP)}</Text>}
+          </Text>
+        );
+      })}
+    </Text>
   );
 }
 
-function FieldInput({ field, answers, cursor }: { field: VariableFormField; answers: Answers; cursor?: number }) {
-  const options = selectOptions(field);
-  if (options) {
-    const highlighted = cursor ?? defaultCursor(field, options, answers[field.name]);
-    // Single choice: the highlighted option is the one that is picked when the field is left
-    const selected = field.valueType === VariableValueType.MULTI_ENUM
-      ? multiValue(field, answers)
-      : [String(answers[field.name] ?? field.default ?? options[highlighted].value)];
-
-    return (
-      <Text>
-        {options.map((option, idx) => {
-          const isSelected = selected.includes(String(option.value));
-          const isHighlighted = idx === highlighted;
-          const symbol = field.valueType === VariableValueType.MULTI_ENUM
-            ? (isSelected ? '■' : '□')
-            : (isSelected ? '●' : '○');
-          return (
-            <Text key={option.label}>
-              <Text color={isSelected ? ACCENT : GUTTER}>{symbol} </Text>
-              <Text bold={isHighlighted} color={isHighlighted ? ACCENT : undefined} underline={isHighlighted && field.valueType === VariableValueType.MULTI_ENUM}>
-                {option.label}
-              </Text>
-              {idx < options.length - 1 && <Text>   </Text>}
-            </Text>
-          );
-        })}
-      </Text>
-    );
-  }
-
+function TextFieldInput({ field, answers }: { field: VariableFormField; answers: Answers }) {
   const text = answers[field.name] === undefined ? '' : String(answers[field.name]);
   if (text === '') {
     return (

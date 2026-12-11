@@ -1,7 +1,8 @@
-import { Box, Text, useApp, useInput, useStdout } from 'ink';
+import { Box, Text, useApp, useInput } from 'ink';
 import React, { useEffect, useState } from 'react';
 
 import { SECTIONS, type SettingDefinition, type SettingKey, Settings } from '../../../settings/settings.js';
+import { useTerminalSize } from '../../hooks/use-terminal-size.js';
 import { ACCENT, Badge, KeyHints, MUTED, MUTED_BORDER, STEP, SUCCESS, WARNING } from '../../theme.js';
 import { wrapWords } from '../parameter-list/parameter-list.js';
 import {
@@ -42,9 +43,7 @@ export interface SettingsScreenProps {
  */
 export function SettingsScreen(props: SettingsScreenProps) {
   const { exit } = useApp();
-  const { stdout } = useStdout();
-  const columns = props.columns ?? (stdout as NodeJS.WriteStream | undefined)?.columns ?? 80;
-  const rows = useTerminalRows(props.rows);
+  const { columns, rows } = useTerminalSize({ columns: props.columns, rows: props.rows });
   const definitions = Settings.definitions;
 
   const [focused, setFocused] = useState(0);
@@ -160,22 +159,6 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
 function gap(key: string): ScreenLine {
   return { key: `gap-${key}`, node: <Text> </Text> };
-}
-
-/** The terminal's height, updated when it's resized. Unlimited when unknown (tests, pipes). */
-function useTerminalRows(fixed: number | undefined): number {
-  const { stdout } = useStdout();
-  const stream = stdout as NodeJS.WriteStream | undefined;
-  const [rows, setRows] = useState(() => stream?.rows);
-  useEffect(() => {
-    if (fixed !== undefined || !stream?.on) return;
-    const resized = () => setRows(stream.rows);
-    stream.on('resize', resized);
-    return () => {
-      stream.off('resize', resized);
-    };
-  }, [fixed, stream]);
-  return fixed ?? rows ?? Number.POSITIVE_INFINITY;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { Box, Text, useInput, useStdout } from 'ink';
+import { Box, Text, useInput } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ParameterForm, SubParameter } from '../../../entities/missing-parameter.js';
@@ -6,6 +6,7 @@ import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, spl
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
+import { useTerminalSize } from '../../hooks/use-terminal-size.js';
 import { ACCENT, BADGE, BADGE_MUTED, BOX_BORDER, BUTTON_FOCUSED, KeyHints, MUTED, WARNING, muted } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
 import { withEnter } from '../widgets/enter-key.js';
@@ -67,6 +68,8 @@ export type ParameterListProps = {
   suggest?: (field: ParameterListField, query: string, signal: AbortSignal) => Promise<string[]>;
   /** Width of the form. Defaults to the terminal's width. Wide terminals show the help in a panel on the right. */
   columns?: number;
+  /** Height of the terminal, for tests. Defaults to the terminal's; the form scrolls to fit it. */
+  rows?: number;
 }
 
 /** Something the user types into: a field, or a key of an object or of a list item */
@@ -157,9 +160,7 @@ export const PANEL_MIN_COLUMNS = 100;
  */
 export function ParameterList(props: ParameterListProps) {
   const { title, subtitle, resources, onSubmit, onCancel, suggest } = props;
-  const maxVisibleLines = props.maxVisibleLines ?? Math.max(8, (process.stdout.rows ?? 24) - 8);
-  const { stdout } = useStdout();
-  const columns = props.columns ?? (stdout as NodeJS.WriteStream | undefined)?.columns ?? process.stdout.columns ?? 80;
+  const { columns, rows } = useTerminalSize({ columns: props.columns ?? (process.stdout.isTTY ? undefined : process.stdout.columns), rows: props.rows });
   const isWide = columns >= PANEL_MIN_COLUMNS;
   const panelWidth = isWide ? Math.min(48, Math.max(32, Math.floor(columns * 0.34))) : 0;
   const formWidth = columns - panelWidth;
@@ -519,9 +520,17 @@ export function ParameterList(props: ParameterListProps) {
   });
 
   const focusedLine = shownLines.findIndex((l) => l.key === focused?.key);
-  const { start, end } = visibleWindow(shownLines, Math.max(0, focusedLine), maxVisibleLines);
   const activeHeader = headerOf(shownLines, Math.max(0, focusedLine));
   const help = focused ? focusedHelp(focused, fields, state) : undefined;
+  const hints = keyHints(focused, state, Boolean(escapeTarget));
+
+  // The form gets the rows the title, subtitle and key hints leave (they can wrap), and the "more lines" rows
+  const hintText = `${!isWide && help ? `${help.optional ? 'optional · ' : ''}${help.hint} · ` : ''}${hints.map(([key, action]) => `${key} ${action}`).join(' · ')}`;
+  const chrome = FORM_CHROME_ROWS + wrappedRows(title, columns) + wrappedRows(subtitle, columns)
+    + (title || subtitle ? 1 : 0) + wrappedRows(hintText, columns);
+  const maxVisibleLines = props.maxVisibleLines ?? Math.max(3, rows - chrome - 2);
+  const { start, end } = visibleWindow(shownLines, Math.max(0, focusedLine), maxVisibleLines);
+  const scrolls = start > 0 || end < shownLines.length;
 
   const form = (
     <Box flexDirection="column" width={formWidth}>
@@ -563,7 +572,8 @@ export function ParameterList(props: ParameterListProps) {
       {title && <Text bold>{title}</Text>}
       {subtitle && <Text {...MUTED}>{subtitle}</Text>}
 
-      <Box marginTop={title || subtitle ? 1 : 0}>
+      {/* While the form scrolls the row is as tall as it, so a long help panel is cut instead of growing the page */}
+      <Box height={scrolls ? end - start + (start > 0 ? 1 : 0) + (end < shownLines.length ? 1 : 0) : undefined} marginTop={title || subtitle ? 1 : 0} overflow="hidden">
         {form}
         {isWide && (
           <Box
@@ -578,18 +588,27 @@ export function ParameterList(props: ParameterListProps) {
             paddingLeft={1}
             width={panelWidth}
           >
-            {help && <HelpPanel help={help} width={panelWidth - 2} />}
+            {help && <Box flexDirection="column" flexShrink={0} gap={1}><HelpPanel help={help} width={panelWidth - 2} /></Box>}
           </Box>
         )}
       </Box>
 
       <Box marginTop={1}>
         {isWide || !help
-          ? <KeyHints hints={keyHints(focused, state, Boolean(escapeTarget))} />
-          : <Text><Text {...MUTED}>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={keyHints(focused, state, Boolean(escapeTarget))} /></Text>}
+          ? <KeyHints hints={hints} />
+          : <Text><Text {...MUTED}>{help.optional ? 'optional · ' : ''}{help.hint} · </Text><KeyHints hints={hints} /></Text>}
       </Box>
     </Box>
   );
+}
+
+/** Rows around the form besides the title, subtitle and hints: the reporter's top margin, the gap above the hints, one spare */
+const FORM_CHROME_ROWS = 3;
+
+/** How many rows a line of text takes in the terminal once it wraps; 0 for none */
+function wrappedRows(text: string | undefined, columns: number): number {
+  if (!text) return 0;
+  return text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil([...line].length / Math.max(1, columns))), 0);
 }
 
 /** The focused field's name, description and what to type, wrapped to the panel */
