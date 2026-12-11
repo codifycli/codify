@@ -1,4 +1,4 @@
-import { OS, PlanRequestData, ResourceOperation, ValidateResponseData } from '@codifycli/schemas';
+import { LinuxDistro, OS, PlanRequestData, ResourceOperation, ValidateResponseData } from '@codifycli/schemas';
 import * as os from 'node:os'
 
 import {
@@ -328,11 +328,11 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     }
 
     if (os.type() === OS.Linux) {
-      // A distribution Codify doesn't know (NixOS, Zorin, ...) isn't checked: the plan finds what doesn't work
-      const currentDistro = await OsUtils.getLinuxDistro();
+      // A distribution Codify can't read isn't checked: the plan finds what doesn't work
+      const currentDistro = await OsUtils.getOsRelease();
       const distroInvalidConfigs = this.resourceConfigs.filter((c) => {
         const distros = resourceDefinitions.get(c.type)?.linuxDistros;
-        // Families (debian-based, rpm-based) included
+        // Families (debian-based, rpm-based, arch-based) and ID_LIKE included
         return !OsUtils.supportsDistro(distros, currentDistro);
       });
 
@@ -366,15 +366,15 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       return;
     }
 
-    const currentDistro = await OsUtils.getLinuxDistro();
-    if (!currentDistro) {
+    const currentDistro = await OsUtils.getOsRelease();
+    if (!currentDistro?.id) {
       return;
     }
 
     const before = new Set(this.resourceConfigs.map((r) => r.id));
     const matchesDistro = (distro?: string[]) => !distro
       || distro.length === 0
-      || distro.some((d) => OsUtils.distroMatchesCurrent(d as never, currentDistro));
+      || distro.some((d) => OsUtils.distroMatches(d as LinuxDistro, currentDistro));
 
     this.resourceConfigs = this.resourceConfigs.filter((r) =>
       matchesDistro(r.distro) && this.filterOrigins(r, (template) => matchesDistro(template.distro))

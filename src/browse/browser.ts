@@ -83,7 +83,7 @@ export const Browser = {
         // Offline: the resources of the plugins, without descriptions or categories
         .catch(() => [])
         .then(async (registry) => ResourceCatalog.build(
-          definitions, registry, os, os === 'Linux' ? await OsUtils.getLinuxDistro() : undefined,
+          definitions, registry, os, os === 'Linux' ? await OsUtils.getOsRelease() : undefined,
         ));
       return catalog;
     };

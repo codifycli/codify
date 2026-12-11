@@ -36,20 +36,27 @@ describe('ResourceCatalog.build on Linux distributions', () => {
   const definitions = [
     { dependencies: [], type: 'apt', operatingSystems: ['Linux'], linuxDistros: ['debian', 'ubuntu', 'linuxmint'] },
     { dependencies: [], type: 'dnf', operatingSystems: ['Linux'], linuxDistros: ['fedora', 'rhel'] },
+    { dependencies: [], type: 'pacman', operatingSystems: ['Linux'], linuxDistros: ['arch-based'] },
     { dependencies: [], type: 'postgres', linuxDistros: ['debian-based', 'rpm-based'] },
     { dependencies: [], type: 'nvm' },
   ] as never;
-  const types = (distro?: string) => ResourceCatalog.build(definitions, [], 'Linux', distro as never).map((r) => r.type).sort();
+  const types = (id?: string, idLike: string[] = []) =>
+    ResourceCatalog.build(definitions, [], 'Linux', id === undefined ? undefined : { id, idLike }).map((r) => r.type).sort();
 
   it('leaves out resources made for other distributions, families included', () => {
     expect(types('ubuntu')).toEqual(['apt', 'nvm', 'postgres']);
     expect(types('fedora')).toEqual(['dnf', 'nvm', 'postgres']);
-    expect(types('arch')).toEqual(['nvm']);
+    expect(types('arch')).toEqual(['nvm', 'pacman']);
+  });
+
+  it('matches derivatives through ID_LIKE', () => {
+    expect(types('endeavouros', ['arch'])).toEqual(['nvm', 'pacman']);
+    expect(types('zorin', ['ubuntu', 'debian'])).toEqual(['nvm', 'postgres']);
   });
 
   it('keeps everything when the distribution is unknown, and on macOS', () => {
-    expect(types()).toEqual(['apt', 'dnf', 'nvm', 'postgres']);
-    expect(ResourceCatalog.build(definitions, [], 'Darwin', 'ubuntu' as never).map((r) => r.type).sort()).toEqual(['nvm', 'postgres']);
+    expect(types()).toEqual(['apt', 'dnf', 'nvm', 'pacman', 'postgres']);
+    expect(ResourceCatalog.build(definitions, [], 'Darwin', { id: 'ubuntu', idLike: [] }).map((r) => r.type).sort()).toEqual(['nvm', 'postgres']);
   });
 });
 

@@ -326,6 +326,14 @@ export class DefaultReporter implements Reporter {
     return this.promptApproval(uninstallScanMessage());
   }
 
+  async promptOsMismatch(message: ApprovalMessage): Promise<boolean | null> {
+    if (this.embedded || !process.stdin.isTTY) {
+      return null;
+    }
+
+    return this.promptApproval(message);
+  }
+
   async promptUninstallSelection(candidates: UninstallCandidate[]): Promise<string[]> {
     const previousRenderState = this.getRenderState();
     const selected = await this.showOnAlternateScreen(() => this.updateStateAndAwaitEvent<string[]>(

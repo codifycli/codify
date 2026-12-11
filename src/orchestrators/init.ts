@@ -1,19 +1,18 @@
 import { chalk } from '../ui/palette.js';
-import { LinuxDistro, OS } from '@codifycli/schemas';
+import { OS } from '@codifycli/schemas';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { PluginInitOrchestrator } from '../common/initialize-plugins.js';
 import { ResourceConfig } from '../entities/resource-config.js';
-import { OsUtils } from '../utils/os-utils.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { prettyFormatFileDiff } from '../ui/file-diff-pretty-printer.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { FileUtils } from '../utils/file.js';
 import { resolvePathWithVariables, tildify, untildify } from '../utils/index.js';
-import { ShellUtils } from '../utils/shell.js';
+import { OsRelease, OsUtils } from '../utils/os-utils.js';
 import { IMPORT_CONCURRENCY, mapConcurrent } from '../utils/map-concurrent.js';
 import { removeSupersededTypes } from '../utils/superseded-types.js';
 
@@ -40,7 +39,7 @@ export const InitializeOrchestrator = {
 
     ctx.subprocessStarted(SubProcessName.IMPORT_RESOURCE)
 
-    const currentDistro = os.type() === OS.Linux ? await ShellUtils.getLinuxDistro() : undefined;
+    const currentDistro = os.type() === OS.Linux ? await OsUtils.getOsRelease() : undefined;
 
     // Omit sensitive resources and resources not supported on the current OS
     const typeIdsToImport = removeSupersededTypes(
@@ -154,7 +153,7 @@ Enjoy!
   },
 
   /** Whether a resource type can be applied here: its OS, then (on Linux) its distributions, families included. */
-  filterByOperatingSystemAndDistro(typeId: string, resourceDefinitions: ResourceDefinitionMap, linuxDistro?: LinuxDistro): boolean {
+  filterByOperatingSystemAndDistro(typeId: string, resourceDefinitions: ResourceDefinitionMap, linuxDistro?: OsRelease): boolean {
     const definition = resourceDefinitions.get(typeId);
     const supportedOperatingSystems = definition?.operatingSystems;
     if (supportedOperatingSystems && supportedOperatingSystems.length > 0 && !supportedOperatingSystems.includes(os.type() as OS)) {
