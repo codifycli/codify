@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { PluginInitOrchestrator } from '../common/initialize-plugins.js';
 import { ResourceConfig } from '../entities/resource-config.js';
+import { OsUtils } from '../utils/os-utils.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { prettyFormatFileDiff } from '../ui/file-diff-pretty-printer.js';
@@ -152,19 +153,14 @@ Enjoy!
     }
   },
 
+  /** Whether a resource type can be applied here: its OS, then (on Linux) its distributions, families included. */
   filterByOperatingSystemAndDistro(typeId: string, resourceDefinitions: ResourceDefinitionMap, linuxDistro?: LinuxDistro): boolean {
-    const supportedOperatingSystems = resourceDefinitions.get(typeId)?.operatingSystems;
-    if (supportedOperatingSystems) {
-      return supportedOperatingSystems.includes(os.type() as OS);
+    const definition = resourceDefinitions.get(typeId);
+    const supportedOperatingSystems = definition?.operatingSystems;
+    if (supportedOperatingSystems && supportedOperatingSystems.length > 0 && !supportedOperatingSystems.includes(os.type() as OS)) {
+      return false;
     }
 
-    if (os.type() === OS.Linux && linuxDistro) {
-      const distros = resourceDefinitions.get(typeId)?.linuxDistros;
-      if (distros) {
-        return distros.includes(linuxDistro);
-      }
-    }
-
-    return true;
+    return os.type() !== OS.Linux || OsUtils.supportsDistro(definition?.linuxDistros, linuxDistro);
   }
 };

@@ -201,6 +201,18 @@ export const OsUtils = {
     return fsSync.existsSync('/etc/redhat-release');
   },
 
+  /**
+   * Whether a resource that declares `distros` (its `linuxDistros`, which may name families like debian-based) runs on
+   * the `current` distribution. Nothing declared, or a distribution that isn't known, means it does.
+   */
+  supportsDistro(distros: LinuxDistro[] | undefined, current: LinuxDistro | undefined): boolean {
+    if (!distros || distros.length === 0 || !current) {
+      return true;
+    }
+
+    return distros.some((d) => this.distroMatchesCurrent(d, current));
+  },
+
   distroMatchesCurrent(filter: LinuxDistro, current: LinuxDistro): boolean {
     if (filter === LinuxDistro.DEBIAN_BASED) {
       return DEBIAN_BASED_DISTROS.includes(current);

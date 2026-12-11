@@ -328,18 +328,12 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     }
 
     if (os.type() === OS.Linux) {
+      // A distribution Codify doesn't know (NixOS, Zorin, ...) isn't checked: the plan finds what doesn't work
       const currentDistro = await OsUtils.getLinuxDistro();
-      if (!currentDistro) {
-        throw new Error('Unable to determine Linux distribution');
-      }
-
       const distroInvalidConfigs = this.resourceConfigs.filter((c) => {
         const distros = resourceDefinitions.get(c.type)?.linuxDistros;
-        if (!distros) {
-          return false;
-        }
-
-        return !distros.includes(currentDistro);
+        // Families (debian-based, rpm-based) included
+        return !OsUtils.supportsDistro(distros, currentDistro);
       });
 
       if (distroInvalidConfigs.length > 0) {

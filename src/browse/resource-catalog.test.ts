@@ -32,6 +32,27 @@ describe('ResourceCatalog.build', () => {
   });
 });
 
+describe('ResourceCatalog.build on Linux distributions', () => {
+  const definitions = [
+    { dependencies: [], type: 'apt', operatingSystems: ['Linux'], linuxDistros: ['debian', 'ubuntu', 'linuxmint'] },
+    { dependencies: [], type: 'dnf', operatingSystems: ['Linux'], linuxDistros: ['fedora', 'rhel'] },
+    { dependencies: [], type: 'postgres', linuxDistros: ['debian-based', 'rpm-based'] },
+    { dependencies: [], type: 'nvm' },
+  ] as never;
+  const types = (distro?: string) => ResourceCatalog.build(definitions, [], 'Linux', distro as never).map((r) => r.type).sort();
+
+  it('leaves out resources made for other distributions, families included', () => {
+    expect(types('ubuntu')).toEqual(['apt', 'nvm', 'postgres']);
+    expect(types('fedora')).toEqual(['dnf', 'nvm', 'postgres']);
+    expect(types('arch')).toEqual(['nvm']);
+  });
+
+  it('keeps everything when the distribution is unknown, and on macOS', () => {
+    expect(types()).toEqual(['apt', 'dnf', 'nvm', 'postgres']);
+    expect(ResourceCatalog.build(definitions, [], 'Darwin', 'ubuntu' as never).map((r) => r.type).sort()).toEqual(['nvm', 'postgres']);
+  });
+});
+
 describe('ResourceCatalog.search', () => {
   const all = [
     resource('fnm', { keywords: ['node'], templateCount: 2 }),
