@@ -9,15 +9,20 @@ import {
   type CompletionAction,
   type CompletionControls,
   CompletionPanel,
-  CompletionSection,
+  completionSectionLines,
   type CompletionState,
   isEnabled,
   runCompletionAction,
+  type ScreenLine,
 } from './completion-section.js';
 
 /** From this width the focused setting's description and choices are in a panel on the right */
 export const SETTINGS_PANEL_MIN_COLUMNS = 100;
 const PANEL_WIDTH = 42;
+/** Rows around the list: the title and the gap under it, the gap, status line and key hints at the bottom, one spare */
+const CHROME_ROWS = 6;
+/** The Tab completion panel's height, for the narrow layout where it sits under the list */
+const COMPLETION_PANEL_ROWS = 9;
 
 export interface SettingsScreenProps {
   columns?: number;
@@ -27,6 +32,8 @@ export interface SettingsScreenProps {
   onChange?: (key: SettingKey, value: string) => void;
   /** The Tab completion buttons (install, refresh, uninstall), for the shell the page was opened from */
   completion?: CompletionControls;
+  /** The terminal's height. The list scrolls when the page is taller. Defaults to the terminal's, unlimited if unknown. */
+  rows?: number;
 }
 
 /**
@@ -37,6 +44,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
   const { exit } = useApp();
   const { stdout } = useStdout();
   const columns = props.columns ?? (stdout as NodeJS.WriteStream | undefined)?.columns ?? 80;
+  const rows = useTerminalRows(props.rows);
   const definitions = Settings.definitions;
 
   const [focused, setFocused] = useState(0);
@@ -102,24 +110,41 @@ export function SettingsScreen(props: SettingsScreenProps) {
     ? <CompletionPanel action={focusedAction} controls={controls} state={completion} width={width} />
     : <SettingPanel definition={focusedDefinition} value={values[focusedDefinition.key]} width={width} />);
 
+  const lines: ScreenLine[] = SECTIONS.flatMap((section, sectionIdx) => [
+    ...(sectionIdx === 0 ? [] : [gap(section)]),
+    { key: section, node: <Badge>{section}</Badge>, section: true },
+    ...definitions.filter((d) => d.section === section).map((definition) => ({
+      key: definition.key,
+      node: <SettingRow
+        definition={definition}
+        focused={!focusedAction && definition === focusedDefinition}
+        labelWidth={labelWidth}
+        value={values[definition.key]}
+      />,
+    })),
+  ]);
+  if (controls) {
+    lines.push(gap('completion'), ...completionSectionLines({ controls, focused: focusedAction, state: completion }));
+  }
+
+  // The list gets what the title, the key hints and (when narrow) the panel under it leave
+  const panelRows = withPanel ? 0 : 1 + (focusedAction ? COMPLETION_PANEL_ROWS : settingPanelRows(focusedDefinition, Math.max(20, columns - 2)));
+  const available = Math.max(5, rows - CHROME_ROWS - panelRows);
+  const focusedKey = focusedAction ? `completion-${focusedAction}` : focusedDefinition.key;
+  const { end, start } = settingsWindow(lines, lines.findIndex((l) => l.key === focusedKey), available);
+  const scrolls = start > 0 || end < lines.length;
+
   return <Box flexDirection="column">
     <Text><Text color={ACCENT}>{STEP}</Text>{'  '}<Text bold>Settings</Text>{'  '}<Text {...MUTED}>{props.filePath}</Text></Text>
-    <Box flexDirection="row" marginTop={1}>
+    <Box flexDirection="row" height={scrolls ? available : undefined} marginTop={1} overflow="hidden">
       <Box flexDirection="column" flexGrow={1}>
-        {SECTIONS.map((section, sectionIdx) => <Box flexDirection="column" key={section} marginTop={sectionIdx === 0 ? 0 : 1}>
-          <Badge>{section}</Badge>
-          {definitions.filter((d) => d.section === section).map((definition) => <SettingRow
-            definition={definition}
-            focused={!focusedAction && definition === focusedDefinition}
-            key={definition.key}
-            labelWidth={labelWidth}
-            value={values[definition.key]}
-          />)}
-        </Box>)}
-        {controls && <CompletionSection controls={controls} focused={focusedAction} state={completion} />}
+        {start > 0 && <Text {...MUTED}>  ↑ {start} more</Text>}
+        {lines.slice(start, end).map((line) => <Box key={line.key}>{line.node}</Box>)}
+        {end < lines.length && <Text {...MUTED}>  ↓ {lines.length - end} more</Text>}
       </Box>
-      {withPanel && <Box flexShrink={0} borderBottom={false} {...MUTED_BORDER} borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" paddingLeft={2} width={PANEL_WIDTH + 3}>
-        {panel(PANEL_WIDTH)}
+      {withPanel && <Box flexShrink={0} borderBottom={false} {...MUTED_BORDER} borderRight={false} borderStyle="single" borderTop={false} flexDirection="column" overflow="hidden" paddingLeft={2} width={PANEL_WIDTH + 3}>
+        {/* Doesn't shrink, so a panel taller than the list is cut at the bottom instead of losing lines */}
+        <Box flexDirection="column" flexShrink={0}>{panel(PANEL_WIDTH)}</Box>
       </Box>}
     </Box>
     {!withPanel && <Box flexDirection="column" marginTop={1}>
@@ -131,6 +156,64 @@ export function SettingsScreen(props: SettingsScreenProps) {
       <KeyHints hints={focusedAction ? [['↑↓', 'move'], ['⏎', 'run'], ['esc', 'close']] : [['↑↓', 'move'], ['←→', 'change'], ['esc', 'close']]} />
     </Box>
   </Box>;
+}
+
+function gap(key: string): ScreenLine {
+  return { key: `gap-${key}`, node: <Text> </Text> };
+}
+
+/** The terminal's height, updated when it's resized. Unlimited when unknown (tests, pipes). */
+function useTerminalRows(fixed: number | undefined): number {
+  const { stdout } = useStdout();
+  const stream = stdout as NodeJS.WriteStream | undefined;
+  const [rows, setRows] = useState(() => stream?.rows);
+  useEffect(() => {
+    if (fixed !== undefined || !stream?.on) return;
+    const resized = () => setRows(stream.rows);
+    stream.on('resize', resized);
+    return () => {
+      stream.off('resize', resized);
+    };
+  }, [fixed, stream]);
+  return fixed ?? rows ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The rows to show when the list is taller than `available`: the focused row with its whole section when it fits,
+ * else from the section's badge down to it, else centered on it. Two rows go to the "↑ N more" and "↓ N more" lines.
+ */
+export function settingsWindow(lines: ScreenLine[], focused: number, available: number): { end: number; start: number } {
+  const total = lines.length;
+  if (total <= available) return { end: total, start: 0 };
+
+  const size = Math.max(1, available - 2);
+  let section = Math.max(0, focused);
+  while (section > 0 && !lines[section].section) section--;
+  const next = lines.findIndex((l, idx) => idx > focused && l.section);
+  // The blank row before the next section's badge isn't part of this one
+  const sectionEnd = next === -1 ? total : next - 1;
+
+  let start: number;
+  if (sectionEnd - section <= size || focused - section < size) {
+    start = section;
+    // Show as much as possible above when the section ends early: don't leave the bottom empty
+    if (sectionEnd - section <= size) start = Math.min(section, Math.max(0, sectionEnd - size));
+  } else {
+    start = focused - Math.floor(size / 2);
+  }
+
+  start = Math.min(Math.max(0, start), total - size);
+  // At the top or the bottom there is no "more" line on that side: its row shows one more line
+  if (start === 0) return { end: size + 1, start };
+  if (start + size === total) return { end: total, start: start - 1 };
+  return { end: start + size, start };
+}
+
+/** How tall the setting's panel is, for the narrow layout where it sits under the list */
+function settingPanelRows(definition: SettingDefinition, width: number): number {
+  const options = definition.options.reduce((sum, o) => sum + 1 + (o.description ? wrapWords(o.description, width - 2).length : 0), 0);
+  const override = definition.overriddenBy?.() ? 1 + wrapWords(`${definition.overriddenBy?.()} is set in your environment, so it decides this setting. Unset it to use the value here.`, width).length : 0;
+  return 1 + wrapWords(definition.description, width).length + 1 + options + override;
 }
 
 function SettingRow(props: { definition: SettingDefinition; focused: boolean; labelWidth: number; value: string }) {

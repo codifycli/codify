@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Settings } from '../../src/settings/settings.js';
 import type { CompletionControls } from '../../src/ui/components/settings/completion-section.js';
-import { SettingsScreen } from '../../src/ui/components/settings/settings-screen.js';
+import { SettingsScreen, settingsWindow } from '../../src/ui/components/settings/settings-screen.js';
 import { cleanup, render } from '../utils/helpers/ink-testing-library.js';
 
 if (!console.Console) {
@@ -28,6 +28,58 @@ describe('SettingsScreen', () => {
   afterEach(() => {
     cleanup();
     process.env = { ...env };
+  });
+
+  it('scrolls in a short terminal, keeping the title, the focused row and its section in view', async () => {
+    const { lastFrame, stdin } = render(<SettingsScreen columns={110} filePath="settings.json" onChange={vi.fn()} rows={16} />);
+    let frame = stripVTControlCharacters(lastFrame()!);
+    expect(frame).toContain('Settings  settings.json');
+    expect(frame).toContain('❯ Sudo password');
+    expect(frame).toMatch(/↓ \d+ more/);
+    expect(frame).not.toMatch(/↑ \d+ more/);
+    expect(frame).toContain('● Ask once per run');
+    expect(frame).not.toContain(' Apply ');
+    expect(frame.split('\n').length).toBeLessThanOrEqual(16);
+
+    for (let i = 0; i < Settings.definitions.length - 1; i++) {
+      stdin.write(DOWN);
+      // eslint-disable-next-line no-await-in-loop
+      await tick();
+    }
+
+    frame = stripVTControlCharacters(lastFrame()!);
+    expect(frame).toContain('Settings  settings.json');
+    expect(frame).toContain(' Apply ');
+    expect(frame).toMatch(/❯ Remember answers/);
+    expect(frame).toMatch(/↑ \d+ more/);
+    expect(frame).not.toContain(' Security ');
+    expect(frame.split('\n').length).toBeLessThanOrEqual(16);
+  });
+
+  describe('settingsWindow', () => {
+    // Two sections of three settings, a blank row between them: 0 A, 1-3, 4 blank, 5 B, 6-8
+    const lines = [
+      { key: 'A', node: null, section: true }, { key: 'a1', node: null }, { key: 'a2', node: null }, { key: 'a3', node: null },
+      { key: 'gap', node: null },
+      { key: 'B', node: null, section: true }, { key: 'b1', node: null }, { key: 'b2', node: null }, { key: 'b3', node: null },
+    ];
+
+    it('shows everything when it fits', () => {
+      expect(settingsWindow(lines, 6, 9)).toEqual({ end: 9, start: 0 });
+    });
+
+    it('starts at the top, with the row of the missing "more" line given to the list', () => {
+      expect(settingsWindow(lines, 1, 7)).toEqual({ end: 6, start: 0 });
+    });
+
+    it('shows the whole section of the focused row, down to the end', () => {
+      expect(settingsWindow(lines, 7, 7)).toEqual({ end: 9, start: 3 });
+    });
+
+    it('centers on the focused row when its section is taller than the window', () => {
+      const long = [{ key: 'A', node: null, section: true }, ...Array.from({ length: 20 }, (_, i) => ({ key: `a${i}`, node: null }))];
+      expect(settingsWindow(long, 11, 8)).toEqual({ end: 14, start: 8 });
+    });
   });
 
   it('lists the settings by section with the focused one explained in the panel', () => {

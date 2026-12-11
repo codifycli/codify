@@ -4,6 +4,7 @@ import React from 'react';
 import type { InstallResult } from '../../../completion/setup.js';
 
 import { describeAge, type ListsStatus } from '../../../completion/lists.js';
+import { BUTTON, BUTTON_FOCUSED } from '../../palette.js';
 import { ACCENT, Badge, MUTED, SUCCESS } from '../../theme.js';
 import { wrapWords } from '../parameter-list/parameter-list.js';
 
@@ -51,28 +52,38 @@ function statusText(action: CompletionAction, state: CompletionState, controls: 
   return state.installed ? '' : 'Nothing to remove';
 }
 
-/** The Tab completion section of codify settings: three buttons, the focused one in the accent color */
-export function CompletionSection(props: { controls: CompletionControls; focused: CompletionAction | undefined; state: CompletionState }) {
+/** One row of the settings page, which scrolls by rows. `section` marks a section's badge. */
+export type ScreenLine = { key: string; node: React.ReactNode; section?: boolean };
+
+/** The Tab completion section of codify settings, by row: the badge, then three buttons (the focused one on the accent) */
+export function completionSectionLines(props: { controls: CompletionControls; focused: CompletionAction | undefined; state: CompletionState }): ScreenLine[] {
   const { controls, focused, state } = props;
   const actions = controls.supported ? COMPLETION_ACTIONS : (['install'] as CompletionAction[]);
   const status = controls.supported ? (state.installed ? 'on' : 'off') : 'not available';
 
-  return <Box flexDirection="column" marginTop={1}>
-    <Text><Badge>{`Tab completion · ${controls.shell ?? 'unknown shell'}`}</Badge>{'  '}<Text color={state.installed ? SUCCESS : undefined} {...(state.installed ? {} : MUTED)}>{status}</Text></Text>
-    {actions.map((action) => {
+  return [
+    {
+      key: 'completion',
+      node: <Text><Badge>{`Tab completion · ${controls.shell ?? 'unknown shell'}`}</Badge>{'  '}<Text color={state.installed ? SUCCESS : undefined} {...(state.installed ? {} : MUTED)}>{status}</Text></Text>,
+      section: true,
+    },
+    ...actions.map((action) => {
       const isFocused = action === focused;
       const enabled = isEnabled(action, state, controls);
       const label = state.running === action ? '…' : buttonLabel(action, state.installed);
       const padded = label.padStart(Math.floor((BUTTON_WIDTH + label.length) / 2)).padEnd(BUTTON_WIDTH);
-      return <Text key={action}>
-        {isFocused ? <Text color={ACCENT}>❯ </Text> : '  '}
-        {enabled
-          ? <Text backgroundColor={isFocused ? ACCENT : 'gray'} bold={isFocused} color={isFocused ? 'black' : 'white'}>{padded}</Text>
-          : <Text {...MUTED}>{padded}</Text>}
-        {'  '}<Text {...MUTED}>{statusText(action, state, controls)}</Text>
-      </Text>;
-    })}
-  </Box>;
+      return {
+        key: `completion-${action}`,
+        node: <Text>
+          {isFocused ? <Text color={ACCENT}>❯ </Text> : '  '}
+          {enabled
+            ? <Text bold={isFocused} {...(isFocused ? BUTTON_FOCUSED : BUTTON)}>{padded}</Text>
+            : <Text {...MUTED}>{padded}</Text>}
+          {'  '}<Text {...MUTED}>{statusText(action, state, controls)}</Text>
+        </Text>,
+      };
+    }),
+  ];
 }
 
 /** The panel for the focused button: what it does, or what the last run did */

@@ -43,6 +43,10 @@ export function needsTerminalQuery(env: NodeJS.ProcessEnv = process.env, setting
  * terminal's cyan, yellow and green are too pale to read on white (around 3:1 in Terminal.app, worse in iTerm2) and
  * faint text is a light gray, so darker shades are used instead (each at least 5:1 on white) and metadata is a dark
  * gray (6.4:1) instead of faint. They are live bindings: `applyPalette` changes them for every importer.
+ *
+ * Terminals without truecolor (Terminal.app) get chalk's nearest 256-color entry, and chalk rounds to the wrong steps
+ * of xterm's color cube: #8a5a00 came out as a pale #af8700. The shades are picked so that entry is dark enough too
+ * (palette.test.ts checks).
  */
 
 /** The accent (teal, from the logo): pointers, selection, focused rows and badges */
@@ -59,17 +63,23 @@ export let MUTED_COLOR: string | undefined;
 export let MUTED: { color?: string; dimColor?: boolean };
 /** Props for a muted Ink `<Box>` border: `<Box {...MUTED_BORDER}>` instead of `borderDimColor` */
 export let MUTED_BORDER: { borderColor?: string; borderDimColor?: boolean };
+/** Buttons (codify settings): the focused one on the accent, the others on a quiet gray. `{ backgroundColor, color }` */
+export let BUTTON: { backgroundColor: string; color: string };
+export let BUTTON_FOCUSED: { backgroundColor: string; color: string };
 let lightStyles: null | Record<string, string>;
 
 /** Sets the colors above for a light or dark background */
 export function applyPalette(isLight: boolean): void {
   ACCENT = isLight ? '#00727a' : 'cyan';
-  HEADING = isLight ? '#8b1d8b' : 'magenta';
-  WARNING = isLight ? '#8a5a00' : 'yellow';
-  SUCCESS = isLight ? '#1a7f37' : 'green';
+  HEADING = isLight ? '#7a0f7a' : 'magenta';
+  WARNING = isLight ? '#7d4b00' : 'yellow';
+  SUCCESS = isLight ? '#157f14' : 'green';
   MUTED_COLOR = isLight ? '#5f5f5f' : undefined;
   MUTED = isLight ? { color: MUTED_COLOR } : { dimColor: true };
   MUTED_BORDER = isLight ? { borderColor: MUTED_COLOR } : { borderDimColor: true };
+  // Hex text colors: many terminals draw bold 'black' as gray, which is unreadable on the accent
+  BUTTON = isLight ? { backgroundColor: '#e4e4e4', color: '#1c1c1c' } : { backgroundColor: '#3a3a3a', color: '#e4e4e4' };
+  BUTTON_FOCUSED = isLight ? { backgroundColor: ACCENT, color: '#ffffff' } : { backgroundColor: 'cyan', color: '#000000' };
   lightStyles = isLight
     ? {
       cyan: ACCENT, dim: '#5f5f5f', gray: '#5f5f5f', green: SUCCESS, grey: '#5f5f5f', magenta: HEADING,
