@@ -7,7 +7,7 @@ import { ResourceInfo } from '../entities/resource-info.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
-import { DestroyItemSelector } from './destroy-items.js';
+import { DestroyItemSelector, keepNeverDestroyed } from './destroy-items.js';
 import { UninstallScan } from './uninstall-scan.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
@@ -97,13 +97,15 @@ export class DestroyOrchestrator {
           await DestroyOrchestrator.specificResources(typeIds, reporter, initializationResult))
         : await DestroyOrchestrator.destroySpecificResources(typeIds, reporter, initializationResult))
 
-    fullPlan.sortByEvalOrder(destroyProject.evaluationOrder);
+    // Resources Codify never removes (curl, cloned repositories) are kept, with a warning
+    const destroyablePlan = keepNeverDestroyed(fullPlan, destroyProject, initializationResult.resourceDefinitions);
+    destroyablePlan.sortByEvalOrder(destroyProject.evaluationOrder);
 
     // Package managers and version managers: which of their items to remove, or the resource itself. Runs that don't
     // ask (-y, Json) destroy the resource as before.
     const plan = (args.autoApprove || args.autoApproveAll)
-      ? fullPlan
-      : await DestroyItemSelector.select(fullPlan, destroyProject, pluginManager, initializationResult.resourceDefinitions, reporter);
+      ? destroyablePlan
+      : await DestroyItemSelector.select(destroyablePlan, destroyProject, pluginManager, initializationResult.resourceDefinitions, reporter);
 
     ctx.processFinished(ProcessName.DESTROY)
 

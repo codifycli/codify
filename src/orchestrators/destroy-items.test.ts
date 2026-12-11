@@ -10,6 +10,7 @@ import {
   DestroyItemsSelection,
   DestroyItemSelector,
   destroyResourceLabel,
+  keepNeverDestroyed,
   parseDestroySelection,
 } from './destroy-items.js';
 
@@ -232,5 +233,34 @@ describe('parseDestroySelection', () => {
     expect(destroyResourceLabel(request)).toBe('homebrew itself: also removes 3 other items');
     expect(destroyResourceLabel({ ...request, otherItemCount: 0 })).toBe('homebrew itself');
     expect(destroyResourceLabel({ ...request, otherItemCount: null })).toBe('homebrew itself, and everything it manages');
+  });
+});
+
+describe('keepNeverDestroyed', () => {
+  const neverDefinitions: ResourceDefinitionMap = new Map([
+    ['git-repository', { type: 'git-repository', dependencies: [], destroy: { mode: 'never' }, requires: [] }],
+    ['apt', { type: 'apt', dependencies: [], destroy: { mode: 'itemsOnly', itemParameters: ['install'] }, requires: [] }],
+  ]);
+
+  it('leaves resources Codify never removes out of the destroy, with a warning', () => {
+    const project = new Project(null, [new ResourceConfig({ type: 'git-repository' }), new ResourceConfig({ type: 'apt' })], [])
+      .toDestroyProject();
+    project.resolveDependenciesAndCalculateEvalOrder(neverDefinitions);
+    const plan = new Plan([destroyPlan('git-repository'), destroyPlan('apt')], project);
+
+    const result = keepNeverDestroyed(plan, project, neverDefinitions);
+
+    expect(result.resources.map((r) => r.resourceType)).toEqual(['apt']);
+    expect(project.stateConfigs?.map((c) => c.type)).toEqual(['apt']);
+    expect(project.evaluationOrder).not.toContain('git-repository');
+    expect(result.warnings).toEqual([expect.stringContaining('git-repository is kept')]);
+  });
+
+  it('returns the same plan when nothing is kept', () => {
+    const project = new Project(null, [new ResourceConfig({ type: 'apt' })], []).toDestroyProject();
+    project.resolveDependenciesAndCalculateEvalOrder(neverDefinitions);
+    const plan = new Plan([destroyPlan('apt')], project);
+
+    expect(keepNeverDestroyed(plan, project, neverDefinitions)).toBe(plan);
   });
 });
