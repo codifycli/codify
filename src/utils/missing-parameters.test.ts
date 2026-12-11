@@ -379,6 +379,27 @@ describe('parameterForm', () => {
     });
   });
 
+  it('offers the allowed values of a list\'s items', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        capsLock: { type: 'string', enum: ['control', 'escape'] },
+        swap: { type: 'array', items: { type: 'string', enum: ['command-control', 'option-command'] } },
+        modes: { type: 'array', items: { anyOf: [{ const: 'a' }, { const: 'b' }] } },
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+    };
+
+    expect(describeForm(schema, ['capsLock']).enum).toEqual(['control', 'escape']);
+    expect(describeForm(schema, ['swap']).enum).toEqual(['command-control', 'option-command']);
+    expect(describeForm(schema, ['modes']).enum).toEqual(['a', 'b']);
+    expect(describeForm(schema, ['tags']).enum).toBeUndefined();
+    expect(parameterForm({
+      type: 'object',
+      properties: { days: { type: 'array', items: { enum: ['mon', 'tue'] } } },
+    }).form).toMatchObject({ kind: 'object', fields: [{ key: 'days', enum: ['mon', 'tue'] }] });
+  });
+
   it('asks objects of free keys with simple values as KEY=value', () => {
     expect(parameterForm({ type: 'object', additionalProperties: { type: 'string' } }).form).toEqual({ kind: 'keyValue', valueType: 'string' });
   });

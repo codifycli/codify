@@ -1056,6 +1056,11 @@ function validateInput(input: Input, value: string): string | undefined {
     if ((input.itemsType === 'number' || input.itemsType === 'integer') && !items.every(isNumber)) {
       return 'Every item must be a number';
     }
+
+    const unknown = input.enum && input.itemsType !== 'boolean' ? items.find((item) => !input.enum!.includes(item)) : undefined;
+    if (unknown !== undefined) {
+      return `"${unknown}" isn't allowed. Pick from: ${input.enum!.join(', ')}`;
+    }
   }
 
   return undefined;
@@ -1253,6 +1258,10 @@ function expectedInput(input: Input): string {
 
   if (input.enum && input.type !== 'boolean' && input.type !== 'array') {
     return `One of: ${input.enum.join(', ')}`;
+  }
+
+  if (input.enum && input.type === 'array' && input.itemsType !== 'boolean') {
+    return `Any of: ${input.enum.join(', ')} (separated by spaces)`;
   }
 
   switch (input.type) {

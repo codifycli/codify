@@ -578,7 +578,7 @@ function plainInputHint(parameter: MissingParameterPrompt): string {
     ...(parameter.type === 'boolean' ? ['yes or no'] : []),
     ...(parameter.form?.kind === 'keyValue' ? ['KEY=value pairs separated by spaces'] : []),
     ...(parameter.type === 'object' && parameter.form?.kind !== 'keyValue' ? ['a JSON object'] : []),
-    ...(parameter.enum && parameter.type !== 'boolean' ? [`one of ${parameter.enum.join(', ')}`] : []),
+    ...(parameter.enum && parameter.type !== 'boolean' ? [`${parameter.type === 'array' ? 'any' : 'one'} of ${parameter.enum.join(', ')}`] : []),
     ...(parameter.reason === 'optional' ? ['optional: press Enter to skip'] : []),
     ...(parameter.default === undefined ? [] : [`default ${readableValue(parameter.default)}`]),
   ];
