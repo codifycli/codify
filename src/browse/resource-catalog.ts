@@ -4,6 +4,7 @@ import type { OS, ResourceDefinition } from '@codifycli/schemas';
 import type { RegistryResourceSummary } from '../api/dashboard/types.js';
 
 import { parameterLabel } from '../ui/parameter-label.js';
+import { type OsRelease, OsUtils } from '../utils/os-utils.js';
 
 /** Resources in the Popular section of the browser */
 export const POPULAR_RESOURCE_COUNT = 5;
@@ -66,12 +67,18 @@ export const ResourceCatalog = {
     definitions: Iterable<ResourceDefinition>,
     registry: RegistryResourceSummary[],
     os?: 'Darwin' | 'Linux',
+    // This Linux distribution: resources that declare others (apt on Fedora) are left out
+    distro?: OsRelease,
   ): ResourceSummary[] {
     const byType = new Map(registry.map((r) => [r.type, r]));
     const resources: ResourceSummary[] = [];
     for (const definition of definitions) {
       if (os && definition.operatingSystems && definition.operatingSystems.length > 0
         && !definition.operatingSystems.includes(os as OS)) {
+        continue;
+      }
+
+      if (os === 'Linux' && !OsUtils.supportsDistro(definition.linuxDistros, distro)) {
         continue;
       }
 

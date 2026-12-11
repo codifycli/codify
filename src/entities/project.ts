@@ -327,16 +327,13 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       throw new OperatingSystemNotSupportedError(invalidConfigs, this.sourceMaps);
     }
 
-    const limitedToDistros = this.resourceConfigs.filter((c) => resourceDefinitions.get(c.type)?.linuxDistros);
-    if (os.type() === OS.Linux && limitedToDistros.length > 0) {
+    if (os.type() === OS.Linux) {
+      // A distribution Codify can't read isn't checked: the plan finds what doesn't work
       const currentDistro = await OsUtils.getOsRelease();
-      if (!currentDistro?.id) {
-        throw new Error('Unable to determine Linux distribution');
-      }
-
-      const distroInvalidConfigs = limitedToDistros.filter((c) => {
-        const distros = resourceDefinitions.get(c.type)!.linuxDistros!;
-        return !distros.some((d) => OsUtils.distroMatches(d, currentDistro));
+      const distroInvalidConfigs = this.resourceConfigs.filter((c) => {
+        const distros = resourceDefinitions.get(c.type)?.linuxDistros;
+        // Families (debian-based, rpm-based, arch-based) and ID_LIKE included
+        return !OsUtils.supportsDistro(distros, currentDistro);
       });
 
       if (distroInvalidConfigs.length > 0) {

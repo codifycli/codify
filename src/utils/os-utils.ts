@@ -263,6 +263,19 @@ export const OsUtils = {
       || current.idLike.some((like) => family.idLike.includes(like));
   },
 
+  /**
+   * Whether a resource that declares `distros` (its `linuxDistros`, which may name families like debian-based) runs on
+   * the `current` distribution, through `distroMatches`. Nothing declared, or a distribution Codify can't read, means
+   * it does.
+   */
+  supportsDistro(distros: LinuxDistro[] | undefined, current: OsRelease | undefined): boolean {
+    if (!distros || distros.length === 0 || !current?.id) {
+      return true;
+    }
+
+    return distros.some((d) => this.distroMatches(d, current));
+  },
+
   distroMatchesCurrent(filter: LinuxDistro, current: LinuxDistro): boolean {
     return this.distroMatches(filter, { id: current, idLike: [] });
   }

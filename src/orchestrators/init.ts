@@ -152,17 +152,14 @@ Enjoy!
     }
   },
 
+  /** Whether a resource type can be applied here: its OS, then (on Linux) its distributions, families included. */
   filterByOperatingSystemAndDistro(typeId: string, resourceDefinitions: ResourceDefinitionMap, linuxDistro?: OsRelease): boolean {
-    const supportedOperatingSystems = resourceDefinitions.get(typeId)?.operatingSystems;
-    if (supportedOperatingSystems && !supportedOperatingSystems.includes(os.type() as OS)) {
+    const definition = resourceDefinitions.get(typeId);
+    const supportedOperatingSystems = definition?.operatingSystems;
+    if (supportedOperatingSystems && supportedOperatingSystems.length > 0 && !supportedOperatingSystems.includes(os.type() as OS)) {
       return false;
     }
 
-    const distros = resourceDefinitions.get(typeId)?.linuxDistros;
-    if (os.type() === OS.Linux && linuxDistro?.id && distros) {
-      return distros.some((d) => OsUtils.distroMatches(d, linuxDistro));
-    }
-
-    return true;
+    return os.type() !== OS.Linux || OsUtils.supportsDistro(definition?.linuxDistros, linuxDistro);
   }
 };

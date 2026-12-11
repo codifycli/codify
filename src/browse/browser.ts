@@ -8,6 +8,7 @@ import { LoginHelper } from '../connect/login-helper.js';
 import { displayName, TemplateBrowser, type TemplateBrowserResults } from '../templates/template-browser.js';
 import { categoryLabel, type ResourceBrowserResults, ResourceCatalog, type ResourceSummary } from './resource-catalog.js';
 import { defaultFirst, type SetupBrowserResults, SetupCatalog } from './setup-catalog.js';
+import { OsUtils } from '../utils/os-utils.js';
 
 /** What the browser lists: the user's dashboard documents (setups), the marketplace's templates and the plugins' resources */
 export type BrowseKind = 'resource' | 'setup' | 'template';
@@ -81,7 +82,9 @@ export const Browser = {
       catalog ??= DashboardApiClient.listResources({ os })
         // Offline: the resources of the plugins, without descriptions or categories
         .catch(() => [])
-        .then((registry) => ResourceCatalog.build(definitions, registry, os));
+        .then(async (registry) => ResourceCatalog.build(
+          definitions, registry, os, os === 'Linux' ? await OsUtils.getOsRelease() : undefined,
+        ));
       return catalog;
     };
 
