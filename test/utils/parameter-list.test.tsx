@@ -326,6 +326,36 @@ describe('ParameterList', () => {
       expect(onSubmit).toHaveBeenCalledWith(['git ripgrep', '']);
     });
 
+    it('offers the allowed values of a list and checks every item', async () => {
+      const modifierKeys: ParameterListResource[] = [{
+        id: 'modifier-keys',
+        config: { type: 'modifier-keys' },
+        fields: [{ path: ['swap'], type: 'array', itemsType: 'string', optional: true, enum: ['command-control', 'option-command', 'option-control'] }],
+      }];
+      const { stdin, lastFrame, onSubmit } = await setup({ resources: modifierKeys });
+
+      await wait();
+      let lines = lastFrame()!.split('\n');
+      let field = lines.findIndex((l) => l.includes('Swap'));
+      expect(lines[field + 1]).toContain('command-control  option-command  option-control');
+
+      await type(stdin, 'option-command o');
+      await wait();
+      lines = lastFrame()!.split('\n');
+      field = lines.findIndex((l) => l.includes('Swap'));
+      // Values already in the list are left out
+      expect(lines[field + 1]).toContain('option-control');
+      expect(lines[field + 1]).not.toContain('option-command');
+
+      await type(stdin, 'ops', KEYS.enter);
+      expect(lastFrame()).toContain('"oops" isn\'t allowed');
+
+      await type(stdin, KEYS.backspace, KEYS.backspace, KEYS.backspace);
+      await wait();
+      await type(stdin, KEYS.tab, KEYS.enter, KEYS.enter);
+      expect(onSubmit).toHaveBeenCalledWith(['option-command option-control']);
+    });
+
     it('shows a spinner while the suggestions are looked up', async () => {
       let resolve!: (items: string[]) => void;
       const slow = vi.fn(() => new Promise<string[]>((r) => { resolve = r; }));

@@ -260,7 +260,7 @@ Two kinds of commands, grouped like this in the help (`src/help.ts`: INSTALL, CO
 - **Codify files**: `init`, `import`, `refresh`, `validate`, `plan`, `apply`, `destroy`. `plan`, `apply` and `destroy` take one optional file argument (a file, a directory or a dashboard document id; `fileArgument` in `src/common/target-flags.ts`, the same as `--path`, not both) and never resource types or templates. A name that isn't on disk fails with `NoCodifyFilesError.notFound`, which suggests `codify install <name>` when it doesn't look like a path. `destroy` removes every resource of the file; without a file it fails (`allowEmptyProject` only for uninstall).
 - **Installing**: `prompt`, `browse`, `install`, `uninstall`. They take resource types and templates, never files (`CodifyResolver.looksLikeFile`: a document id or anything path-like is an `InvalidTargetsError` pointing to `codify apply`).
 
-`codify install [targets...]` (`static strict = false`, `parseTargets` in `src/common/target-flags.ts`, `--path` is rejected) resolves its targets with `CodifyResolver.resolveTargets()` (`src/parser/resolver.ts`):
+`codify install [targets...]` (alias `codify run`, for templates and resources that are actions; telemetry still reports `install`) (`static strict = false`, `parseTargets` in `src/common/target-flags.ts`, `--path` is rejected) resolves its targets with `CodifyResolver.resolveTargets()` (`src/parser/resolver.ts`):
 1. **Resource type** of the default plugins (`nvm`) → `CodifySourceType.RESOURCES`, a project of bare `ResourceConfig`s; required values are asked by `MissingParametersResolver`.
 2. **Template**: `@profile/name` always, a bare name only when it isn't a resource type.
 

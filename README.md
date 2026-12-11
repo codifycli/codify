@@ -186,6 +186,7 @@ Install tools and templates without a configuration file:
 |----------------------------|----------------------------------------------------------|
 | `codify browse`            | Browse the templates and resources you can install       |
 | `codify install <name>`    | Install tools and templates (ex: `codify install nvm`)   |
+| `codify run <name>`        | Same as install, for templates that run something        |
 | `codify uninstall <name>`  | Remove tools and templates                               |
 | `codify`                   | Ask the Codify agent to set things up for you            |
 

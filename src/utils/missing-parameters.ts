@@ -451,13 +451,23 @@ function subParameters(schema: Schema): SubParameter[] {
     }));
 }
 
-/** The values allowed by a schema (enum, or one const per oneOf / anyOf branch) */
+/**
+ * The values allowed by a schema (enum, or one const per oneOf / anyOf branch). For a list, the values allowed for its
+ * items (ex: `{ type: 'array', items: { enum: [...] } }`).
+ */
 export function enumValues(schema: Schema | undefined): string[] | undefined {
   if (!isObject(schema)) {
     return undefined;
   }
 
-  const values = flattenCompositions(schema).flatMap((s) => [
+  const branches = flattenCompositions(schema);
+  if (branches.some((s) => s.type === 'array')) {
+    const items = branches.map((s) => s.items).filter((i): i is Schema => isObject(i));
+    const values = items.flatMap((i) => enumValues(i) ?? []);
+    return values.length > 0 ? [...new Set(values)] : undefined;
+  }
+
+  const values = branches.flatMap((s) => [
     ...(Array.isArray(s.enum) ? s.enum : []),
     ...(s.const === undefined ? [] : [s.const]),
   ]).filter((v) => typeof v === 'string' || typeof v === 'number');
