@@ -140,6 +140,11 @@ Edit your configuration in a web interface at [dashboard.codifycli.com](https://
 /bin/bash -c "$(curl -fsSL https://releases.codifycli.com/install.sh)"
 ```
 
+**Ubuntu Desktop** (no curl out of the box):
+```bash
+wget -qO- https://releases.codifycli.com/install.sh | bash
+```
+
 ### Your First Codify Project
 
 **Option 1: Import your existing setup**
