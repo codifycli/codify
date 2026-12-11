@@ -222,6 +222,7 @@ Keep dependencies few: they add risk and size. Prefer Node built-ins and the sma
 6. **Linting**: ESLint (`eslint.config.js`, flat config based on `eslint-config-oclif` v7) enforces single quotes, specific import ordering, and strict type safety. Formatting rules live under `@stylistic/` (ex: `@stylistic/quotes`)
 7. **Reporter display methods are async**: All `Reporter` interface display methods (`displayPlan`, `displayImportResult`, `displayFileModifications`, `displayMessage`, `displayPluginError`) return `Promise<void>`. Always `await` them at call sites — `DefaultReporter.updateRenderState()` has a 50ms sleep, so unawaited calls cause `process.exit(1)` to fire before the UI renders.
 8. **Mock reporter async assertions**: Assertions inside `MockReporter` config callbacks (e.g. `displayFileModifications`) will silently pass if the call isn't awaited. Making display methods async surfaced latent bugs where expected file paths were wrong.
+9. **Sudo prompt vs. progress view**: plugins continue as soon as a command request is answered, so the CLI takes the terminal back (`disableRawMode`) before it answers, and `DefaultReporter.displayProgress()` shows a sudo prompt still waiting for its password (`pendingSudoPrompt`) instead of the progress view. Otherwise a redraw that comes in later hides the prompt and the apply waits forever.
 
 ## Template Resource Architecture
 

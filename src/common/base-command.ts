@@ -81,6 +81,7 @@ export abstract class BaseCommand extends Command {
     }
 
     ctx.on(Event.COMMAND_REQUEST, async (pluginName: string, data: CommandRequestData) => {
+      let rawMode = false;
       try {
         let password = undefined;
         // Nothing to ask when Codify runs as root or sudo doesn't need a password (spawnSafe runs it without one)
@@ -94,10 +95,20 @@ export abstract class BaseCommand extends Command {
 
         if (data.options.stdin) {
           console.log(chalk.bgBlue.bold(' Your input may be needed '));
+          rawMode = true;
           await this.reporter.setRawMode();
         }
 
         const result = await spawnSafe(data.command, data.options, pluginName, password)
+
+        // Take the terminal back before answering: the plugin goes on as soon as it has the answer, and its next request
+        // (a sudo prompt) must not be shown while the terminal is still handed over, or be replaced by the progress
+        // view once it is taken back
+        if (rawMode) {
+          rawMode = false;
+          await this.reporter.disableRawMode();
+        }
+
         ctx.commandRequestCompleted(pluginName, result);
 
         // This listener is outside of the base-command callstack. We have to manually catch the error.
@@ -105,7 +116,7 @@ export abstract class BaseCommand extends Command {
         this.catch(error as Error);
       } finally {
         // Always disable raw mode after
-        if (data.options.stdin) {
+        if (rawMode) {
           await this.reporter.disableRawMode();
         }
       }
