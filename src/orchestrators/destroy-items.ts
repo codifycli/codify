@@ -121,6 +121,32 @@ export const DestroyItemSelector = {
   },
 };
 
+/**
+ * Resources that Codify never removes (`destroy.mode: 'never'`: curl, cloned git repositories) are left out of a destroy.
+ * Their plugin can't remove them, so planning their destroy would only fail (the check after the destroy finds them
+ * still there) and skip the resources they depend on. The plan gets a warning for each one instead.
+ */
+export function keepNeverDestroyed(plan: Plan, project: Project, resourceDefinitions: ResourceDefinitionMap): Plan {
+  const kept = plan.resources.filter((r) => r.operation === ResourceOperation.DESTROY
+    && resourceDefinitions.get(r.resourceType)?.destroy?.mode === 'never');
+  if (kept.length === 0) {
+    return plan;
+  }
+
+  for (const r of kept) {
+    project.removeFromDestroy(r.id);
+  }
+
+  const keptIds = new Set(kept.map((r) => r.id));
+  const result = new Plan(plan.resources.filter((r) => !keptIds.has(r.id)), project);
+  result.warnings = [
+    ...plan.warnings,
+    ...kept.map((r) => `${r.id} is kept: Codify doesn't remove it. Delete it yourself if you no longer need it.`),
+  ];
+  result.notices = plan.notices;
+  return result;
+}
+
 async function buildRequest(
   resourcePlan: ResourcePlan,
   stateConfig: ResourceConfig | undefined,
