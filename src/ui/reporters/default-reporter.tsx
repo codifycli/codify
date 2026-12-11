@@ -39,6 +39,15 @@ import { SecretRedactor } from '../../utils/secret-redactor.js';
 import { type DiagnoseAnswer, type DiagnoseRequest, diagnoseQuestion } from '../../diagnose/diagnose-request.js';
 import { VerbosityLevel } from '../../utils/verbosity-level.js';
 
+/** What the SUDO_PROMPT render state shows (SudoPasswordInput) */
+type SudoPromptData = {
+  attemptCount: number;
+  cancellable: boolean;
+  hasError: boolean;
+  savable: boolean;
+  title?: string;
+};
+
 // The terminal's alternate screen (like less, fzf or tmux): a separate screen without scrollback. Leaving it brings
 // back the normal screen as it was.
 const ENTER_ALTERNATE_SCREEN = '\u001B[?1049h\u001B[H';
@@ -90,6 +99,8 @@ export class DefaultReporter implements Reporter {
   private inkWrite: ((data: string) => void) | null = null;
   private progressState: ProgressState | null = null
   private sudoPasswordSubmittedCallback: ((password: string) => Promise<boolean>) | null = null;
+  // The sudo prompt waiting for a password, if any. displayProgress() shows it instead of the progress view
+  private pendingSudoPrompt: SudoPromptData | undefined;
   private inkSuspendTerminal: SuspendTerminal | null = null;
   private terminalSuspension: TerminalSuspension | null = null;
   private ctxListeners: Array<[Event, (...args: any[]) => void]> = [];
@@ -337,7 +348,20 @@ export class DefaultReporter implements Reporter {
   }
 
   async displayProgress(): Promise<void> {
+    // The progress view is drawn again from flows that don't know about the sudo prompt (taking the terminal back after
+    // a command that had it, while the plugin already asks for root for its next one). A prompt waiting for a password
+    // stays on screen: hidden, the apply would wait forever
+    if (this.pendingSudoPrompt) {
+      await this.updateRenderState(RenderStatus.SUDO_PROMPT, this.pendingSudoPrompt);
+      return;
+    }
+
     await this.updateRenderState(RenderStatus.PROGRESS);
+
+    // A prompt shown while the progress view was being drawn (updateRenderState waits between its steps)
+    if (this.pendingSudoPrompt) {
+      await this.updateRenderState(RenderStatus.SUDO_PROMPT, this.pendingSudoPrompt);
+    }
   }
 
   async hide(): Promise<void> {
@@ -806,31 +830,41 @@ export class DefaultReporter implements Reporter {
     let hasError = false;
     let attemptCount = 0;
 
-    while (true) {
-      attemptCount++;
-      const result = (await Promise.all([
-        this.updateRenderState(RenderStatus.SUDO_PROMPT, { attemptCount, hasError, cancellable, savable, title }),
-        Promise.race([
-          this.awaitEvent<{ password: string; save: boolean }>(RenderEvent.SUDO_PROMPT_RESULT),
-          ...(cancellable
-            ? [this.awaitEvent<'cancel'>(RenderEvent.SUDO_PASSWORD_CANCEL).then(() => Symbol.for('cancel'))]
-            : []),
-        ]),
-      ])).at(1) as { password: string; save: boolean } | symbol;
+    let prompt: SudoPromptData | undefined;
+    try {
+      while (true) {
+        attemptCount++;
+        prompt = { attemptCount, hasError, cancellable, savable, title };
+        this.pendingSudoPrompt = prompt;
+        const result = (await Promise.all([
+          this.updateRenderState(RenderStatus.SUDO_PROMPT, prompt),
+          Promise.race([
+            this.awaitEvent<{ password: string; save: boolean }>(RenderEvent.SUDO_PROMPT_RESULT),
+            ...(cancellable
+              ? [this.awaitEvent<'cancel'>(RenderEvent.SUDO_PASSWORD_CANCEL).then(() => Symbol.for('cancel'))]
+              : []),
+          ]),
+        ])).at(1) as { password: string; save: boolean } | symbol;
 
-      if (result === Symbol.for('cancel')) {
-        return undefined;
+        if (result === Symbol.for('cancel')) {
+          return undefined;
+        }
+
+        const { password, save } = result as { password: string; save: boolean };
+        const isValid = await SudoUtils.validate(password);
+
+        if (isValid) {
+          await SudoUtils.invalidate();
+          return { password, save };
+        }
+
+        hasError = true;
       }
-
-      const { password, save } = result as { password: string; save: boolean };
-      const isValid = await SudoUtils.validate(password);
-
-      if (isValid) {
-        await SudoUtils.invalidate();
-        return { password, save };
+    } finally {
+      // Another prompt may have replaced this one (the inline prompt and a plugin's request at the same time)
+      if (this.pendingSudoPrompt === prompt) {
+        this.pendingSudoPrompt = undefined;
       }
-
-      hasError = true;
     }
   }
 
