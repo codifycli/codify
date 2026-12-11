@@ -63,6 +63,15 @@ export let MUTED_COLOR: string | undefined;
 export let MUTED: { color?: string; dimColor?: boolean };
 /** Props for a muted Ink `<Box>` border: `<Box {...MUTED_BORDER}>` instead of `borderDimColor` */
 export let MUTED_BORDER: { borderColor?: string; borderDimColor?: boolean };
+/**
+ * Badges: section titles, the focused resource, the selected tab and suggestion. Dark backgrounds draw them in the
+ * accent, inverted. On light ones a solid teal block is heavy, so they are a pale teal tint with dark teal text.
+ */
+export let BADGE: { backgroundColor?: string; color: string; inverse?: boolean };
+/** The border of boxes (the browser's details, the form's help, the chat input): gray, a light gray on white */
+export let BOX_BORDER: string;
+/** Badges that aren't focused (the other resources in a form) */
+export let BADGE_MUTED: { backgroundColor: string; color: string };
 /** Buttons (codify settings): the focused one on the accent, the others on a quiet gray. `{ backgroundColor, color }` */
 export let BUTTON: { backgroundColor: string; color: string };
 export let BUTTON_FOCUSED: { backgroundColor: string; color: string };
@@ -74,15 +83,20 @@ export function applyPalette(isLight: boolean): void {
   HEADING = isLight ? '#7a0f7a' : 'magenta';
   WARNING = isLight ? '#7d4b00' : 'yellow';
   SUCCESS = isLight ? '#157f14' : 'green';
-  MUTED_COLOR = isLight ? '#5f5f5f' : undefined;
+  // A neutral gray: chalk maps an exact gray to the gray ramp of 256 color terminals, which keeps it the same
+  MUTED_COLOR = isLight ? '#6a6a6a' : undefined;
   MUTED = isLight ? { color: MUTED_COLOR } : { dimColor: true };
-  MUTED_BORDER = isLight ? { borderColor: MUTED_COLOR } : { borderDimColor: true };
+  // Box borders and rules are lighter than text on white, so they frame without competing
+  MUTED_BORDER = isLight ? { borderColor: '#c8c8c8' } : { borderDimColor: true };
+  BOX_BORDER = isLight ? '#c8c8c8' : 'gray';
+  BADGE = isLight ? { backgroundColor: '#d9f2f2', color: '#00626a' } : { color: ACCENT, inverse: true };
+  BADGE_MUTED = isLight ? { backgroundColor: '#eeeeee', color: '#1c1c1c' } : { backgroundColor: 'gray', color: 'white' };
   // Hex text colors: many terminals draw bold 'black' as gray, which is unreadable on the accent
-  BUTTON = isLight ? { backgroundColor: '#e4e4e4', color: '#1c1c1c' } : { backgroundColor: '#3a3a3a', color: '#e4e4e4' };
+  BUTTON = isLight ? { backgroundColor: '#eeeeee', color: '#1c1c1c' } : { backgroundColor: '#3a3a3a', color: '#e4e4e4' };
   BUTTON_FOCUSED = isLight ? { backgroundColor: ACCENT, color: '#ffffff' } : { backgroundColor: 'cyan', color: '#000000' };
   lightStyles = isLight
     ? {
-      cyan: ACCENT, dim: '#5f5f5f', gray: '#5f5f5f', green: SUCCESS, grey: '#5f5f5f', magenta: HEADING,
+      cyan: ACCENT, dim: MUTED_COLOR!, gray: MUTED_COLOR!, green: SUCCESS, grey: MUTED_COLOR!, magenta: HEADING,
       yellow: WARNING, yellowBright: WARNING,
     }
     : null;

@@ -6,7 +6,7 @@ import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, spl
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
-import { ACCENT, KeyHints, MUTED, WARNING, muted } from '../../theme.js';
+import { ACCENT, BADGE, BADGE_MUTED, BOX_BORDER, BUTTON_FOCUSED, KeyHints, MUTED, WARNING, muted } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
 import { withEnter } from '../widgets/enter-key.js';
 
@@ -568,7 +568,7 @@ export function ParameterList(props: ParameterListProps) {
         {isWide && (
           <Box
             borderBottom={false}
-            borderColor="gray"
+            borderColor={BOX_BORDER}
             borderRight={false}
             borderStyle="single"
             borderTop={false}
@@ -668,8 +668,8 @@ function LineView(props: {
     return (
       <Text>
         {isActive
-          ? <Text bold color={ACCENT} inverse>{` ${line.label} `}</Text>
-          : <Text backgroundColor="gray" bold color="white">{` ${line.label} `}</Text>}
+          ? <Text bold {...BADGE}>{` ${line.label} `}</Text>
+          : <Text bold {...BADGE_MUTED}>{` ${line.label} `}</Text>}
         {line.needed > 0 && <Text color={WARNING}>{`  ${line.needed} ${line.needed === 1 ? 'value' : 'values'} needed`}</Text>}
       </Text>
     );
@@ -702,8 +702,8 @@ function LineView(props: {
       <Box>
         {pointer}
         {isFocused
-          ? <Text bold color={ACCENT} inverse> Submit </Text>
-          : <Text backgroundColor="gray" bold color="white"> Submit </Text>}
+          ? <Text bold {...BUTTON_FOCUSED}> Submit </Text>
+          : <Text bold {...BADGE_MUTED}> Submit </Text>}
       </Box>
     );
   }
@@ -815,7 +815,7 @@ function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item
       {before > 0 && <Text {...MUTED}>{earlierLabel(before)}</Text>}
       {items.map(({ idx, item }, i) => (
         <Text key={item}>
-          {idx === selected ? <Text color={ACCENT} inverse>{item}</Text> : <Text>{item}</Text>}
+          {idx === selected ? <Text {...BADGE}>{item}</Text> : <Text>{item}</Text>}
           {i < items.length - 1 || after > 0 ? '  ' : ''}
         </Text>
       ))}
