@@ -1,6 +1,7 @@
 import { Text, useInput } from 'ink';
 import React, { useState } from 'react';
 import { MUTED } from '../../theme.js';
+import { printable, withEnter } from './enter-key.js';
 
 export function TextInput(props: {
   onSubmit: (value: string) => void;
@@ -11,7 +12,8 @@ export function TextInput(props: {
   const { onSubmit, placeholder, mask } = props;
   const [value, setValue] = useState('');
 
-  useInput((input, key) => {
+  useInput((input, rawKey) => {
+    const key = withEnter(input, rawKey);
     if (key.return) {
       onSubmit(value);
       return;
@@ -23,7 +25,7 @@ export function TextInput(props: {
     }
 
     if (input && !key.ctrl && !key.meta) {
-      setValue((prev) => prev + input);
+      setValue((prev) => prev + printable(input));
     }
   });
 

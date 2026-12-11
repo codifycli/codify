@@ -137,22 +137,66 @@ describe('VariableResolver with remembered answers', () => {
     expect(store.get('config', 'projectName')).toBeUndefined();
   });
 
-  it('shows remembered answers as the defaults of the form, and remembers what is answered on it', async () => {
+  it('fills the form with the remembered answers, and remembers what is answered on it', async () => {
     store.set('template:@codify/astro', 'projectName', 'my-blog');
-    let fields: Array<{ default?: unknown; name: string; remembered?: boolean }> = [];
+    let fields: Array<{ default?: unknown; name: string; remembered?: unknown }> = [];
+    let initial: Record<string, unknown> = {};
     await new VariableResolver(prompter({}).prompt, [], async (form) => {
       fields = form.fields({});
-      return { kind: 'docs' };
+      initial = form.initialAnswers;
+      return { ...form.initialAnswers, kind: 'docs' };
     }, undefined, store).resolveScope([
       variable({ name: 'projectName', default: 'site' }),
       variable({ name: 'kind', valueType: 'enum', options: ['blog', 'docs'] }),
     ], scope);
 
+    // The default stays the variable's: the remembered answer is filled in instead
     expect(fields.map((f) => [f.name, f.default, f.remembered])).toEqual([
-      ['projectName', 'my-blog', true],
+      ['projectName', 'site', 'my-blog'],
       ['kind', undefined, undefined],
     ]);
+    expect(initial).toEqual({ projectName: 'my-blog' });
     expect(store.get('template:@codify/astro', 'kind')).toBe('docs');
     expect(store.get('template:@codify/astro', 'projectName')).toBe('my-blog');
+  });
+
+  it('fills in remembered answers of fields that only show with other remembered answers', async () => {
+    store.set('template:@codify/astro', 'deployNow', true);
+    store.set('template:@codify/astro', 'siteName', 'my-site');
+    let initial: Record<string, unknown> = {};
+    await new VariableResolver(prompter({}).prompt, [], async (form) => {
+      initial = form.initialAnswers;
+      return form.initialAnswers;
+    }, undefined, store).resolveScope([
+      variable({ name: 'deployNow', valueType: 'boolean', default: false }),
+      variable({ name: 'siteName', when: { deployNow: true } }),
+    ], scope);
+
+    expect(initial).toEqual({ deployNow: true, siteName: 'my-site' });
+  });
+
+  it('forgets a remembered answer deleted on the form: the default of the variable is used', async () => {
+    store.set('template:@codify/astro', 'projectName', 'my-blog');
+    const resolver = new VariableResolver(prompter({}).prompt, [], async () => ({ projectName: '' }), undefined, store);
+    await resolver.resolveScope([variable({ name: 'projectName', default: 'site' })], scope);
+
+    expect(resolver.resolved.map((r) => r.value)).toEqual(['site']);
+    expect(store.get('template:@codify/astro', 'projectName')).toBeUndefined();
+  });
+
+  it('treats blank answers as no answer and forgets blank remembered answers', async () => {
+    // A blank line remembered by an older version is dropped
+    store.set('template:@codify/astro', 'gitName', '\n');
+    const first = prompter({});
+    await new VariableResolver(first.prompt, [], undefined, undefined, store)
+      .resolveScope([variable({ name: 'gitName', default: 'Ada' })], scope);
+    expect(first.requests[0].default).toBe('Ada');
+    expect(store.get('template:@codify/astro', 'gitName')).toBeUndefined();
+
+    // A blank answer is no answer: the default is used and nothing is remembered
+    const resolver = new VariableResolver(prompter({}).prompt, [], async () => ({ gitName: '\n' }), undefined, store);
+    await resolver.resolveScope([variable({ name: 'gitName', default: 'Ada' })], scope);
+    expect(resolver.resolved.map((r) => r.value)).toEqual(['Ada']);
+    expect(store.get('template:@codify/astro', 'gitName')).toBeUndefined();
   });
 });

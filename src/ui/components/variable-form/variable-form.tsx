@@ -5,6 +5,7 @@ import React, { useMemo, useState } from 'react';
 import type { VariableForm, VariableFormField } from '../../../variables/variable-resolver.js';
 import { formatVariableValue } from '../../../variables/variable-values.js';
 import { ACCENT, KeyHints, MUTED, SUCCESS } from '../../theme.js';
+import { printable, withEnter } from '../widgets/enter-key.js';
 
 const GUTTER = 'gray';
 
@@ -34,7 +35,8 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
   onSubmit: (answers: Answers) => void;
   onCancel: () => void;
 }) {
-  const [answers, setAnswers] = useState<Answers>({});
+  // The answers of the previous run are filled in: Enter keeps them, and they can be edited or deleted
+  const [answers, setAnswers] = useState<Answers>(() => form.initialAnswers);
   const [focusedName, setFocusedName] = useState<string | undefined>(undefined);
   // The highlighted option of each select field (enum, boolean, multiEnum)
   const [cursors, setCursors] = useState<Record<string, number>>({});
@@ -89,7 +91,8 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
     onSubmit(Object.fromEntries(finalFields.filter((f) => current[f.name] !== undefined).map((f) => [f.name, current[f.name]])));
   };
 
-  useInput((input, key) => {
+  useInput((input, rawKey) => {
+    const key = withEnter(input, rawKey);
     if (!focused) {
       return;
     }
@@ -122,7 +125,7 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
 
     const options = selectOptions(focused);
     if (options) {
-      const cursor = cursors[focused.name] ?? defaultCursor(focused, options);
+      const cursor = cursors[focused.name] ?? defaultCursor(focused, options, answers[focused.name]);
       if (key.leftArrow || key.rightArrow) {
         const next = (cursor + (key.rightArrow ? 1 : -1) + options.length) % options.length;
         setCursors({ ...cursors, [focused.name]: next });
@@ -146,8 +149,11 @@ export function VariableFormPrompt({ form, onSubmit, onCancel }: {
     const text = answers[focused.name] === undefined ? '' : String(answers[focused.name]);
     if (key.backspace || key.delete) {
       setAnswers({ ...answers, [focused.name]: text.slice(0, -1) });
-    } else if (input && !key.ctrl && !key.meta) {
-      setAnswers({ ...answers, [focused.name]: text + input });
+    } else if (key.ctrl && input === 'u') {
+      // Deletes the whole answer (ex: the one of the previous run)
+      setAnswers({ ...answers, [focused.name]: '' });
+    } else if (input && !key.ctrl && !key.meta && printable(input)) {
+      setAnswers({ ...answers, [focused.name]: text + printable(input) });
     }
   });
 
@@ -232,7 +238,7 @@ function FieldRow({ field, answers, isFocused, cursor, error }: {
 function FieldInput({ field, answers, cursor }: { field: VariableFormField; answers: Answers; cursor?: number }) {
   const options = selectOptions(field);
   if (options) {
-    const highlighted = cursor ?? defaultCursor(field, options);
+    const highlighted = cursor ?? defaultCursor(field, options, answers[field.name]);
     // Single choice: the highlighted option is the one that is picked when the field is left
     const selected = field.valueType === VariableValueType.MULTI_ENUM
       ? multiValue(field, answers)
@@ -265,7 +271,7 @@ function FieldInput({ field, answers, cursor }: { field: VariableFormField; answ
     return (
       <Text>
         <Text inverse> </Text>
-        {field.default !== undefined && <Text {...MUTED}>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>}
+        {field.default !== undefined && <Text {...MUTED}>{displayValue(field, field.default)}</Text>}
       </Text>
     );
   }
@@ -274,6 +280,7 @@ function FieldInput({ field, answers, cursor }: { field: VariableFormField; answ
     <Text>
       <Text color={ACCENT}>{field.sensitive ? '•'.repeat(text.length) : text}</Text>
       <Text inverse> </Text>
+      {isRemembered(field, answers[field.name]) && <Text {...MUTED}>  last used</Text>}
     </Text>
   );
 }
@@ -286,11 +293,16 @@ function Gutter() {
 function summary(field: VariableFormField, answer: unknown): React.ReactNode {
   const isEmpty = answer === undefined || answer === '' || (Array.isArray(answer) && answer.length === 0);
   if (!isEmpty) {
-    return <Text bold>{displayValue(field, answer)}</Text>;
+    return (
+      <Text>
+        <Text bold>{displayValue(field, answer)}</Text>
+        {isRemembered(field, answer) && <Text {...MUTED}>  last used</Text>}
+      </Text>
+    );
   }
 
   if (field.default !== undefined) {
-    return <Text {...MUTED}>{displayValue(field, field.default)}{field.remembered ? '  (last used)' : ''}</Text>;
+    return <Text {...MUTED}>{displayValue(field, field.default)}</Text>;
   }
 
   return <Text {...MUTED}>—</Text>;
@@ -339,7 +351,7 @@ function hints(field: VariableFormField | undefined, isLast: boolean): Array<[ke
     }
 
     default: {
-      return [['↑↓', 'move'], next, cancel];
+      return [['↑↓', 'move'], ['ctrl+u', 'clear'], next, cancel];
     }
   }
 }
@@ -356,8 +368,14 @@ function selectOptions(field: VariableFormField): Array<{ label: string; value: 
   return null;
 }
 
-function defaultCursor(field: VariableFormField, options: Array<{ value: unknown }>): number {
-  const defaultValue = Array.isArray(field.default) ? field.default[0] : field.default;
+/** The answer is still the one of the previous run */
+function isRemembered(field: VariableFormField, answer: unknown): boolean {
+  return field.remembered !== undefined && JSON.stringify(answer) === JSON.stringify(field.remembered);
+}
+
+function defaultCursor(field: VariableFormField, options: Array<{ value: unknown }>, answer?: unknown): number {
+  const value = answer ?? field.default;
+  const defaultValue = Array.isArray(value) ? value[0] : value;
   return Math.max(0, options.findIndex((o) => String(o.value) === String(defaultValue)));
 }
 

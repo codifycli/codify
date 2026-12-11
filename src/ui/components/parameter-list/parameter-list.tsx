@@ -8,6 +8,7 @@ import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
 import { ACCENT, KeyHints, MUTED, WARNING, muted } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
+import { withEnter } from '../widgets/enter-key.js';
 
 export type ParameterListField = {
   /** Location of the value inside the resource. Strings are object keys, numbers are array indices. */
@@ -316,7 +317,8 @@ export function ParameterList(props: ParameterListProps) {
 
   const escapeTarget = focused ? openContainer(focused, fields, resources, state, focusables) : undefined;
 
-  useInput((text, key) => {
+  useInput((text, rawKey) => {
+    const key = withEnter(text, rawKey);
     // Esc is easy to press by accident: it only steps back. Ctrl+C cancels.
     if (key.ctrl && text === 'c') {
       onCancel();

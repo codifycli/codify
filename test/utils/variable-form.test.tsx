@@ -203,4 +203,50 @@ describe('VariableResolver with a form', () => {
 
     expect(formPrompter).not.toHaveBeenCalled();
   });
+  it('treats an Enter that arrives as a line feed as Enter, so a text field keeps its default', async () => {
+    const form = await formFor([variable({ name: 'gitName', default: 'Ada' }), variable({ name: 'gitEmail', default: 'ada@example.com' })]);
+    const onSubmit = vi.fn();
+    const { stdin } = render(<VariableFormPrompt form={form} onCancel={() => {}} onSubmit={onSubmit}/>);
+    await tick();
+
+    // Between two prompts the terminal is briefly out of raw mode: Enter reaches the form as "\n"
+    stdin.write('\n');
+    await tick();
+    stdin.write('\n');
+    await tick();
+
+    // Nothing typed: the defaults are used
+    expect(onSubmit).toHaveBeenCalledWith({});
+  });
+  it('fills in the previous answers, which can be kept with Enter or deleted', async () => {
+    const field = (name: string, remembered: unknown, dflt?: unknown) => ({ name, scope: [], valueType: 'text', default: dflt, remembered, sensitive: false, implicit: false });
+    const form: VariableForm = {
+      scope: [],
+      location: 'template @codify/github',
+      fields: () => [field('gitName', 'Ada'), field('projectDirectory', '~/code/site', '~/projects/site')] as never,
+      initialAnswers: { gitName: 'Ada', projectDirectory: '~/code/site' },
+      validate: () => undefined,
+    };
+    const onSubmit = vi.fn();
+    const { lastFrame, stdin } = render(<VariableFormPrompt form={form} onCancel={() => {}} onSubmit={onSubmit}/>);
+    await tick();
+
+    let frame = plain(lastFrame());
+    expect(frame).toMatch(/Ada\s+last used/);
+    expect(frame).toContain('~/code/site  last used');
+
+    // Enter keeps the name. Ctrl+U deletes the directory: its default shows again.
+    stdin.write(KEY.enter);
+    await tick();
+    stdin.write('\u0015');
+    await tick();
+    frame = plain(lastFrame());
+    expect(frame).not.toContain('~/code/site');
+    expect(frame).toContain('~/projects/site');
+
+    stdin.write(KEY.enter);
+    await tick();
+    expect(onSubmit).toHaveBeenCalledWith({ gitName: 'Ada', projectDirectory: '' });
+  });
+
 });

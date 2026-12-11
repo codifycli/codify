@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 
 import Spinner from '../progress/spinner.js';
 import { ACCENT, MUTED } from '../../theme.js';
+import { printable, withEnter } from './enter-key.js';
 
 export function SudoPasswordInput(props: {
   title?: string;
@@ -18,7 +19,8 @@ export function SudoPasswordInput(props: {
 
   const borderColor = hasError ? 'red' : ACCENT;
 
-  useInput((input, key) => {
+  useInput((input, rawKey) => {
+    const key = withEnter(input, rawKey);
     if (isChecking) return;
 
     if (key.escape && cancellable) {
@@ -41,7 +43,7 @@ export function SudoPasswordInput(props: {
 
     // Ignore non-printable characters
     if (input && !key.ctrl && !key.meta) {
-      setValue((prev) => prev + input);
+      setValue((prev) => prev + printable(input));
     }
   });
 
