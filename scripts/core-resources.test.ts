@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ConfigType } from '../src/entities/config.js';
 import { CodifyParser } from '../src/parser/index.js';
-import { CORE_RESOURCES, parameterType, toRegistrySchema } from './core-resources.js';
+import { CORE_RESOURCES, parameterType, readCoreReadme, toRegistrySchema } from './core-resources.js';
 
 // Every core block of the CLI (ConfigType without the internal "resource" class)
 const CORE_TYPES = Object.values(ConfigType).filter((t) => t !== ConfigType.RESOURCE).sort();
@@ -49,6 +49,16 @@ describe('Core resources for the resource library', () => {
       // but they may only use parameters of the block
       const properties = Object.keys(toRegistrySchema(resource.schema).properties as object);
       expect(Object.keys(resource.defaultConfig).filter((k) => !properties.includes(k)), resource.type).toEqual([]);
+    }
+  });
+
+  it('documents every block', () => {
+    for (const resource of CORE_RESOURCES) {
+      expect(resource.description.length, resource.type).toBeGreaterThan(0);
+      const readme = readCoreReadme(resource.type);
+      expect(readme.body).toContain('## How it works');
+      // Relative links don't work on the website or the dashboard
+      expect(readme.body.match(/\]\((?!https:\/\/)[^)]*\)/g) ?? [], resource.type).toEqual([]);
     }
   });
 });

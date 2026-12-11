@@ -16,7 +16,7 @@
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { CORE_RESOURCES, parameterType, toRegistrySchema } from './core-resources.js';
+import { CORE_RESOURCES, parameterType, readCoreReadme, toRegistrySchema } from './core-resources.js';
 
 const PLUGIN_NAME = 'default';
 const OPERATING_SYSTEMS = ['Darwin', 'Linux'];
@@ -38,6 +38,7 @@ if (existsSync('.env')) {
 const rows = CORE_RESOURCES.map((resource) => {
   const schema = toRegistrySchema(resource.schema);
   const properties = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const readme = readCoreReadme(resource.type);
 
   return {
     // Same columns and encoding as default-plugin/scripts/deploy.ts
@@ -45,7 +46,12 @@ const rows = CORE_RESOURCES.map((resource) => {
       type: resource.type,
       prerelease,
       schema: JSON.stringify(schema),
-      documentation_url: typeof schema.$comment === 'string' ? schema.$comment : null,
+      documentation_url: readme.url,
+      // Registry pages (codifycli.com/resources and the dashboard) and the agent's search. No category: core blocks
+      // are only listed under All, not in a category or with the popular resources
+      readme: readme.body,
+      description: resource.description,
+      keywords: resource.keywords,
       allow_multiple: resource.allowMultiple,
       os: OPERATING_SYSTEMS,
       default_config: JSON.stringify(resource.defaultConfig),

@@ -1,4 +1,7 @@
 import { NoticeSchema, ProjectSchema, TemplateSchema, VariableSchema } from '@codifycli/schemas';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 type JsonSchema = Record<string, unknown>;
 
@@ -16,6 +19,10 @@ export type CoreExampleConfig = {
 export type CoreResource = {
   type: string;
   schema: JsonSchema;
+  /** One sentence shown on resource cards and used by the agent's search (registry_resources.description) */
+  description: string;
+  /** Search terms that aren't in the type or the description */
+  keywords: string[];
   allowMultiple: boolean;
   defaultConfig: Record<string, unknown>;
   exampleConfigs: { example1: CoreExampleConfig; example2?: CoreExampleConfig };
@@ -24,13 +31,15 @@ export type CoreResource = {
 export const CORE_RESOURCES: CoreResource[] = [
   {
     type: 'project',
+    description: 'Describes the config itself: a description, the Codify version it was written for and the plugins it loads.',
+    keywords: ['config', 'plugins', 'settings', 'metadata'],
     schema: ProjectSchema,
     allowMultiple: false,
     defaultConfig: {},
     exampleConfigs: {
       example1: {
         title: 'Project with a description',
-        description: 'Describes what the config sets up and the minimum Codify version it needs.',
+        description: 'Describes what the config sets up and the Codify version it was written for.',
         configs: [
           { type: 'project', description: 'My React development machine', version: '1.3.0' },
           { type: 'template', source: '@codify/react-essentials' },
@@ -40,6 +49,8 @@ export const CORE_RESOURCES: CoreResource[] = [
   },
   {
     type: 'template',
+    description: 'Includes a published template or one of your dashboard setups, with its resources added in place.',
+    keywords: ['include', 'import', 'starter', 'preset', 'reuse', 'marketplace'],
     schema: TemplateSchema,
     allowMultiple: true,
     defaultConfig: { source: '<Replace me here!>' },
@@ -64,6 +75,8 @@ export const CORE_RESOURCES: CoreResource[] = [
   },
   {
     type: 'variable',
+    description: 'Asks a question when the config runs and uses the answer in resources and conditions.',
+    keywords: ['input', 'prompt', 'question', 'parameter', 'when', 'condition', 'option'],
     schema: VariableSchema,
     allowMultiple: true,
     defaultConfig: { name: '<Replace me here!>', valueType: 'text' },
@@ -96,6 +109,8 @@ export const CORE_RESOURCES: CoreResource[] = [
   },
   {
     type: 'notice',
+    description: 'Shows a message to the person running the config, like getting started steps or a warning.',
+    keywords: ['message', 'instructions', 'getting started', 'warning', 'next steps'],
     schema: NoticeSchema,
     allowMultiple: true,
     defaultConfig: { message: '<Replace me here!>' },
@@ -157,4 +172,21 @@ export function parameterType(property: JsonSchema): string {
   const branches = (property.anyOf ?? property.oneOf) as JsonSchema[] | undefined;
   const first = branches?.find((b) => b.type !== undefined);
   return first ? parameterType(first) : 'string';
+}
+
+const README_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'core-resources');
+const README_REPOSITORY_URL = 'https://github.com/codifycli/codify/blob/main/scripts/core-resources';
+
+/**
+ * The documentation of a core block: scripts/core-resources/<type>.md, titled `# <type>` like the READMEs of the
+ * default plugin. The registry pages show the type themselves, so the body is stored without the title.
+ */
+export function readCoreReadme(type: string): { body: string; url: string } {
+  const contents = readFileSync(path.join(README_DIR, `${type}.md`), 'utf8');
+  const title = contents.match(/^# (\S+)\s*$/m);
+  if (title?.[1] !== type) {
+    throw new Error(`scripts/core-resources/${type}.md must start with "# ${type}"`);
+  }
+
+  return { body: contents.replace(title[0], '').trim(), url: `${README_REPOSITORY_URL}/${type}.md` };
 }
