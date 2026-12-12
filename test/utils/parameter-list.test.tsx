@@ -208,6 +208,26 @@ describe('ParameterList', () => {
     expect(lastFrame()).toMatch(/↑ \d+ more lines/);
   });
 
+  it('Fits the terminal: the title, the form and the key hints, also with the help panel', async () => {
+    const manyResources: ParameterListResource[] = Array.from({ length: 8 }, (_, i) => ({
+      id: `alias.alias${i}`,
+      config: { type: 'alias', name: `alias${i}`, value: `value${i}` },
+      fields: [{ path: ['alias'], type: 'string', description: 'A long description of the alias that wraps over several lines in the help panel on the right of the form, so it is taller than the form itself.' }],
+    }));
+
+    for (const columns of [80, 120]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { lastFrame, unmount } = await setup({ columns, maxVisibleLines: undefined, resources: manyResources, rows: 14, subtitle: 'Only for this run' });
+      const frame = lastFrame()!;
+      // The reporter's top margin takes one more row
+      expect(frame.split('\n').length, `${columns} columns`).toBeLessThanOrEqual(13);
+      expect(frame).toContain('Missing values');
+      expect(frame).toMatch(/↓ \d+ more lines/);
+      expect(frame).toMatch(/↑↓ move/);
+      unmount();
+    }
+  });
+
   it('Pre-fills initial values that can be kept or edited', async () => {
     const { stdin, lastFrame, onSubmit } = await setup({
       resources: [{

@@ -5,8 +5,8 @@ import { type DestroyItemsRequest, type DestroyItemsSelection, destroyResourceLa
 import { MultiSelect } from '../multi-select/MultiSelect.js';
 
 const RESOURCE_ITSELF = '__resource__';
-/** Title, help text, blank line, the "more" line and the key hints */
-const CHROME_LINES = 6;
+/** Title, help text, blank line, the reporter's top margin and a spare row (the list counts its own lines and hints) */
+const CHROME_LINES = 5;
 
 /** Which items of a resource to remove before a destroy (ex: homebrew formulae), or the resource itself */
 export function DestroyItemsPrompt(props: {
@@ -37,7 +37,7 @@ export function DestroyItemsPrompt(props: {
       <MultiSelect
         defaultSelected={items.filter((_, idx) => request.items[idx].declared)}
         items={allItems}
-        limit={Math.max(5, (process.stdout.rows ?? 24) - CHROME_LINES)}
+        reservedRows={CHROME_LINES}
         onSubmit={(result) => {
           const values = new Set(result.map((r) => r.value));
           onSubmit({

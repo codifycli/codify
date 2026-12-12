@@ -81,7 +81,7 @@ async function pickThread(api: AgentApi): Promise<AgentThread | undefined> {
         <Text bold>Resume a conversation:</Text>
         <SelectInput
           items={threads.map((t) => ({ key: t.id, label: `${t.title}  ${chalk.dim(relativeTime(t.updatedAt))}`, value: t.id }))}
-          limit={10}
+          reservedRows={2}
           onSelect={(item) => {
             picker.unmount();
             resolve(threads.find((t) => t.id === item.value));

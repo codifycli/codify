@@ -1,7 +1,7 @@
 import { Box, Text } from 'ink';
 import React from 'react';
 
-import { ACCENT, MUTED, MUTED_BORDER } from './palette.js';
+import { ACCENT, BADGE, MUTED, MUTED_BORDER } from './palette.js';
 
 /**
  * The colors are in palette.ts (darker shades on light backgrounds). ACCENT (teal, from the logo): pointers,
@@ -11,11 +11,11 @@ import { ACCENT, MUTED, MUTED_BORDER } from './palette.js';
  * Hierarchy: bold for titles, HEADING for section headings, normal text for names, labels and values, MUTED only for
  * metadata (descriptions, sources, durations, what a key does). Muting content makes everything look alike.
  */
-export { ACCENT, HEADING, MUTED, muted, MUTED_BORDER, SUCCESS, WARNING } from './palette.js';
+export { ACCENT, BADGE, BADGE_MUTED, BOX_BORDER, BUTTON, BUTTON_FOCUSED, HEADING, MUTED, muted, MUTED_BORDER, SUCCESS, WARNING } from './palette.js';
 
 /** A heading badge, like the apply form's resource headers: ` Plan `, ` Templates ` */
 export function Badge(props: { children: string }) {
-  return <Text bold color={ACCENT} inverse>{` ${props.children} `}</Text>;
+  return <Text bold {...BADGE}>{` ${props.children} `}</Text>;
 }
 
 /** Key hints: the keys in normal text, what they do dim. `[['space', 'select'], ['enter', 'confirm']]` */

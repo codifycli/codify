@@ -26,6 +26,9 @@ import { onFinalExit } from '../utils/on-final-exit.js';
 import { configureProxyFromEnv } from '../utils/proxy.js';
 import { Settings } from '../settings/settings.js';
 import { detectTerminalTheme } from '../ui/palette.js';
+import { listsAreStale, readListsStatus } from '../completion/lists.js';
+import { completionModel } from '../completion/scripts.js';
+import { installedShells, regenerateOutdatedScripts } from '../completion/setup.js';
 
 const debug = createDebug('codify:update');
 
@@ -36,6 +39,12 @@ const hook: Hook.Init = async function (opts) {
 
   if (opts.id === 'update') {
     return;
+  }
+
+  try {
+    await keepCompletionCurrent(opts.config, opts.id);
+  } catch (error) {
+    debug(`completion: ${(error as Error).message}`);
   }
 
   try {
@@ -165,3 +174,21 @@ async function touch(p: string): Promise<void> {
 }
 
 export default hook;
+
+/**
+ * Tab completion, when it's installed: rewrites the scripts after an update (new commands and flags), and refreshes the
+ * lists of resource types and templates in a detached process once a day, so no command waits for it.
+ */
+async function keepCompletionCurrent(config: Interfaces.Config, id: string | undefined): Promise<void> {
+  if (id === 'completion' || installedShells().length === 0) {
+    return;
+  }
+
+  await regenerateOutdatedScripts(() => completionModel(config.commands), config.version);
+  // The same node and entry script as this run (installed or from source), so codify needn't be on PATH
+  if (process.argv[1] && listsAreStale(await readListsStatus())) {
+    spawn(process.execPath, [process.argv[1], 'completion', '--refresh', '--quiet'], { detached: true, stdio: 'ignore' })
+      .on('error', (error) => debug(`completion refresh: ${error.message}`))
+      .unref();
+  }
+}

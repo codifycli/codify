@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ResourceConfig } from '../../src/entities/resource-config.js';
 import { VariableConfig } from '../../src/entities/variable-config.js';
-import { VariableFormPrompt } from '../../src/ui/components/variable-form/variable-form.js';
+import { formWindow, VariableFormPrompt } from '../../src/ui/components/variable-form/variable-form.js';
 import { VariableForm, VariableResolver } from '../../src/variables/variable-resolver.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
@@ -249,4 +249,66 @@ describe('VariableResolver with a form', () => {
     expect(onSubmit).toHaveBeenCalledWith({ gitName: 'Ada', projectDirectory: '' });
   });
 
+  describe('in a short terminal', () => {
+    const many = () => Array.from({ length: 10 }, (_, i) => variable({ name: `question${i}`, label: `Question ${i}?`, default: `answer ${i}` }));
+
+    it('scrolls the questions between the header and the key hints', async () => {
+      const form = await formFor(many());
+      const { lastFrame, stdin } = render(<VariableFormPrompt columns={80} form={form} onCancel={() => {}} onSubmit={() => {}} rows={14}/>);
+      await tick();
+      let frame = plain(lastFrame());
+      expect(frame.split('\n').length).toBeLessThanOrEqual(13);
+      expect(frame).toContain('Configure');
+      expect(frame).toContain('Question 0?');
+      expect(frame).toMatch(/↓ \d+ more questions/);
+      expect(frame).not.toContain('Question 9?');
+      expect(frame).toContain('ctrl+c cancel');
+
+      for (let i = 0; i < 9; i++) {
+        stdin.write(KEY.down);
+        // eslint-disable-next-line no-await-in-loop
+        await tick();
+      }
+
+      frame = plain(lastFrame());
+      expect(frame.split('\n').length).toBeLessThanOrEqual(13);
+      expect(frame).toContain('Configure');
+      expect(frame).toContain('Question 9?');
+      expect(frame).toMatch(/↑ \d+ more questions/);
+      expect(frame).not.toContain('Question 0?');
+    });
+
+    it('wraps the choices between options and shortens a long description so they stay in view', async () => {
+      const options = ['portfolio', 'resume', 'blog', 'docs', 'landing-page', 'empty-nextjs', 'empty-react', 'existing-repo'];
+      const form = await formFor([
+        variable({ name: 'siteType', valueType: 'enum', options, description: 'A description long enough to take several lines in a narrow terminal. '.repeat(4) }),
+        ...many(),
+      ]);
+      const { lastFrame } = render(<VariableFormPrompt columns={44} form={form} onCancel={() => {}} onSubmit={() => {}} rows={14}/>);
+      await tick();
+      const frame = plain(lastFrame());
+      const lines = frame.split('\n');
+      expect(lines.length).toBeLessThanOrEqual(13);
+      for (const option of options) expect(lines.filter((l) => l.includes(option))).toHaveLength(1);
+      expect(frame).toContain('…');
+    });
+  });
+
+  describe('formWindow', () => {
+    // Three questions of three lines each (title, description, gutter)
+    const lines = [0, 0, 0, 1, 1, 1, 2, 2, 2].map((field) => ({ field, rows: 1 }));
+
+    it('shows everything when it fits', () => {
+      expect(formWindow(lines, 1, 9)).toEqual({ end: 9, start: 0 });
+    });
+
+    it('keeps the focused question whole, the next one first', () => {
+      expect(formWindow(lines, 1, 6)).toEqual({ end: 7, start: 3 });
+    });
+
+    it('counts lines that wrap', () => {
+      const wrapped = lines.map((l, idx) => (idx === 4 ? { ...l, rows: 3 } : l));
+      expect(formWindow(wrapped, 1, 7)).toEqual({ end: 6, start: 3 });
+    });
+  });
 });

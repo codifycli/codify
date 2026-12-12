@@ -88,9 +88,11 @@ describe('DestroyItemsPrompt', () => {
       ...request,
       items: Array.from({ length: 30 }, (_, i) => ({ declared: false, label: `formula-${i}`, parameter: 'formulae', value: `formula-${i}` })),
     };
-    const frame = stripVTControlCharacters(render(<DestroyItemsPrompt onSubmit={vi.fn()} request={many} />).lastFrame()!);
+    const frame = stripVTControlCharacters(render(<DestroyItemsPrompt onSubmit={vi.fn()} request={many} />, { rows: 20 }).lastFrame()!);
 
-    expect(frame).toMatch(/… \d+ more \(↑↓ to scroll\)/);
+    expect(frame).toMatch(/↓ \d+ more/);
+    // The title, help and blank line, the list, its "more" line and the hints fit in 20 rows with the reporter's margin
+    expect(frame.split('\n').length).toBeLessThanOrEqual(19);
     expect(frame).toContain('space select · a all · d none · enter confirm');
   });
 });

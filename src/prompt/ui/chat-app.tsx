@@ -21,7 +21,7 @@ import { shouldSendToolResults } from './client-tools.js';
 import { formatError, LivePartsView, type MessageData, TranscriptItemView } from './message-view.js';
 import { browseFrom, type HistoryIndex, promptHistory, stepHistory } from './prompt-history.js';
 import { advanceTranscript, createCursor, liveParts, type TranscriptItem } from './transcript.js';
-import { ACCENT, HEADING, MUTED, WARNING } from '../../ui/theme.js';
+import { ACCENT, BOX_BORDER, HEADING, MUTED, WARNING } from '../../ui/theme.js';
 
 export interface ChatAppProps {
   api: AgentApi;
@@ -228,7 +228,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
       )}
 
       {showComposer && (
-        <Box borderColor="gray" borderStyle="round" marginTop={1} paddingX={1}>
+        <Box borderColor={BOX_BORDER} borderStyle="round" marginTop={1} paddingX={1}>
           <Text color={ACCENT}>{'› '}</Text>
           <ComposerPrimitive.Input
             autoFocus

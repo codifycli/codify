@@ -2,10 +2,12 @@ import { Box, Text, useInput } from 'ink';
 import { isDeepStrictEqual } from 'node:util';
 import React, { useEffect, useRef, useState } from 'react';
 
+import { useTerminalSize } from '../../hooks/use-terminal-size.js';
 import { ACCENT } from '../../theme.js';
+import { listSize, MoreLine, useScrollWindow } from './scroll-window.js';
 
 // Port of ink-select-input (MIT, Vadim Demedes): a list of items, up/down (or k/j) to move, enter or 1-9 to select.
-// With a `limit`, the list scrolls around (rotates) instead of showing every item.
+// A list longer than `limit`, or than the terminal, scrolls with "↑ N more" and "↓ N more" lines.
 
 export interface SelectItem<V> {
   key?: string;
@@ -17,8 +19,10 @@ interface Props<V> {
   initialIndex?: number;
   isFocused?: boolean;
   items: Array<SelectItem<V>>;
-  /** Number of items shown at a time. */
+  /** Number of items shown at a time, at most. */
   limit?: number;
+  /** Rows of the terminal the list leaves to the rest of the screen (the question above it, hints). Default 4. */
+  reservedRows?: number;
   onHighlight?: (item: SelectItem<V>) => void;
   onSelect?: (item: SelectItem<V>) => void;
 }
@@ -30,69 +34,54 @@ export default function SelectInput<V>({
   initialIndex = 0,
   isFocused = true,
   items,
-  limit: customLimit,
+  limit,
   onHighlight,
   onSelect,
+  reservedRows = 4,
 }: Props<V>) {
-  const hasLimit = typeof customLimit === 'number' && items.length > customLimit;
-  const limit = hasLimit ? Math.min(customLimit, items.length) : items.length;
-  const lastIndex = limit - 1;
-
-  const [rotateIndex, setRotateIndex] = useState(initialIndex > lastIndex ? lastIndex - initialIndex : 0);
-  const [selectedIndex, setSelectedIndex] = useState(initialIndex > lastIndex ? lastIndex : initialIndex);
+  const { rows } = useTerminalSize();
+  const [selectedIndex, setSelectedIndex] = useState(Math.min(Math.max(0, initialIndex), Math.max(0, items.length - 1)));
 
   // Start over when the items change
   const previousItems = useRef(items);
   useEffect(() => {
     if (!isDeepStrictEqual(previousItems.current.map((item) => item.value), items.map((item) => item.value))) {
-      setRotateIndex(0);
       setSelectedIndex(0);
     }
 
     previousItems.current = items;
   }, [items]);
 
-  const visibleItems = (rotate: number) => (hasLimit ? rotated(items, rotate).slice(0, limit) : items);
+  const { scrolls, size } = listSize(items.length, limit, rows - reservedRows);
+  const { end, start } = useScrollWindow(items.length, selectedIndex, size);
+
+  const move = (index: number) => {
+    setSelectedIndex(index);
+    onHighlight?.(items[index]);
+  };
 
   useInput((input, key) => {
-    if (input === 'k' || key.upArrow) {
-      const atFirstIndex = selectedIndex === 0;
-      const nextRotateIndex = atFirstIndex ? rotateIndex + 1 : rotateIndex;
-      const nextSelectedIndex = atFirstIndex ? (hasLimit ? selectedIndex : items.length - 1) : selectedIndex - 1;
-      setRotateIndex(nextRotateIndex);
-      setSelectedIndex(nextSelectedIndex);
-      onHighlight?.(visibleItems(nextRotateIndex)[nextSelectedIndex]);
-    }
+    if (items.length === 0) return;
+    // Wraps around at both ends
+    if (input === 'k' || key.upArrow) move(selectedIndex === 0 ? items.length - 1 : selectedIndex - 1);
+    if (input === 'j' || key.downArrow) move(selectedIndex === items.length - 1 ? 0 : selectedIndex + 1);
 
-    if (input === 'j' || key.downArrow) {
-      const atLastIndex = selectedIndex === (hasLimit ? limit : items.length) - 1;
-      const nextRotateIndex = atLastIndex ? rotateIndex - 1 : rotateIndex;
-      const nextSelectedIndex = atLastIndex ? (hasLimit ? selectedIndex : 0) : selectedIndex + 1;
-      setRotateIndex(nextRotateIndex);
-      setSelectedIndex(nextSelectedIndex);
-      onHighlight?.(visibleItems(nextRotateIndex)[nextSelectedIndex]);
-    }
-
-    // Select directly with the number keys
+    // Select directly with the number keys (of the items shown)
     if (/^[1-9]$/.test(input)) {
-      const item = visibleItems(rotateIndex)[Number.parseInt(input, 10) - 1];
-      if (item) {
-        onSelect?.(item);
-      }
+      const index = start + Number.parseInt(input, 10) - 1;
+      if (index < end) onSelect?.(items[index]);
     }
 
-    if (key.return) {
-      const item = visibleItems(rotateIndex)[selectedIndex];
-      if (item) {
-        onSelect?.(item);
-      }
+    if (key.return && items[selectedIndex]) {
+      onSelect?.(items[selectedIndex]);
     }
   }, { isActive: isFocused });
 
   return (
     <Box flexDirection='column'>
-      {visibleItems(rotateIndex).map((item, index) => {
-        const isSelected = index === selectedIndex;
+      {scrolls && <MoreLine count={start} direction="up" />}
+      {items.slice(start, end).map((item, idx) => {
+        const isSelected = start + idx === selectedIndex;
         return (
           <Box key={item.key ?? String(item.value)}>
             <Box marginRight={1}>{isSelected ? <Text color={ACCENT}>{POINTER}</Text> : <Text> </Text>}</Box>
@@ -100,12 +89,7 @@ export default function SelectInput<V>({
           </Box>
         );
       })}
+      {scrolls && <MoreLine count={items.length - end} direction="down" />}
     </Box>
   );
-}
-
-function rotated<T>(array: T[], steps: number): T[] {
-  const { length } = array;
-  const normalized = length === 0 ? 0 : ((steps % length) + length) % length;
-  return normalized === 0 ? [...array] : [...array.slice(-normalized), ...array.slice(0, -normalized)];
 }

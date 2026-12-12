@@ -8,6 +8,7 @@ import { formatDuration } from '../../../utils/duration.js';
 import { VerbosityLevel } from '../../../utils/verbosity-level.js';
 import { RenderEvent } from '../../reporters/reporter.js';
 import { store, useAtomValue } from '../../store/index.js';
+import { useTerminalSize } from '../../hooks/use-terminal-size.js';
 import { ACCENT, KeyHints, MUTED, MUTED_BORDER, STEP_QUESTION, SUCCESS, WARNING } from '../../theme.js';
 import Spinner from './spinner.js';
 
@@ -32,6 +33,11 @@ export interface ProgressState {
   }> | null;
 }
 
+/** Resource rows shown at most (the latest ones, the others are counted on one row) */
+const MAX_VISIBLE_RESOURCES = 5;
+/** Rows besides the resources and the preview: the top margin, the title, the gap and key hints, the caption, one spare */
+const PROGRESS_CHROME_ROWS = 6;
+
 export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const { emitter } = props;
   const progress = useAtomValue(store.progressState);
@@ -47,6 +53,7 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const canStop = Boolean(slowResource?.command?.canStop);
 
   const isApplyOrDestroy = progress?.name === ProcessName.APPLY || progress?.name === ProcessName.DESTROY;
+  const { rows } = useTerminalSize();
 
   useInput((input, key) => {
     // Ctrl+C cancels the run (DefaultComponent), it doesn't answer the prompt
@@ -76,6 +83,12 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
   const { label, status, subProgresses } = progress;
   // Resources applied so far, out of the plan's changes
   const done = subProgresses?.filter((s) => s.startedAt !== undefined && s.status !== ProgressStatus.IN_PROGRESS).length ?? 0;
+  // Short terminals get fewer resource rows and preview lines, so the display never outgrows the screen (its top would
+  // scroll into the history and be copied there on every redraw)
+  const room = rows - PROGRESS_CHROME_ROWS;
+  const maxResources = Math.min(MAX_VISIBLE_RESOURCES, Math.max(2, room - 3));
+  const resourceRows = Math.min(maxResources, subProgresses?.length ?? 0);
+  const previewLines = Math.min(PREVIEW_LINES, Math.max(1, room - resourceRows - 1));
   const count = isApplyOrDestroy && planChanges > 0 ? <Text {...MUTED}>{`  ${Math.min(done, planChanges)} of ${planChanges}`}</Text> : null;
 
   return <Box flexDirection="column">
@@ -85,10 +98,10 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
         : <Text><Text color={SUCCESS}>✔</Text> <Text bold>{label}</Text>{count}</Text>
     }
     <Box flexDirection="column" marginLeft={2}>
-      <SubProgressDisplay subProgresses={subProgresses}/>
+      <SubProgressDisplay maxVisible={maxResources} subProgresses={subProgresses}/>
       {pressKeyPrompt && <WaitingForUser message={pressKeyPrompt.message} />}
-      {isApplyOrDestroy && slowResource && !isVerbose && !pressKeyPrompt && <SlowResourcePreview state={slowResource} />}
-      {commandPreview && !isVerbose && <CommandPreview commands={commandPreview} />}
+      {isApplyOrDestroy && slowResource && !isVerbose && !pressKeyPrompt && <SlowResourcePreview maxLines={previewLines} state={slowResource} />}
+      {commandPreview && !isVerbose && <CommandPreview commands={commandPreview} maxLines={previewLines} />}
     </Box>
     {pressKeyPrompt && (
       <Box marginTop={1}><KeyHints hints={[['any key', 'continue'], ['ctrl+c', 'cancel']]} /></Box>
@@ -109,6 +122,8 @@ export function ProgressDisplay(props: { emitter: EventEmitter }) {
 
 export function SubProgressDisplay(
   props: {
+    /** Rows at most, the "and N others" row included */
+    maxVisible?: number;
     subProgresses: ProgressState['subProgresses'],
   }
 ) {
@@ -125,11 +140,11 @@ export function SubProgressDisplay(
 
   if (!subProgresses) return <></>;
 
-  const MAX_VISIBLE = 5;
-  const hiddenCount = Math.max(0, subProgresses.length - MAX_VISIBLE);
-
-  // Take the last (MAX_VISIBLE - 1) chronologically, leaving room for the "and N others" row
-  const visibleSlice = subProgresses.slice(Math.max(0, subProgresses.length - (MAX_VISIBLE - 1)));
+  const MAX_VISIBLE = props.maxVisible ?? MAX_VISIBLE_RESOURCES;
+  // When they don't all fit, the last (MAX_VISIBLE - 1) chronologically, and one row counting the others
+  const visibleCount = subProgresses.length > MAX_VISIBLE ? MAX_VISIBLE - 1 : subProgresses.length;
+  const hiddenCount = subProgresses.length - visibleCount;
+  const visibleSlice = subProgresses.slice(subProgresses.length - visibleCount);
   // Sort within the visible slice so in-progress items appear at the bottom
   const sorted = [...visibleSlice].sort((a, b) => a.status === ProgressStatus.IN_PROGRESS ? 1 : -1);
   // Durations are aligned in a column
@@ -160,9 +175,9 @@ export function SubProgressDisplay(
  * the moment it starts. Turns yellow when the command seems to wait for input. Redrawn in place (not <Static>), so
  * noisy commands don't fill the scrollback.
  */
-export function SlowResourcePreview(props: { state: SlowResourceState }) {
+export function SlowResourcePreview(props: { maxLines?: number; state: SlowResourceState }) {
   const { state } = props;
-  const lines = state.lines.slice(-PREVIEW_LINES);
+  const lines = state.lines.slice(-(props.maxLines ?? PREVIEW_LINES));
   const command = state.command?.command;
 
   let caption: React.ReactNode = null;
@@ -198,8 +213,8 @@ export function WaitingForUser(props: { message?: string }) {
 }
 
 /** The last commands a plan started (its checks run in parallel, so only the commands are shown, not their output) */
-export function CommandPreview(props: { commands: string[] }) {
+export function CommandPreview(props: { commands: string[]; maxLines?: number }) {
   return <Box flexDirection="column" marginLeft={2}>
-    {props.commands.slice(-PREVIEW_LINES).map((command, idx) => <Text {...MUTED} key={idx} wrap="truncate-end">{command}</Text>)}
+    {props.commands.slice(-(props.maxLines ?? PREVIEW_LINES)).map((command, idx) => <Text {...MUTED} key={idx} wrap="truncate-end">{command}</Text>)}
   </Box>
 }

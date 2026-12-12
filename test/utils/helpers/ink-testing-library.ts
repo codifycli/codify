@@ -7,6 +7,14 @@ import type { ReactElement } from 'react';
 // internal symbol key when enabling raw mode). Keeps the same public API.
 
 class Stdout extends EventEmitter {
+  /** The terminal's height: unset unless a test gives one (screens then don't scroll). Change it and emit 'resize'. */
+  rows?: number;
+
+  constructor(rows?: number) {
+    super();
+    this.rows = rows;
+  }
+
   get columns() {
     return 100;
   }
@@ -103,8 +111,8 @@ type Instance = {
 
 const instances: ReturnType<typeof inkRender>[] = [];
 
-export const render = (tree: ReactElement): Instance => {
-  const stdout = new Stdout();
+export const render = (tree: ReactElement, options: { rows?: number } = {}): Instance => {
+  const stdout = new Stdout(options.rows);
   const stderr = new Stderr();
   const stdin = new Stdin();
 
