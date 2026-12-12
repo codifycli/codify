@@ -37,7 +37,7 @@
     "@types/ws": "^8.18.1",
     "@typescript-eslint/eslint-plugin": "^8.16.0",
     "@xterm/headless": "^5.5.0",
-    "esbuild": "^0.27.3",
+    "esbuild": "^0.28.2",
     "eslint": "^10.0.3",
     "eslint-config-oclif": "^7.1.10",
     "eslint-config-prettier": "^10.1.8",
