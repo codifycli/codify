@@ -1,7 +1,7 @@
 import { Box, type SuspendTerminal, Text, useApp, useInput, useStdout } from 'ink';
 import SelectInput from './widgets/SelectInput.js';
 import { EventEmitter } from 'node:events';
-import React, { useLayoutEffect } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 
 import { ApplyResult } from '../../entities/apply-result.js';
 import { type Notice } from '../../notices/notice-evaluator.js';
@@ -14,6 +14,7 @@ import { ImportResult } from '../../orchestrators/import.js';
 import { RenderEvent } from '../reporters/reporter.js';
 import { RenderStatus, store, useAtomValue } from '../store/index.js';
 import { StaticOutput } from './static-output.js';
+import { useTerminalSize } from '../hooks/use-terminal-size.js';
 import type { VariableForm, VariablePromptRequest } from '../../variables/variable-resolver.js';
 import { VariableFormPrompt } from './variable-form/variable-form.js';
 import type { BrowseRequest } from '../../browse/browser.js';
@@ -37,6 +38,32 @@ import { PromptPressKeyToContinue } from './widgets/PromptPressKeyToContinue.js'
 import { SudoPasswordInput } from './widgets/SudoPasswordInput.js';
 import { TextInput } from './widgets/TextInput.js';
 
+/**
+ * Commands and changes of templates to approve, then Yes / No. An approval taller than the terminal is printed once
+ * above (the terminal's scrollback has all of it) and only the question is redrawn: redrawing it would push its top out
+ * of the screen, where it can't be read or erased. Decided when it appears, so a resize doesn't show it twice.
+ */
+export function ApprovalPrompt(props: { approval: ApprovalMessage; onAnswer: (approved: boolean) => void; rows: number }) {
+  const { approval } = props;
+  const [fits] = useState(() => approval.lines.length + APPROVAL_CHROME_ROWS <= props.rows);
+  const details = <Step title={approval.title}>
+    {['', ...approval.lines, ''].map((line, idx) => <Text key={idx}>{line || ' '}</Text>)}
+  </Step>;
+
+  return <Box flexDirection="column">
+    {fits ? details : <StaticOutput items={[approval]}>{() => details}</StaticOutput>}
+    <Step end symbol={STEP_QUESTION} title={<Text bold>{approval.question}</Text>}>
+      <SelectInput items={[
+        { label: 'Yes', value: 'yes' },
+        { label: 'No', value: 'no' },
+      ]} onSelect={(value) => props.onAnswer(value.value === 'yes')}/>
+    </Step>
+  </Box>;
+}
+
+/** Rows of the approval besides its lines: the title, the blank lines around them, the question and Yes / No, the top margin, one spare */
+const APPROVAL_CHROME_ROWS = 8;
+
 export function DefaultComponent(props: {
   emitter: EventEmitter
   onSuspendTerminalReady?: (suspendTerminal: SuspendTerminal) => void
@@ -46,7 +73,8 @@ export function DefaultComponent(props: {
   const { suspendTerminal } = useApp();
   const renderState = useAtomValue(store.renderState);
   const { status: renderStatus, data: renderData } = renderState;
-  const { stdout, write } = useStdout();
+  const { write } = useStdout();
+  const { rows } = useTerminalSize();
 
   // The reporter's app doesn't exit on Ctrl+C by itself (exitOnCtrlC: false): the values form, the variable form and the
   // browser cancel with it. Elsewhere it exits like before (the reporter then exits the process). Not while nothing is shown, so the
@@ -124,17 +152,12 @@ export function DefaultComponent(props: {
     }
     {
       renderStatus === RenderStatus.PROMPT_APPROVAL && (
-        <Box flexDirection="column">
-          <Step title={(renderData as ApprovalMessage).title}>
-            {['', ...(renderData as ApprovalMessage).lines, ''].map((line, idx) => <Text key={idx}>{line || ' '}</Text>)}
-          </Step>
-          <Step end symbol={STEP_QUESTION} title={<Text bold>{(renderData as ApprovalMessage).question}</Text>}>
-            <SelectInput items={[
-              { label: 'Yes', value: 'yes' },
-              { label: 'No', value: 'no' },
-            ]} onSelect={(value) => emitter.emit(RenderEvent.PROMPT_RESULT, value.value === 'yes')}/>
-          </Step>
-        </Box>
+        <ApprovalPrompt
+          approval={renderData as ApprovalMessage}
+          key={JSON.stringify(renderData)}
+          onAnswer={(approved) => emitter.emit(RenderEvent.PROMPT_RESULT, approved)}
+          rows={rows}
+        />
       )
     }
     {
@@ -151,7 +174,7 @@ export function DefaultComponent(props: {
             (renderData as { message: string, options: string[] }).options.map((option) => ({
               label: option, value: option
             }))
-          } onSelect={(value) => emitter.emit(RenderEvent.PROMPT_RESULT, structuredClone(value.value))}/>
+          } reservedRows={(renderData as { message: string }).message.split('\n').length + 2} onSelect={(value) => emitter.emit(RenderEvent.PROMPT_RESULT, structuredClone(value.value))}/>
         </Box>
       )
     }
@@ -220,7 +243,8 @@ export function DefaultComponent(props: {
           <MultiSelect
             defaultSelected={(renderData as string[]).map((o) => ({ label: o, value: o }))}
             items={(renderData as string[]).map((o) => ({ label: o, value: o })).sort((a, b) => a.label.localeCompare(b.label))}
-            limit={9}
+            // The two lines above, their margin, the reporter's top margin and a spare row
+            reservedRows={5}
             onSubmit={(result: unknown[]) => emitter.emit(RenderEvent.PROMPT_RESULT, result.map((r: any) => r?.label))}
           />
         </Box>
@@ -236,7 +260,7 @@ export function DefaultComponent(props: {
           <MultiSelect
             allowSelectAll={false}
             items={(renderData as UninstallCandidate[]).map((c) => ({ label: c.type, value: c.type, description: c.description }))}
-            limit={Math.max(5, ((stdout as NodeJS.WriteStream | undefined)?.rows ?? 24) - 8)}
+            reservedRows={5}
             onSubmit={(result) => emitter.emit(RenderEvent.PROMPT_RESULT, result.map((r) => r.value))}
           />
         </Box>

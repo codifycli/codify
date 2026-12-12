@@ -53,7 +53,7 @@ function VariableInput({ request, onSubmit }: { request: VariablePromptRequest; 
       return <SelectInput
         initialIndex={Math.max(defaultIndex, 0)}
         items={options.map((o) => ({ label: o, value: o }))}
-        limit={9}
+        reservedRows={5}
         onSelect={(item) => { onSubmit(item.value); }}
       />;
     }
@@ -66,7 +66,7 @@ function VariableInput({ request, onSubmit }: { request: VariablePromptRequest; 
           <MultiSelect
             defaultSelected={items.filter((i) => defaults.includes(i.value))}
             items={items}
-            limit={9}
+            reservedRows={5}
             onSubmit={(result) => { onSubmit(result.map((r) => r.value)); }}
           />
         </Box>

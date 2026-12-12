@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 /**
  * The terminal's width and height, updated when it's resized (Ink redraws on resize but doesn't re-render components,
  * so a screen that sizes itself to the terminal needs this). Props win, for tests. The height is unlimited when unknown
- * (tests, pipes), so nothing scrolls there.
+ * (tests, pipes), so nothing scrolls there. Ink's useWindowSize falls back to the size of the terminal the process runs
+ * in instead, which makes tests depend on the machine running them.
  */
 export function useTerminalSize(fixed: { columns?: number; rows?: number } = {}): { columns: number; rows: number } {
   const { stdout } = useStdout();
