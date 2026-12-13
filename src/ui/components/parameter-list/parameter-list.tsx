@@ -112,6 +112,8 @@ type Suggestions = {
   inputKey: string;
   /** Text before the item being completed (the other items of a list) */
   before: string;
+  /** The item being completed, as it was when the suggestions were looked up */
+  query: string;
   items: string[];
   /** Highlighted suggestion, -1 when none was picked yet */
   index: number;
@@ -149,7 +151,13 @@ export const PANEL_MIN_COLUMNS = 100;
  * typed with spaces between the items (`git jq`).
  *
  * Fields with completions or allowed values show suggestions on one row under the field: Tab puts the next one in the
- * field (in place of the item being typed), Shift+Tab the previous one.
+ * field (in place of the item being typed), Shift+Tab the previous one. Tab completes like a shell too:
+ * - a single suggestion is filled in and the suggestions for the new value are looked up, so pressing Tab again goes on
+ *   (into a folder's contents for paths);
+ * - when every suggestion starts with what was typed and they share a longer start, the first Tab fills that in and
+ *   looks up again;
+ * - `/` or → (at the end of the value) on a highlighted folder (a suggestion ending with `/`) opens it: its contents are
+ *   looked up.
  *
  * Terminals of {@link PANEL_MIN_COLUMNS} columns or more show the focused field's description and what to type in a
  * panel on the right. Narrower ones show each empty field's description in place of its value, and what to type in the
@@ -202,7 +210,9 @@ export function ParameterList(props: ParameterListProps) {
   const valuesRef = useRef(state.values);
   valuesRef.current = state.values;
 
-  // What suggestions are looked up for. Changed by typing and moving, not by Tab (Tab cycles through the results).
+  // What suggestions are looked up for. Changed by typing and moving. Tab cycles through the results without changing
+  // it, except when it completes (a single suggestion, or the start all of them share) and when a highlighted folder is
+  // opened with / or →: the new value is looked up then.
   const [query, setQuery] = useState(() => suggestionQuery(input, value));
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
   // The field whose suggestions are being looked up: a spinner is shown in their place
@@ -222,7 +232,7 @@ export function ParameterList(props: ParameterListProps) {
       setLoadingKey(undefined);
       const taken = lookup.type === 'array' ? new Set(splitListInput(query.before)) : new Set<string>();
       const shown = items.filter((item) => !taken.has(item)).slice(0, MAX_SUGGESTIONS);
-      setSuggestions(shown.length > 0 ? { inputKey: lookup.key, before: query.before, items: shown, index: -1 } : undefined);
+      setSuggestions(shown.length > 0 ? { inputKey: lookup.key, before: query.before, query: query.current, items: shown, index: -1 } : undefined);
     };
 
     // Allowed values are known: no need to wait
@@ -381,11 +391,35 @@ export function ParameterList(props: ParameterListProps) {
       }
 
       const count = current.items.length;
+      // A single suggestion is filled in and the new value looked up, so the next Tab goes on (into a folder, for paths).
+      // When it is what was looked up, there is nothing more to complete.
+      if (count === 1) {
+        const [item] = current.items;
+        const newValue = completedValue(input, current.before, item);
+        setValue(input.key, newValue, [...newValue].length);
+        if (item === current.query) {
+          setSuggestions({ ...current, index: 0 });
+        } else {
+          setQuery(suggestionQuery(input, newValue));
+        }
+
+        return;
+      }
+
+      // The first Tab fills in the start every suggestion shares, when it is longer than what was typed
+      const prefix = current.index === -1 && !key.shift ? sharedStart(current.query, current.items) : undefined;
+      if (prefix !== undefined) {
+        const newValue = current.before + (input.type === 'array' ? formatPartialListItem(prefix) : prefix);
+        setValue(input.key, newValue, [...newValue].length);
+        setQuery(suggestionQuery(input, newValue));
+        return;
+      }
+
       const index = key.shift
         ? (current.index <= 0 ? count - 1 : current.index - 1)
         : (current.index + 1) % count;
       const item = current.items[index];
-      const newValue = input.type === 'array' ? current.before + formatListItem(item) : item;
+      const newValue = completedValue(input, current.before, item);
 
       setSuggestions({ ...current, index });
       setValue(input.key, newValue, [...newValue].length);
@@ -462,6 +496,20 @@ export function ParameterList(props: ParameterListProps) {
     }
 
     const length = [...value].length;
+    // `/` or → on a highlighted folder opens it: its contents are looked up (→ only at the end, else it moves the cursor)
+    const picked = suggestions?.inputKey === input.key && suggestions.index >= 0 ? suggestions : undefined;
+    const highlighted = picked?.items[picked.index];
+    const isOpenKey = key.rightArrow || (!key.ctrl && !key.meta && text === '/');
+    if (isOpenKey && cursor === length && picked && highlighted && isFolder(highlighted)
+      && value === completedValue(input, picked.before, highlighted)) {
+      const newQuery = suggestionQuery(input, value);
+      // Already what is looked up: `/` is typed as usual
+      if (newQuery.before !== picked.before || newQuery.current !== picked.query) {
+        setQuery(newQuery);
+        return;
+      }
+    }
+
     const moveTo = key.leftArrow ? cursor - 1
       : key.rightArrow ? cursor + 1
         : key.home || (key.ctrl && text === 'a') ? 0
@@ -500,6 +548,7 @@ export function ParameterList(props: ParameterListProps) {
 
   // The focused line shows its suggestions (and the keys to pick one) and its error right below it
   const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
+  const canOpenHighlighted = Boolean(shown && shown.index >= 0 && isFolder(shown.items[shown.index] ?? ''));
   const isLoading = Boolean(input && loadingKey === input.key);
   const focusedIndent = (lines.find((l) => l.key === focused?.key)?.indent ?? 0) + 1;
   // Tab pages through the suggestions: the row shows the page of the highlighted one
@@ -553,7 +602,7 @@ export function ParameterList(props: ParameterListProps) {
         }
 
         if (line.key.endsWith('-suggestion-keys')) {
-          return <SuggestionKeys indent={line.indent} key={line.key} />;
+          return <SuggestionKeys canOpen={canOpenHighlighted} indent={line.indent} key={line.key} total={shown?.items.length ?? 0} />;
         }
 
         return (
@@ -665,12 +714,18 @@ export function wrapWords(text: string, width: number): string[] {
   return lines;
 }
 
-/** The keys to pick a suggestion, under the suggestions */
-function SuggestionKeys(props: { indent: number }) {
+/**
+ * The keys to pick a suggestion, under the suggestions: Tab completes a single one, else Tab and Shift+Tab cycle. A
+ * highlighted folder can be opened with / or →.
+ */
+function SuggestionKeys(props: { canOpen: boolean; indent: number; total: number }) {
   return (
     <Text>
       {' '.repeat(2 + (props.indent * INDENT.length))}
-      <Text>Tab</Text><Text {...MUTED}> next · </Text><Text>Shift+Tab</Text><Text {...MUTED}> previous</Text>
+      {props.total === 1
+        ? <><Text>Tab</Text><Text {...MUTED}> complete</Text></>
+        : <><Text>Tab</Text><Text {...MUTED}> next · </Text><Text>Shift+Tab</Text><Text {...MUTED}> previous</Text></>}
+      {props.canOpen && <><Text {...MUTED}> · </Text><Text>/</Text><Text {...MUTED}> or </Text><Text>→</Text><Text {...MUTED}> open</Text></>}
     </Text>
   );
 }
@@ -1113,14 +1168,52 @@ function localSuggestions(input: Input, query: string): string[] | undefined {
   return matching.length > 0 ? matching : input.enum;
 }
 
-/** What to look up: the item being typed for lists (after the other items), the whole value otherwise */
+/** What to look up: the item being typed for lists (after the other items, without quotes), the whole value otherwise */
 function suggestionQuery(input: Input | undefined, value: string): { before: string; current: string } {
   if (input?.type === 'array') {
     const { before, current } = lastListItem(value);
-    return { before, current: current.replace(/^["']/, '') };
+    return { before, current: current.replace(/^(["'])(.*)\1$/, '$2').replace(/^["']/, '') };
   }
 
   return { before: '', current: value.trim() };
+}
+
+/** The field's value with a suggestion in place of the item being typed (the whole value outside lists) */
+function completedValue(input: Input, before: string, item: string): string {
+  return input.type === 'array' ? before + formatListItem(item) : item;
+}
+
+/** An item that is still being typed: quoted when it needs to be, but left open so typing can go on */
+function formatPartialListItem(item: string): string {
+  return /[\s,"']/.test(item) ? `"${item.replaceAll('"', '')}` : item;
+}
+
+/** Folders end with `/` (the suggestions of file and directory parameters) */
+function isFolder(item: string): boolean {
+  return item.endsWith('/');
+}
+
+/**
+ * The start shared by every suggestion, when they all start with what was typed (ignoring case, the suggestion's case
+ * is kept) and it is longer than that. Undefined otherwise.
+ */
+export function sharedStart(typed: string, items: string[]): string | undefined {
+  if (items.length === 0 || items.some((item) => !item.toLowerCase().startsWith(typed.toLowerCase()))) {
+    return undefined;
+  }
+
+  let prefix = [...items[0]];
+  for (const item of items.slice(1)) {
+    const chars = [...item];
+    let length = 0;
+    while (length < prefix.length && length < chars.length && prefix[length] === chars[length]) {
+      length++;
+    }
+
+    prefix = prefix.slice(0, length);
+  }
+
+  return prefix.length > [...typed].length ? prefix.join('') : undefined;
 }
 
 /** Ex: Autohide yes · Icon size 48 */

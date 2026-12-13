@@ -2,7 +2,7 @@ import { Console } from 'node:console';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { pageSuggestions, ParameterList, ParameterListResource, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
+import { pageSuggestions, ParameterList, ParameterListResource, sharedStart, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -334,7 +334,7 @@ describe('ParameterList', () => {
       // Items already in the list are not suggested again
       expect(lines[field + 1]).not.toContain('git');
       expect(lines[field + 2]).toContain('Tab next · Shift+Tab previous');
-      expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything());
+      expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything(), expect.anything());
 
       await type(stdin, KEYS.tab, KEYS.tab);
       expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-all');
@@ -423,7 +423,8 @@ describe('ParameterList', () => {
       const many = Array.from({ length: 20 }, (_, i) => `formula-${String(i).padStart(2, '0')}`);
       const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: async () => many });
 
-      await type(stdin, 'f');
+      // Typed up to the start they share, so Tab cycles from the first press
+      await type(stdin, 'formula-');
       await wait();
       const row = () => lineAfter(lastFrame()!, 'Formulae')!;
       const first = row().match(/formula-\d\d/g)!;
@@ -457,6 +458,119 @@ describe('ParameterList', () => {
       expect(lineContaining(lastFrame()!, 'Formulae')).toContain('formula-19');
       expect(row()).not.toContain('more ›');
     });
+
+    describe('completing like a shell', () => {
+      // Folders on a pretend machine, the way the plugin suggests paths: what's under the folder typed, folders end with /
+      const tree: Record<string, string[]> = {
+        '~/': ['~/code/', '~/docs/', '~/projects/'],
+        '~/code/': ['~/code/api/', '~/code/web/'],
+        '~/code/api/': ['~/code/api/src/', '~/code/api/test/'],
+        '~/projects/': ['~/projects/codify/'],
+        '~/projects/codify/': ['~/projects/codify/src/', '~/projects/codify/test/'],
+      };
+      const suggestPaths = vi.fn(async (_field: unknown, query: string) => {
+        const folder = query.slice(0, query.lastIndexOf('/') + 1);
+        return (tree[folder] ?? []).filter((item) => item.startsWith(query));
+      });
+      const directory: ParameterListResource[] = [{
+        id: 'git-repository',
+        config: { type: 'git-repository' },
+        fields: [{ path: ['directory'], type: 'string', completions: { resourceType: 'git-repository', parameter: 'directory' } }],
+      }];
+
+      afterEach(() => {
+        suggestPaths.mockClear();
+      });
+
+      it('fills in a single suggestion with Tab and shows what is in it, so Tab keeps going down', async () => {
+        const { stdin, lastFrame, onSubmit } = await setup({ resources: directory, suggest: suggestPaths });
+
+        await type(stdin, '~/pro');
+        await wait();
+        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/projects/');
+        expect(lastFrame()).toContain('Tab complete');
+
+        await type(stdin, KEYS.tab);
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/projects/');
+        await wait();
+        expect(suggestPaths).toHaveBeenLastCalledWith(expect.anything(), '~/projects/', expect.anything(), expect.anything());
+        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/projects/codify/');
+
+        await type(stdin, KEYS.tab);
+        await wait();
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/projects/codify/');
+        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/projects/codify/src/  ~/projects/codify/test/');
+
+        await type(stdin, KEYS.enter, KEYS.enter);
+        expect(onSubmit).toHaveBeenCalledWith(['~/projects/codify/']);
+      });
+
+      it('does nothing more when the single suggestion is what was typed', async () => {
+        const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
+
+        await type(stdin, 'jq');
+        await wait();
+        const calls = suggest.mock.calls.length;
+        await type(stdin, KEYS.tab);
+        await wait();
+        expect(suggest).toHaveBeenCalledTimes(calls);
+        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('jq');
+        expect(lineAfter(lastFrame()!, 'Formulae')).toContain('jq');
+      });
+
+      it('fills in the start every suggestion shares with the first Tab, then cycles', async () => {
+        const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
+
+        await type(stdin, 'git ri');
+        await wait();
+        await type(stdin, KEYS.tab);
+        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git rip');
+        await wait();
+        expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything(), expect.anything());
+
+        // Nothing longer is shared now: Tab cycles
+        await type(stdin, KEYS.tab);
+        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep');
+        await type(stdin, KEYS.tab);
+        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-all');
+      });
+
+      it('opens the highlighted folder with / or →', async () => {
+        const { stdin, lastFrame } = await setup({ resources: directory, suggest: suggestPaths });
+
+        await type(stdin, '~/');
+        await wait();
+        await type(stdin, KEYS.tab);
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code/');
+        expect(lastFrame()).toContain('/ or → open');
+
+        // / doesn't add a second slash: it looks up what is in the folder
+        await type(stdin, '/');
+        await wait();
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code/');
+        expect(lineContaining(lastFrame()!, 'Directory')).not.toContain('~/code//');
+        expect(suggestPaths).toHaveBeenLastCalledWith(expect.anything(), '~/code/', expect.anything(), expect.anything());
+        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/code/api/  ~/code/web/');
+
+        await type(stdin, KEYS.tab, KEYS.right);
+        await wait();
+        expect(suggestPaths).toHaveBeenLastCalledWith(expect.anything(), '~/code/api/', expect.anything(), expect.anything());
+        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/code/api/src/  ~/code/api/test/');
+
+        // Without a highlighted folder → moves the cursor and / is typed
+        await type(stdin, KEYS.left, KEYS.right, 'x/');
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code/api/x/');
+      });
+    });
+  });
+
+  it('finds the start shared by every suggestion', () => {
+    expect(sharedStart('ri', ['ripgrep', 'ripgrep-all', 'ripsecrets'])).toBe('rip');
+    // Matched ignoring case, written the way the suggestions are
+    expect(sharedStart('~/d', ['~/Documents/', '~/Docker/'])).toBe('~/Doc');
+    // Nothing longer than what was typed, or a suggestion that doesn't start with it
+    expect(sharedStart('rip', ['ripgrep', 'ripsecrets'])).toBeUndefined();
+    expect(sharedStart('x', ['xa', 'b'])).toBeUndefined();
   });
 
   it('splits suggestions into pages that fit on a row', () => {
