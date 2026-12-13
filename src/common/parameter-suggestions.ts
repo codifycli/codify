@@ -22,6 +22,7 @@ export class ParameterSuggestions {
 
     // Not tied to the caller's signal: a debounced lookup that is replaced still fills the cache
     const result = this.search({ resourceType, parameter, query, limit: LIMIT })
+      .then(withoutCurrentKeyword)
       .catch(() => [] as string[]);
 
     if (this.cache.size >= MAX_CACHED) {
@@ -31,6 +32,17 @@ export class ParameterSuggestions {
     this.cache.set(key, result);
     return signal ? abortable(result, signal) : result;
   }
+}
+
+/**
+ * Version parameters offer the `current` keyword ("whatever is installed, the newest LTS when nothing is") next to
+ * `lts` and `latest`. It's useful when writing a setup for other machines (the dashboard shows it), but here the user
+ * is applying to this machine, and leaving the answer empty already keeps what's installed. Only dropped from lists
+ * that also hold a version keyword, so a package that happens to be called "current" still shows up.
+ */
+export function withoutCurrentKeyword(values: string[]): string[] {
+  const isVersionList = values.includes('latest') || values.includes('lts');
+  return isVersionList ? values.filter((v) => v !== 'current') : values;
 }
 
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
