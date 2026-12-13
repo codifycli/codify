@@ -112,8 +112,12 @@ type Suggestions = {
   inputKey: string;
   /** Text before the item being completed (the other items of a list) */
   before: string;
+  /** The item being completed, as it was when the suggestions were looked up */
+  query: string;
+  /** The field's value when the suggestions were looked up: put back when the highlight is cleared with ← */
+  value: string;
   items: string[];
-  /** Highlighted suggestion, -1 when none was picked yet */
+  /** Highlighted suggestion (its value is in the field), -1 when none is */
   index: number;
 }
 
@@ -148,8 +152,17 @@ export const PANEL_MIN_COLUMNS = 100;
  * Submit row at the end submits. Esc closes the group or "More options" the focus is in, Ctrl+C cancels. Lists are
  * typed with spaces between the items (`git jq`).
  *
- * Fields with completions or allowed values show suggestions on one row under the field: Tab puts the next one in the
- * field (in place of the item being typed), Shift+Tab the previous one.
+ * Fields with completions or allowed values show suggestions on one row under the field. Tab completes like a shell:
+ * - a single suggestion is filled in and the suggestions for the new value are looked up, so pressing Tab again goes on
+ *   (into a folder's contents for paths);
+ * - when every suggestion starts with what was typed and they share a longer start, the first Tab fills that in and
+ *   looks up again;
+ * - otherwise Tab highlights the next suggestion and Shift+Tab the previous one.
+ *
+ * The arrows choose too: → at the end of the value highlights the first suggestion, then →/← move the highlight (← from
+ * the first one clears it and puts back what was typed). The highlighted suggestion is put in the field (in place of
+ * the item being typed). Enter takes it and stays on the field: the suggestions for the new value are looked up, so a
+ * folder shows its contents next. Enter without a highlight goes to the next field, and typing clears the highlight.
  *
  * Terminals of {@link PANEL_MIN_COLUMNS} columns or more show the focused field's description and what to type in a
  * panel on the right. Narrower ones show each empty field's description in place of its value, and what to type in the
@@ -202,7 +215,9 @@ export function ParameterList(props: ParameterListProps) {
   const valuesRef = useRef(state.values);
   valuesRef.current = state.values;
 
-  // What suggestions are looked up for. Changed by typing and moving, not by Tab (Tab cycles through the results).
+  // What suggestions are looked up for. Changed by typing and moving. Highlighting a suggestion (Tab, Shift+Tab, ←/→)
+  // doesn't change it, so the row stays. It changes when Tab completes (a single suggestion, or the start all of them
+  // share) and when Enter takes the highlighted one: the new value is looked up then.
   const [query, setQuery] = useState(() => suggestionQuery(input, value));
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
   // The field whose suggestions are being looked up: a spinner is shown in their place
@@ -222,7 +237,9 @@ export function ParameterList(props: ParameterListProps) {
       setLoadingKey(undefined);
       const taken = lookup.type === 'array' ? new Set(splitListInput(query.before)) : new Set<string>();
       const shown = items.filter((item) => !taken.has(item)).slice(0, MAX_SUGGESTIONS);
-      setSuggestions(shown.length > 0 ? { inputKey: lookup.key, before: query.before, items: shown, index: -1 } : undefined);
+      setSuggestions(shown.length > 0
+        ? { inputKey: lookup.key, before: query.before, query: query.current, value: valuesRef.current[lookup.key] ?? '', items: shown, index: -1 }
+        : undefined);
     };
 
     // Allowed values are known: no need to wait
@@ -374,21 +391,50 @@ export function ParameterList(props: ParameterListProps) {
       }
     }
 
+    // The focused field's suggestions, and the highlighted one
+    const current = input && suggestions?.inputKey === input.key ? suggestions : undefined;
+    const highlighted = current && current.index >= 0 ? current.items[current.index] : undefined;
+
+    /** Highlights a suggestion and puts it in the field; -1 clears the highlight and puts back what was typed */
+    const highlight = (shownSuggestions: Suggestions, index: number) => {
+      const newValue = index === -1 ? shownSuggestions.value : completedValue(input!, shownSuggestions.before, shownSuggestions.items[index]);
+      setSuggestions({ ...shownSuggestions, index });
+      setValue(input!.key, newValue, [...newValue].length);
+    };
+
     if (key.tab) {
-      const current = input && suggestions?.inputKey === input.key ? suggestions : undefined;
       if (!input || !current || current.items.length === 0) {
         return;
       }
 
       const count = current.items.length;
-      const index = key.shift
-        ? (current.index <= 0 ? count - 1 : current.index - 1)
-        : (current.index + 1) % count;
-      const item = current.items[index];
-      const newValue = input.type === 'array' ? current.before + formatListItem(item) : item;
+      // A single suggestion is filled in and the new value looked up, so the next Tab goes on (into a folder, for paths).
+      // When it is what was looked up, there is nothing more to complete.
+      if (count === 1) {
+        const [item] = current.items;
+        const newValue = completedValue(input, current.before, item);
+        setValue(input.key, newValue, [...newValue].length);
+        if (item === current.query) {
+          setSuggestions({ ...current, index: 0 });
+        } else {
+          setQuery(suggestionQuery(input, newValue));
+        }
 
-      setSuggestions({ ...current, index });
-      setValue(input.key, newValue, [...newValue].length);
+        return;
+      }
+
+      // The first Tab fills in the start every suggestion shares, when it is longer than what was typed
+      const prefix = current.index === -1 && !key.shift ? sharedStart(current.query, current.items) : undefined;
+      if (prefix !== undefined) {
+        const newValue = current.before + (input.type === 'array' ? formatPartialListItem(prefix) : prefix);
+        setValue(input.key, newValue, [...newValue].length);
+        setQuery(suggestionQuery(input, newValue));
+        return;
+      }
+
+      highlight(current, key.shift
+        ? (current.index <= 0 ? count - 1 : current.index - 1)
+        : (current.index + 1) % count);
       return;
     }
 
@@ -403,6 +449,19 @@ export function ParameterList(props: ParameterListProps) {
     }
 
     if (key.return) {
+      // Enter takes the highlighted suggestion (already in the field) and stays: the new value's suggestions are looked
+      // up, so a folder shows its contents. When that is what was looked up, the highlight is only cleared.
+      if (input && current && highlighted !== undefined) {
+        const newQuery = suggestionQuery(input, value);
+        if (newQuery.before === current.before && newQuery.current === current.query) {
+          setSuggestions({ ...current, index: -1 });
+        } else {
+          setQuery(newQuery);
+        }
+
+        return;
+      }
+
       if (focused.kind === 'group') {
         const { fieldIdx } = focused;
         const isOpen = state.open.has(fieldIdx);
@@ -462,6 +521,20 @@ export function ParameterList(props: ParameterListProps) {
     }
 
     const length = [...value].length;
+    // The suggestions are on one row: while one is highlighted →/← move the highlight (← from the first one clears it),
+    // and → at the end of the value highlights the first one. Elsewhere the arrows move the cursor.
+    if (current && current.items.length > 0 && (key.leftArrow || key.rightArrow)) {
+      if (highlighted !== undefined) {
+        highlight(current, key.rightArrow ? Math.min(current.items.length - 1, current.index + 1) : current.index - 1);
+        return;
+      }
+
+      if (key.rightArrow && cursor === length) {
+        highlight(current, 0);
+        return;
+      }
+    }
+
     const moveTo = key.leftArrow ? cursor - 1
       : key.rightArrow ? cursor + 1
         : key.home || (key.ctrl && text === 'a') ? 0
@@ -481,6 +554,7 @@ export function ParameterList(props: ParameterListProps) {
       const newValue = [...chars.slice(0, cursor - 1), ...chars.slice(cursor)].join('');
       setValue(input.key, newValue, cursor - 1);
       setQuery(suggestionQuery(input, newValue));
+      if (highlighted !== undefined) setSuggestions({ ...current!, index: -1 });
       return;
     }
 
@@ -494,15 +568,18 @@ export function ParameterList(props: ParameterListProps) {
         const newValue = [...chars.slice(0, cursor), ...inserted, ...chars.slice(cursor)].join('');
         setValue(input.key, newValue, cursor + inserted.length);
         setQuery(suggestionQuery(input, newValue));
+        // Typing clears the highlight
+        if (highlighted !== undefined) setSuggestions({ ...current!, index: -1 });
       }
     }
   });
 
   // The focused line shows its suggestions (and the keys to pick one) and its error right below it
   const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
+  const isPicking = Boolean(shown && shown.index >= 0);
   const isLoading = Boolean(input && loadingKey === input.key);
   const focusedIndent = (lines.find((l) => l.key === focused?.key)?.indent ?? 0) + 1;
-  // Tab pages through the suggestions: the row shows the page of the highlighted one
+  // Tab and ←/→ page through the suggestions: the row shows the page of the highlighted one
   const suggestionPages = shown ? pageSuggestions(shown.items, suggestionRowWidth(formWidth, focusedIndent)) : [];
   const suggestionPage = suggestionPages.find((page) => page.some(({ idx }) => idx === shown!.index)) ?? suggestionPages[0];
   const suggestionRows = suggestionPage ? [suggestionPage] : [];
@@ -529,7 +606,7 @@ export function ParameterList(props: ParameterListProps) {
   const focusedLine = shownLines.findIndex((l) => l.key === focused?.key);
   const activeHeader = headerOf(shownLines, Math.max(0, focusedLine));
   const help = focused ? focusedHelp(focused, fields, state) : undefined;
-  const hints = keyHints(focused, state, Boolean(escapeTarget));
+  const hints = keyHints(focused, state, Boolean(escapeTarget), isPicking);
 
   // The form gets the rows the title, subtitle and key hints leave (they can wrap), and the "more lines" rows
   const hintText = `${!isWide && help ? `${help.optional ? 'optional · ' : ''}${help.hint} · ` : ''}${hints.map(([key, action]) => `${key} ${action}`).join(' · ')}`;
@@ -553,7 +630,7 @@ export function ParameterList(props: ParameterListProps) {
         }
 
         if (line.key.endsWith('-suggestion-keys')) {
-          return <SuggestionKeys indent={line.indent} key={line.key} />;
+          return <SuggestionKeys indent={line.indent} isPicking={isPicking} key={line.key} />;
         }
 
         return (
@@ -665,12 +742,16 @@ export function wrapWords(text: string, width: number): string[] {
   return lines;
 }
 
-/** The keys to pick a suggestion, under the suggestions */
-function SuggestionKeys(props: { indent: number }) {
+/**
+ * The keys to pick a suggestion, under the suggestions: Tab completes (or cycles), ←/→ choose one, and Enter takes the
+ * highlighted one.
+ */
+function SuggestionKeys(props: { indent: number; isPicking: boolean }) {
   return (
     <Text>
       {' '.repeat(2 + (props.indent * INDENT.length))}
-      <Text>Tab</Text><Text {...MUTED}> next · </Text><Text>Shift+Tab</Text><Text {...MUTED}> previous</Text>
+      <Text>Tab</Text><Text {...MUTED}> complete · </Text><Text>←→</Text><Text {...MUTED}> choose</Text>
+      {props.isPicking && <><Text {...MUTED}> · </Text><Text>Enter</Text><Text {...MUTED}> pick</Text></>}
     </Text>
   );
 }
@@ -828,8 +909,8 @@ function SuggestionsLoading(props: { indent: number }) {
 }
 
 /**
- * One page of suggestions. The highlighted one (picked with Tab) is shown inverted. Dim counts on each side say how many
- * come before and after the page (Tab and Shift+Tab reach them).
+ * One page of suggestions. The highlighted one (picked with Tab or ←/→) is shown inverted. Dim counts on each side say
+ * how many come before and after the page (Tab, Shift+Tab and ←/→ reach them).
  */
 function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item: string }>; selected: number; total: number }) {
   const { indent, items, selected, total } = props;
@@ -1113,14 +1194,47 @@ function localSuggestions(input: Input, query: string): string[] | undefined {
   return matching.length > 0 ? matching : input.enum;
 }
 
-/** What to look up: the item being typed for lists (after the other items), the whole value otherwise */
+/** What to look up: the item being typed for lists (after the other items, without quotes), the whole value otherwise */
 function suggestionQuery(input: Input | undefined, value: string): { before: string; current: string } {
   if (input?.type === 'array') {
     const { before, current } = lastListItem(value);
-    return { before, current: current.replace(/^["']/, '') };
+    return { before, current: current.replace(/^(["'])(.*)\1$/, '$2').replace(/^["']/, '') };
   }
 
   return { before: '', current: value.trim() };
+}
+
+/** The field's value with a suggestion in place of the item being typed (the whole value outside lists) */
+function completedValue(input: Input, before: string, item: string): string {
+  return input.type === 'array' ? before + formatListItem(item) : item;
+}
+
+/** An item that is still being typed: quoted when it needs to be, but left open so typing can go on */
+function formatPartialListItem(item: string): string {
+  return /[\s,"']/.test(item) ? `"${item.replaceAll('"', '')}` : item;
+}
+
+/**
+ * The start shared by every suggestion, when they all start with what was typed (ignoring case, the suggestion's case
+ * is kept) and it is longer than that. Undefined otherwise.
+ */
+export function sharedStart(typed: string, items: string[]): string | undefined {
+  if (items.length === 0 || items.some((item) => !item.toLowerCase().startsWith(typed.toLowerCase()))) {
+    return undefined;
+  }
+
+  let prefix = [...items[0]];
+  for (const item of items.slice(1)) {
+    const chars = [...item];
+    let length = 0;
+    while (length < prefix.length && length < chars.length && prefix[length] === chars[length]) {
+      length++;
+    }
+
+    prefix = prefix.slice(0, length);
+  }
+
+  return prefix.length > [...typed].length ? prefix.join('') : undefined;
 }
 
 /** Ex: Autohide yes · Icon size 48 */
@@ -1187,7 +1301,7 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
   return { label: input.label, description: input.description, hint: hint.join(' · '), optional: input.optional && !input.item };
 }
 
-function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBack: boolean): Array<[string, string]> {
+function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBack: boolean, isPicking: boolean): Array<[string, string]> {
   const hints: Array<[string, string]> = [['↑↓', 'move']];
   if (focused?.kind === 'more') {
     hints.push(focused.open ? ['←', 'hide'] : ['→', 'show']);
@@ -1197,7 +1311,8 @@ function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBac
     : focused?.kind === 'group' ? (state.open.has(focused.fieldIdx) ? 'close' : 'open')
       : focused?.kind === 'add' ? 'add'
         : focused?.kind === 'more' ? (focused.open ? 'hide' : 'show')
-          : 'next';
+          // A highlighted suggestion is taken and the focus stays
+          : isPicking ? 'pick' : 'next';
   hints.push(['enter', enter]);
   if (canGoBack) {
     hints.push(['esc', 'back']);

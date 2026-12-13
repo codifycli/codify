@@ -47,8 +47,8 @@ describe('Optional parameters of resources applied by name (primaryParameters)',
     await MissingParametersResolver.run(initializationResult([resource], ['formulae', 'casks']), reporter);
 
     expect(requests[0].parameters.filter((p) => !p.more).map((p) => ({ label: p.label, reason: p.reason, completions: p.completions }))).toEqual([
-      { label: 'Formulae', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'formulae' } },
-      { label: 'Casks (apps)', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'casks' } },
+      { label: 'Formulae', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'formulae', local: expect.any(Function) } },
+      { label: 'Casks (apps)', reason: 'optional', completions: { resourceType: 'homebrew', parameter: 'casks', local: expect.any(Function) } },
     ]);
     expect(requests[0].parameters[0].description).toBe('Formulae to install.');
     expect(resource.parameters).toEqual({ formulae: ['git', 'jq'], casks: ['visual-studio-code'] });
