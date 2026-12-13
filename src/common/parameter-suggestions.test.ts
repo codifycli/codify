@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ParameterSuggestions } from './parameter-suggestions.js';
+import { ParameterSuggestions, withoutCurrentKeyword } from './parameter-suggestions.js';
 
 describe('ParameterSuggestions', () => {
   it('asks once per query (case insensitive) and returns no suggestions when the lookup fails', async () => {
@@ -29,5 +29,13 @@ describe('ParameterSuggestions', () => {
 
     expect(await suggestions.get('homebrew', 'formulae', 'g')).toEqual(['git']);
     expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out the current keyword of version lists', async () => {
+    const suggestions = new ParameterSuggestions((async () => ['lts', 'latest', 'current', '24.3.0']) as never);
+    expect(await suggestions.get('nvm', 'nodeVersions', '')).toEqual(['lts', 'latest', '24.3.0']);
+
+    // A package called "current" in a list without version keywords stays
+    expect(withoutCurrentKeyword(['current', 'curl'])).toEqual(['current', 'curl']);
   });
 });
