@@ -38,4 +38,19 @@ describe('ParameterSuggestions', () => {
     // A package called "current" in a list without version keywords stays
     expect(withoutCurrentKeyword(['current', 'curl'])).toEqual(['current', 'curl']);
   });
+
+  it('puts the plugin\'s suggestions first, merges them with the stored ones and never caches them', async () => {
+    const search = vi.fn(async () => ['20.11.1', '22.12.0']);
+    const suggestions = new ParameterSuggestions(search as never);
+    let installed = ['20.11.1', '18.20.0'];
+
+    expect(await suggestions.get('nvm', 'global', '', undefined, async () => installed)).toEqual(['20.11.1', '18.20.0', '22.12.0']);
+    installed = ['16.0.0'];
+    expect(await suggestions.get('nvm', 'global', '', undefined, async () => installed)).toEqual(['16.0.0', '20.11.1', '22.12.0']);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    // A plugin that fails only loses its own suggestions
+    expect(await suggestions.get('nvm', 'global', '', undefined, async () => { throw new Error('old plugin'); }))
+      .toEqual(['20.11.1', '22.12.0']);
+  });
 });

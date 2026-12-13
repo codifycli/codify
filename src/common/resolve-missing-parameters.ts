@@ -124,7 +124,13 @@ export const MissingParametersResolver = {
           label: MissingParametersResolver.label(p),
           sensitive: sensitiveParameters.includes('*') || sensitiveParameters.includes(String(p.path[0])),
           completions: p.path.length === 1 && typeof p.path[0] === 'string'
-            ? { resourceType: resource.type, parameter: p.path[0] }
+            ? {
+              resourceType: resource.type,
+              parameter: p.path[0],
+              local: (query: string, entered: Record<string, unknown>) => pluginManager.suggest(
+                resource.type, p.path[0] as string, query, { ...resource.parameters, ...entered },
+              ),
+            }
             : undefined,
         }));
 

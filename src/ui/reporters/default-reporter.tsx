@@ -480,9 +480,15 @@ export class DefaultReporter implements Reporter {
           placeholder: parameter.default === undefined ? undefined : readableValue(parameter.default),
         })),
       })),
-      suggest: (field, query, signal) => field.completions
-        ? this.suggestions.get(field.completions.resourceType, field.completions.parameter, query, signal)
-        : Promise.resolve([]),
+      suggest: (field, query, signal, entered) => {
+        const { completions } = field;
+        if (!completions) {
+          return Promise.resolve([]);
+        }
+
+        const local = completions.local ? () => completions.local!(query, entered) : undefined;
+        return this.suggestions.get(completions.resourceType, completions.parameter, query, signal, local);
+      },
     });
 
     // Rows are flattened in request order. Reshape back into one list per resource.
