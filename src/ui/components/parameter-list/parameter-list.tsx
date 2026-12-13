@@ -1,7 +1,7 @@
 import { Box, Text, useInput } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { ParameterForm, SubParameter } from '../../../entities/missing-parameter.js';
+import type { ParameterCompletions, ParameterForm, SubParameter } from '../../../entities/missing-parameter.js';
 import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, splitListInput } from '../../../utils/missing-parameters.js';
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
@@ -29,7 +29,7 @@ export type ParameterListField = {
   /** Pre-filled value the user can keep or edit (ex: a value taken from the existing config) */
   initialValue?: string;
   /** Suggestions are looked up for this field (see {@link ParameterListProps.suggest}) */
-  completions?: { parameter: string; resourceType: string };
+  completions?: ParameterCompletions;
   /** The allowed values. Offered as suggestions and checked. */
   enum?: string[];
   /**
@@ -64,8 +64,11 @@ export type ParameterListProps = {
   onCancel: () => void;
   /** Lines shown at once. The list scrolls to keep the focused field visible. Defaults to fit the terminal. */
   maxVisibleLines?: number;
-  /** Values to suggest for a field with completions, best first. Failures show no suggestions. */
-  suggest?: (field: ParameterListField, query: string, signal: AbortSignal) => Promise<string[]>;
+  /**
+   * Values to suggest for a field with completions, best first. Failures show no suggestions. `parameters` holds the
+   * other values of the same resource entered so far (ex: the Node versions typed before the default version).
+   */
+  suggest?: (field: ParameterListField, query: string, signal: AbortSignal, parameters: Record<string, unknown>) => Promise<string[]>;
   /** Width of the form. Defaults to the terminal's width. Wide terminals show the help in a panel on the right. */
   columns?: number;
   /** Height of the terminal, for tests. Defaults to the terminal's; the form scrolls to fit it. */
@@ -195,6 +198,10 @@ export function ParameterList(props: ParameterListProps) {
   const value = input ? state.values[input.key] ?? '' : '';
   const cursor = input ? Math.min(cursors[input.key] ?? 0, [...value].length) : 0;
 
+  // The latest values, read by suggestion lookups without re-running them each time another field changes
+  const valuesRef = useRef(state.values);
+  valuesRef.current = state.values;
+
   // What suggestions are looked up for. Changed by typing and moving, not by Tab (Tab cycles through the results).
   const [query, setQuery] = useState(() => suggestionQuery(input, value));
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
@@ -227,7 +234,7 @@ export function ParameterList(props: ParameterListProps) {
 
     setLoadingKey(lookup.key);
     const timer = setTimeout(() => {
-      suggest!(lookup.field!, query.current, controller.signal)
+      suggest!(lookup.field!, query.current, controller.signal, enteredValues(lookup.field!, resources, valuesRef.current))
         .then(show)
         .catch(() => {
           // Offline or the service is down: no suggestions
@@ -1250,6 +1257,32 @@ function openContainer(
 }
 
 /** Where each resource's fields are in the form's list of fields */
+/**
+ * The values entered so far for the other top level fields of the resource `field` belongs to, by parameter name.
+ * Lists are split into their items.
+ */
+function enteredValues(field: ParameterListField, resources: ParameterListResource[], values: Record<string, string>): Record<string, unknown> {
+  const fields = resources.flatMap((r) => r.fields);
+  const fieldIdx = fields.indexOf(field);
+  const range = resourceIndexes(resources).find(({ start, end }) => fieldIdx >= start && fieldIdx < end);
+  if (!range) {
+    return {};
+  }
+
+  const entered: Record<string, unknown> = {};
+  for (let idx = range.start; idx < range.end; idx++) {
+    const other = fields[idx];
+    const value = values[fieldKey(idx)];
+    if (idx === fieldIdx || !value || other.path.length !== 1 || typeof other.path[0] !== 'string') {
+      continue;
+    }
+
+    entered[other.path[0]] = other.type === 'array' ? splitListInput(value) : value;
+  }
+
+  return entered;
+}
+
 function resourceIndexes(resources: ParameterListResource[]): Array<{ end: number; resourceIdx: number; start: number }> {
   let start = 0;
   return resources.map((resource, resourceIdx) => {

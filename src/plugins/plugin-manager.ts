@@ -166,6 +166,12 @@ export class PluginManager {
    * Find every instance of a resource that currently exists on the system. This is discovery only (ex: used by destroy
    * to let the user pick which instance to remove) and is separate from import.
    */
+  /** Suggestions from the plugin that owns `type` for one of its parameters. [] when there's no such plugin. */
+  async suggest(type: string, parameter: string, query: string, parameters: Record<string, unknown>): Promise<string[]> {
+    const plugin = this.plugins.get(this.resourceToPluginMapping.get(type) ?? '');
+    return plugin ? plugin.suggest(type, parameter, query, parameters) : [];
+  }
+
   async findInstances(type: string): Promise<FindInstancesResponseData> {
     const pluginName = this.resourceToPluginMapping.get(type);
     if (!pluginName) {

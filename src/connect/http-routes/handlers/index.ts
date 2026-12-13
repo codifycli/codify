@@ -30,6 +30,8 @@ export const CAPABILITIES = {
   // The CLI resolves saved variables and secrets (${{ secrets.user.NAME }}) itself: the dashboard sends the raw config
   // with "documentId" and the secrets approved on the dashboard ("approvedSecrets"), never secret values.
   secrets: true,
+  // POST /suggest { type, parameter, query, parameters } → { suggestions }: values from this machine for the editor
+  suggestions: true,
 };
 
 /** The machine the CLI runs on, in the template schema's terms ('macOS' | 'linux'). Lets the dashboard show
