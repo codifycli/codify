@@ -178,6 +178,16 @@ Parent Process              Plugin Process
 - **Plugin Tests**: Use `StubReporter` to avoid UI initialization
 - **VM Tests**: `test` command uses Tart VMs with bind mounts for integration testing
 
+## `codify connect --headless` (the desktop app)
+
+The desktop app runs the connect server instead of keeping its own copy: `codify connect --headless --port <port>
+[--parent-pid <pid>]` with the secret in `CODIFY_CONNECT_SECRET` (never on the command line). No browser, no prompts,
+no takeover of a port in use (`src/connect/headless.ts`). Once listening it prints `{"event":"ready","port":...}` on its
+own line on stdout (`--port 0` picks a free port), or `{"event":"error","message":...}` and exits 1. Other stdout lines
+can come before it, so read lines until one parses with an `event`. It exits when the parent process exits or closes
+its stdin (inside WSL, where the Windows parent isn't visible). The routes are the same as `codify connect`, so every
+connection change lands in the desktop app with the CLI.
+
 ## Agent Chat (`codify prompt`)
 
 `codify` with no arguments (or `codify prompt [message]`, `--resume`) starts a chat with the Codify agent (`codify-cli-agent`, a Mastra agent in `codify-infrastructure`). Code lives in `src/prompt/`, `src/orchestrators/prompt.tsx` and `src/commands/prompt.ts`.
