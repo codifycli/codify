@@ -1,4 +1,7 @@
+import { Flags } from '@oclif/core';
+
 import { BaseCommand } from '../common/base-command.js';
+import { DEFAULT_PORT } from '../connect/headless.js';
 import { ConnectOrchestrator } from '../orchestrators/connect.js';
 
 export default class Connect extends BaseCommand {
@@ -9,7 +12,23 @@ from the Codify dashboard.
 For more information, visit: https://codifycli.com/docs/commands/connect
 `
 
-  static flags = {}
+  static flags = {
+    headless: Flags.boolean({
+      description: 'Run without a browser or prompts, for another program (the Codify desktop app). The secret comes from CODIFY_CONNECT_SECRET, and a JSON line on stdout says when it is ready ({"event":"ready","port":...}).',
+      hidden: true,
+    }),
+    port: Flags.integer({
+      description: 'Port to listen on with --headless. 0 picks a free one.',
+      dependsOn: ['headless'],
+      hidden: true,
+      min: 0,
+    }),
+    'parent-pid': Flags.integer({
+      description: 'With --headless, exit when this process exits. Closing stdin also stops the server.',
+      dependsOn: ['headless'],
+      hidden: true,
+    }),
+  }
 
   static examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -20,6 +39,10 @@ For more information, visit: https://codifycli.com/docs/commands/connect
     const { flags } = await this.parse(Connect)
     const rootCommand = this.config.options.root;
 
-    await ConnectOrchestrator.run(rootCommand, this.reporter);
+    const headless = flags.headless
+      ? { port: flags.port ?? DEFAULT_PORT, parentPid: flags['parent-pid'] }
+      : undefined;
+
+    await ConnectOrchestrator.run(rootCommand, this.reporter, true, undefined, headless);
   }
 }

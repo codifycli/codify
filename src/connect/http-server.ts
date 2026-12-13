@@ -7,13 +7,15 @@ import { killPort } from '../utils/kill-port.js';
 import open from '../utils/open.js';
 import { registerKillListeners } from '../utils/register-kill-listeners.js';
 import { Middleware, createHttpApp, listen } from './http-app.js';
+import { exitWithParent, HeadlessOptions, listenHeadless, writeEvent } from './headless.js';
 import router from './http-routes/router.js';
 
 export async function createHttpServer(
   connectionSecret: string,
   reporter: Reporter,
   openBrowser = true,
-  onOpen?: (connectionCode: string, server: Server) => void
+  onOpen?: (connectionCode: string, server: Server) => void,
+  headless?: HeadlessOptions,
 ): Promise<Server> {
   const server = createHttpApp(router, {
     corsOrigins: config.corsAllowedOrigins,
@@ -22,6 +24,22 @@ export async function createHttpServer(
   });
 
   registerKillListeners(() => server.close());
+
+  if (headless) {
+    // Started by another program (the desktop app): no prompts, no browser, a JSON line saying where it listens
+    try {
+      const port = await listenHeadless(server, headless.port);
+      writeEvent({ event: 'ready', port });
+    } catch (error) {
+      writeEvent({ event: 'error', message: (error as Error).message });
+      process.exit(1);
+    }
+
+    exitWithParent(headless);
+    onOpen?.(connectionSecret, server);
+    return server;
+  }
+
   await listenOrTakeOver(server, reporter);
 
   if (openBrowser) {
