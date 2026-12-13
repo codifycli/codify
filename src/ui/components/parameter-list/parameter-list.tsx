@@ -2,14 +2,24 @@ import { Box, Text, useInput } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ParameterCompletions, ParameterForm, SubParameter } from '../../../entities/missing-parameter.js';
-import { coerceParameterValue, formatListItem, lastListItem, setValueAtPath, splitListInput } from '../../../utils/missing-parameters.js';
+import { coerceParameterValue, setValueAtPath, splitListInput } from '../../../utils/missing-parameters.js';
 import { parameterLabel } from '../../parameter-label.js';
 import { readableValue } from '../../readable-value.js';
 import { formatRequiredBy } from '../../required-by.js';
 import { useTerminalSize } from '../../hooks/use-terminal-size.js';
 import { ACCENT, BADGE, BADGE_MUTED, BOX_BORDER, BUTTON_FOCUSED, KeyHints, MUTED, WARNING, muted } from '../../theme.js';
-import Spinner from '../progress/spinner.js';
+import {
+  SuggestionKeys,
+  SuggestionRow,
+  SuggestionsLoading,
+  SuggestionTarget,
+  shownPage,
+  suggestionQuery as querySuggestions,
+  useSuggestions,
+} from '../suggestions/suggestions.js';
 import { withEnter } from '../widgets/enter-key.js';
+
+export { pageSuggestions, sharedStart } from '../suggestions/suggestions.js';
 
 export type ParameterListField = {
   /** Location of the value inside the resource. Strings are object keys, numbers are array indices. */
@@ -108,19 +118,6 @@ type FocusableLine = Extract<Line, { kind: 'add' | 'group' | 'input' | 'more' | 
 
 type GroupForm = Extract<ParameterForm, { fields: SubParameter[] }>;
 
-type Suggestions = {
-  inputKey: string;
-  /** Text before the item being completed (the other items of a list) */
-  before: string;
-  /** The item being completed, as it was when the suggestions were looked up */
-  query: string;
-  /** The field's value when the suggestions were looked up: put back when the highlight is cleared with ← */
-  value: string;
-  items: string[];
-  /** Highlighted suggestion (its value is in the field), -1 when none is */
-  index: number;
-}
-
 type FormState = {
   values: Record<string, string>;
   /** Object groups that are open */
@@ -133,8 +130,6 @@ type FormState = {
 
 const INDENT = '  ';
 const MAX_LABEL_WIDTH = 24;
-const SUGGEST_DEBOUNCE_MS = 120;
-const MAX_SUGGESTIONS = 30;
 // Suggestions are shown on this many rows under the field
 const SUGGESTION_ROWS = 1;
 // Keys that only identify the resource (shown in the header)
@@ -215,55 +210,20 @@ export function ParameterList(props: ParameterListProps) {
   const valuesRef = useRef(state.values);
   valuesRef.current = state.values;
 
-  // What suggestions are looked up for. Changed by typing and moving. Highlighting a suggestion (Tab, Shift+Tab, ←/→)
-  // doesn't change it, so the row stays. It changes when Tab completes (a single suggestion, or the start all of them
-  // share) and when Enter takes the highlighted one: the new value is looked up then.
-  const [query, setQuery] = useState(() => suggestionQuery(input, value));
-  const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
-  // The field whose suggestions are being looked up: a spinner is shown in their place
-  const [loadingKey, setLoadingKey] = useState<string | undefined>();
   const lookup = input && canHaveSuggestions(input, Boolean(suggest)) ? input : undefined;
-
-  useEffect(() => {
-    setSuggestions(undefined);
-    setLoadingKey(undefined);
-    if (!lookup) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const show = (items: string[]) => {
-      if (controller.signal.aborted) return;
-      setLoadingKey(undefined);
-      const taken = lookup.type === 'array' ? new Set(splitListInput(query.before)) : new Set<string>();
-      const shown = items.filter((item) => !taken.has(item)).slice(0, MAX_SUGGESTIONS);
-      setSuggestions(shown.length > 0
-        ? { inputKey: lookup.key, before: query.before, query: query.current, value: valuesRef.current[lookup.key] ?? '', items: shown, index: -1 }
-        : undefined);
-    };
-
+  const target: SuggestionTarget | undefined = lookup && {
+    key: lookup.key,
+    isList: lookup.type === 'array',
+    value,
+    cursor,
+    setValue: (newValue) => setValue(lookup.key, newValue, [...newValue].length),
     // Allowed values are known: no need to wait
-    const local = localSuggestions(lookup, query.current);
-    if (local) {
-      show(local);
-      return () => controller.abort();
-    }
-
-    setLoadingKey(lookup.key);
-    const timer = setTimeout(() => {
-      suggest!(lookup.field!, query.current, controller.signal, enteredValues(lookup.field!, resources, valuesRef.current))
-        .then(show)
-        .catch(() => {
-          // Offline or the service is down: no suggestions
-          if (!controller.signal.aborted) setLoadingKey(undefined);
-        });
-    }, SUGGEST_DEBOUNCE_MS);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [lookup?.key, query.before, query.current]);
+    local: (query) => localSuggestions(lookup, query),
+    find: (query, signal) => suggest!(lookup.field!, query, signal, enteredValues(lookup.field!, resources, valuesRef.current)),
+  };
+  // The focused field's suggestions, and the keys that choose them (shared with the variable form)
+  const suggestions = useSuggestions(target, () => suggestionQuery(input, value));
+  const setQuery = suggestions.setQuery;
 
   const setValue = (key: string, newValue: string, newCursor: number) => {
     setState((prev) => ({ ...prev, values: { ...prev.values, [key]: newValue } }));
@@ -391,50 +351,13 @@ export function ParameterList(props: ParameterListProps) {
       }
     }
 
-    // The focused field's suggestions, and the highlighted one
-    const current = input && suggestions?.inputKey === input.key ? suggestions : undefined;
-    const highlighted = current && current.index >= 0 ? current.items[current.index] : undefined;
+    // Tab, ←/→ and Enter choose and take suggestions while they are shown
+    if (suggestions.handleKey(key)) {
+      return;
+    }
 
-    /** Highlights a suggestion and puts it in the field; -1 clears the highlight and puts back what was typed */
-    const highlight = (shownSuggestions: Suggestions, index: number) => {
-      const newValue = index === -1 ? shownSuggestions.value : completedValue(input!, shownSuggestions.before, shownSuggestions.items[index]);
-      setSuggestions({ ...shownSuggestions, index });
-      setValue(input!.key, newValue, [...newValue].length);
-    };
-
+    // Tab with nothing to complete
     if (key.tab) {
-      if (!input || !current || current.items.length === 0) {
-        return;
-      }
-
-      const count = current.items.length;
-      // A single suggestion is filled in and the new value looked up, so the next Tab goes on (into a folder, for paths).
-      // When it is what was looked up, there is nothing more to complete.
-      if (count === 1) {
-        const [item] = current.items;
-        const newValue = completedValue(input, current.before, item);
-        setValue(input.key, newValue, [...newValue].length);
-        if (item === current.query) {
-          setSuggestions({ ...current, index: 0 });
-        } else {
-          setQuery(suggestionQuery(input, newValue));
-        }
-
-        return;
-      }
-
-      // The first Tab fills in the start every suggestion shares, when it is longer than what was typed
-      const prefix = current.index === -1 && !key.shift ? sharedStart(current.query, current.items) : undefined;
-      if (prefix !== undefined) {
-        const newValue = current.before + (input.type === 'array' ? formatPartialListItem(prefix) : prefix);
-        setValue(input.key, newValue, [...newValue].length);
-        setQuery(suggestionQuery(input, newValue));
-        return;
-      }
-
-      highlight(current, key.shift
-        ? (current.index <= 0 ? count - 1 : current.index - 1)
-        : (current.index + 1) % count);
       return;
     }
 
@@ -449,19 +372,6 @@ export function ParameterList(props: ParameterListProps) {
     }
 
     if (key.return) {
-      // Enter takes the highlighted suggestion (already in the field) and stays: the new value's suggestions are looked
-      // up, so a folder shows its contents. When that is what was looked up, the highlight is only cleared.
-      if (input && current && highlighted !== undefined) {
-        const newQuery = suggestionQuery(input, value);
-        if (newQuery.before === current.before && newQuery.current === current.query) {
-          setSuggestions({ ...current, index: -1 });
-        } else {
-          setQuery(newQuery);
-        }
-
-        return;
-      }
-
       if (focused.kind === 'group') {
         const { fieldIdx } = focused;
         const isOpen = state.open.has(fieldIdx);
@@ -521,20 +431,6 @@ export function ParameterList(props: ParameterListProps) {
     }
 
     const length = [...value].length;
-    // The suggestions are on one row: while one is highlighted →/← move the highlight (← from the first one clears it),
-    // and → at the end of the value highlights the first one. Elsewhere the arrows move the cursor.
-    if (current && current.items.length > 0 && (key.leftArrow || key.rightArrow)) {
-      if (highlighted !== undefined) {
-        highlight(current, key.rightArrow ? Math.min(current.items.length - 1, current.index + 1) : current.index - 1);
-        return;
-      }
-
-      if (key.rightArrow && cursor === length) {
-        highlight(current, 0);
-        return;
-      }
-    }
-
     const moveTo = key.leftArrow ? cursor - 1
       : key.rightArrow ? cursor + 1
         : key.home || (key.ctrl && text === 'a') ? 0
@@ -553,8 +449,7 @@ export function ParameterList(props: ParameterListProps) {
 
       const newValue = [...chars.slice(0, cursor - 1), ...chars.slice(cursor)].join('');
       setValue(input.key, newValue, cursor - 1);
-      setQuery(suggestionQuery(input, newValue));
-      if (highlighted !== undefined) setSuggestions({ ...current!, index: -1 });
+      suggestions.edited(newValue);
       return;
     }
 
@@ -567,22 +462,18 @@ export function ParameterList(props: ParameterListProps) {
         const inserted = [...typed];
         const newValue = [...chars.slice(0, cursor), ...inserted, ...chars.slice(cursor)].join('');
         setValue(input.key, newValue, cursor + inserted.length);
-        setQuery(suggestionQuery(input, newValue));
-        // Typing clears the highlight
-        if (highlighted !== undefined) setSuggestions({ ...current!, index: -1 });
+        // Looks up the new value and clears the highlight
+        suggestions.edited(newValue);
       }
     }
   });
 
   // The focused line shows its suggestions (and the keys to pick one) and its error right below it
-  const shown = input && suggestions?.inputKey === input.key ? suggestions : undefined;
-  const isPicking = Boolean(shown && shown.index >= 0);
-  const isLoading = Boolean(input && loadingKey === input.key);
+  const { shown, isPicking, isLoading } = suggestions;
   const focusedIndent = (lines.find((l) => l.key === focused?.key)?.indent ?? 0) + 1;
   // Tab and ←/→ page through the suggestions: the row shows the page of the highlighted one
-  const suggestionPages = shown ? pageSuggestions(shown.items, suggestionRowWidth(formWidth, focusedIndent)) : [];
-  const suggestionPage = suggestionPages.find((page) => page.some(({ idx }) => idx === shown!.index)) ?? suggestionPages[0];
-  const suggestionRows = suggestionPage ? [suggestionPage] : [];
+  const suggestionPage = shown ? shownPage(shown, suggestionRowWidth(formWidth, focusedIndent)) : [];
+  const suggestionRows = suggestionPage.length > 0 ? [suggestionPage] : [];
   const shownLines = lines.flatMap((line): Line[] => {
     if (!focused || line.key !== focused.key) {
       return [line];
@@ -621,16 +512,16 @@ export function ParameterList(props: ParameterListProps) {
       {start > 0 && <Text {...MUTED}>  ↑ {start} more lines</Text>}
       {shownLines.slice(start, end).map((line) => {
         if (line.key.endsWith('-suggestions-loading')) {
-          return <SuggestionsLoading indent={line.indent} key={line.key} />;
+          return <SuggestionsLoading key={line.key} prefix={suggestionPrefix(line.indent)} />;
         }
 
         const row = /-suggestions-(\d+)$/.exec(line.key);
         if (row && shown) {
-          return <SuggestionRow indent={line.indent} items={suggestionRows[Number(row[1])] ?? []} key={line.key} selected={shown.index} total={shown.items.length} />;
+          return <SuggestionRow items={suggestionRows[Number(row[1])] ?? []} key={line.key} prefix={suggestionPrefix(line.indent)} selected={shown.index} total={shown.items.length} />;
         }
 
         if (line.key.endsWith('-suggestion-keys')) {
-          return <SuggestionKeys indent={line.indent} isPicking={isPicking} key={line.key} />;
+          return <SuggestionKeys isPicking={isPicking} key={line.key} prefix={suggestionPrefix(line.indent)} />;
         }
 
         return (
@@ -740,20 +631,6 @@ export function wrapWords(text: string, width: number): string[] {
   }
 
   return lines;
-}
-
-/**
- * The keys to pick a suggestion, under the suggestions: Tab completes (or cycles), ←/→ choose one, and Enter takes the
- * highlighted one.
- */
-function SuggestionKeys(props: { indent: number; isPicking: boolean }) {
-  return (
-    <Text>
-      {' '.repeat(2 + (props.indent * INDENT.length))}
-      <Text>Tab</Text><Text {...MUTED}> complete · </Text><Text>←→</Text><Text {...MUTED}> choose</Text>
-      {props.isPicking && <><Text {...MUTED}> · </Text><Text>Enter</Text><Text {...MUTED}> pick</Text></>}
-    </Text>
-  );
 }
 
 function LineView(props: {
@@ -897,89 +774,12 @@ function EmptyValue(props: { description?: string; error?: string; isWide: boole
   return marker ?? <Text {...MUTED}>·</Text>;
 }
 
-/** In place of the suggestions while they are looked up */
-function SuggestionsLoading(props: { indent: number }) {
-  return (
-    <Text>
-      {' '.repeat(suggestionPrefix(props.indent))}
-      <Spinner />
-      <Text {...MUTED}>Looking up suggestions…</Text>
-    </Text>
-  );
-}
-
-/**
- * One page of suggestions. The highlighted one (picked with Tab or ←/→) is shown inverted. Dim counts on each side say
- * how many come before and after the page (Tab, Shift+Tab and ←/→ reach them).
- */
-function SuggestionRow(props: { indent: number; items: Array<{ idx: number; item: string }>; selected: number; total: number }) {
-  const { indent, items, selected, total } = props;
-  const before = items[0]?.idx ?? 0;
-  const after = total - before - items.length;
-  return (
-    <Text wrap="truncate-end">
-      {' '.repeat(suggestionPrefix(indent))}
-      {before > 0 && <Text {...MUTED}>{earlierLabel(before)}</Text>}
-      {items.map(({ idx, item }, i) => (
-        <Text key={item}>
-          {idx === selected ? <Text {...BADGE}>{item}</Text> : <Text>{item}</Text>}
-          {i < items.length - 1 || after > 0 ? '  ' : ''}
-        </Text>
-      ))}
-      {after > 0 && <Text {...MUTED}>{laterLabel(after)}</Text>}
-    </Text>
-  );
-}
-
-function earlierLabel(count: number): string {
-  return `‹ ${count}  `;
-}
-
-function laterLabel(count: number): string {
-  return `${count} more ›`;
-}
-
 function suggestionPrefix(indent: number): number {
   return 2 + (indent * INDENT.length);
 }
 
 function suggestionRowWidth(columns: number, indent: number): number {
   return Math.max(20, columns - suggestionPrefix(indent) - 2);
-}
-
-/**
- * Splits the suggestions into pages that fit on a row of the given width, in order (best first). When they don't all
- * fit, room is kept for the counts of the suggestions before and after the page. A suggestion longer than a row gets a
- * page of its own (cut at the end of the row).
- */
-export function pageSuggestions(items: string[], width: number): Array<Array<{ idx: number; item: string }>> {
-  // Each suggestion is followed by two spaces, except the last one of a row without a count after it
-  const fitsOnOneRow = items.reduce((sum, item) => sum + item.length + 2, 0) - 2 <= width;
-  if (fitsOnOneRow) {
-    return items.length > 0 ? [items.map((item, idx) => ({ idx, item }))] : [];
-  }
-
-  const room = width - earlierLabel(items.length).length - laterLabel(items.length).length;
-  const pages: Array<Array<{ idx: number; item: string }>> = [];
-  let page: Array<{ idx: number; item: string }> = [];
-  let used = 0;
-  for (const [idx, item] of items.entries()) {
-    const itemWidth = item.length + 2;
-    if (page.length > 0 && used + itemWidth > room) {
-      pages.push(page);
-      page = [];
-      used = 0;
-    }
-
-    page.push({ idx, item });
-    used += itemWidth;
-  }
-
-  if (page.length > 0) {
-    pages.push(page);
-  }
-
-  return pages;
 }
 
 function initialState(fields: ParameterListField[]): FormState {
@@ -1196,45 +996,7 @@ function localSuggestions(input: Input, query: string): string[] | undefined {
 
 /** What to look up: the item being typed for lists (after the other items, without quotes), the whole value otherwise */
 function suggestionQuery(input: Input | undefined, value: string): { before: string; current: string } {
-  if (input?.type === 'array') {
-    const { before, current } = lastListItem(value);
-    return { before, current: current.replace(/^(["'])(.*)\1$/, '$2').replace(/^["']/, '') };
-  }
-
-  return { before: '', current: value.trim() };
-}
-
-/** The field's value with a suggestion in place of the item being typed (the whole value outside lists) */
-function completedValue(input: Input, before: string, item: string): string {
-  return input.type === 'array' ? before + formatListItem(item) : item;
-}
-
-/** An item that is still being typed: quoted when it needs to be, but left open so typing can go on */
-function formatPartialListItem(item: string): string {
-  return /[\s,"']/.test(item) ? `"${item.replaceAll('"', '')}` : item;
-}
-
-/**
- * The start shared by every suggestion, when they all start with what was typed (ignoring case, the suggestion's case
- * is kept) and it is longer than that. Undefined otherwise.
- */
-export function sharedStart(typed: string, items: string[]): string | undefined {
-  if (items.length === 0 || items.some((item) => !item.toLowerCase().startsWith(typed.toLowerCase()))) {
-    return undefined;
-  }
-
-  let prefix = [...items[0]];
-  for (const item of items.slice(1)) {
-    const chars = [...item];
-    let length = 0;
-    while (length < prefix.length && length < chars.length && prefix[length] === chars[length]) {
-      length++;
-    }
-
-    prefix = prefix.slice(0, length);
-  }
-
-  return prefix.length > [...typed].length ? prefix.join('') : undefined;
+  return querySuggestions(value, input?.type === 'array');
 }
 
 /** Ex: Autohide yes · Icon size 48 */

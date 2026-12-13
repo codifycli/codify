@@ -7,7 +7,7 @@ import { type ConfigBlock, ConfigType } from './config.js';
  * {
  *   "type": "variable",
  *   "name": "siteType",
- *   "valueType?": "text" | "number" | "boolean" | "enum" | "multiEnum",
+ *   "valueType?": "text" | "number" | "boolean" | "enum" | "multiEnum" | "directory" | "file",
  *   "label?": "What kind of site are you building?",
  *   "description?": "Each kind comes with its own tools",
  *   "options?": ["blog", "portfolio"],
@@ -18,7 +18,8 @@ import { type ConfigBlock, ConfigType } from './config.js';
  *
  * A variable is a core config block. It is never sent to a plugin. Its value is asked before planning (see
  * VariableResolver) and replaces ${{ name }} in the resources of the same file. Variables of a template are scoped to
- * the template.
+ * the template. Directory and file variables are text (a path); the form suggests the folders (and files) of this
+ * machine while they are typed.
  */
 export class VariableConfig implements ConfigBlock {
   readonly configClass = ConfigType.VARIABLE;
