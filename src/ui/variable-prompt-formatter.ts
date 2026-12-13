@@ -14,7 +14,7 @@ export function formatVariableQuestion(request: Pick<VariablePromptRequest, 'lab
   return request.label ?? formatVariableLabel(request);
 }
 
-/** Short description of what is expected. Ex: "number", "one of: blog, portfolio" */
+/** Short description of what is expected. Ex: "number", "pick one", "folder" */
 export function formatVariableHint(request: VariablePromptRequest): string {
   switch (request.valueType) {
     case VariableValueType.BOOLEAN: {
@@ -31,6 +31,14 @@ export function formatVariableHint(request: VariablePromptRequest): string {
 
     case VariableValueType.NUMBER: {
       return 'number';
+    }
+
+    case VariableValueType.DIRECTORY: {
+      return 'folder';
+    }
+
+    case VariableValueType.FILE: {
+      return 'file';
     }
 
     default: {

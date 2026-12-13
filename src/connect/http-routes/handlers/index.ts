@@ -32,6 +32,9 @@ export const CAPABILITIES = {
   secrets: true,
   // POST /suggest { type, parameter, query, parameters } → { suggestions }: values from this machine for the editor
   suggestions: true,
+  // POST /suggest { path, files? } → { suggestions }: folders (and files) that complete a path, listed by the CLI
+  // without starting plugins. For template variables of type directory and file.
+  pathSuggestions: true,
 };
 
 /** The machine the CLI runs on, in the template schema's terms ('macOS' | 'linux'). Lets the dashboard show

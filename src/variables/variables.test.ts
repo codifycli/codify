@@ -9,6 +9,7 @@ import { ConditionValues, conditionReferences, evaluateCondition } from './condi
 import { findReferences, substitute } from './substitution.js';
 import { VariablePromptRequest, VariableResolver } from './variable-resolver.js';
 import { coerceVariableValue } from './variable-values.js';
+import { formatVariableHint } from '../ui/variable-prompt-formatter.js';
 
 const variable = (config: Record<string, unknown>) => new VariableConfig({ type: 'variable', ...config } as never);
 const resource = (config: Record<string, unknown>) => new ResourceConfig({ type: 'npm', ...config } as never);
@@ -126,6 +127,22 @@ describe('coerceVariableValue', () => {
     expect(coerceVariableValue(multi, [])).toEqual([]);
     expect(() => coerceVariableValue(multi, 'podman')).toThrow('"podman" is not one of the options');
   })
+
+  it('treats folder and file variables as text', () => {
+    for (const valueType of [VariableValueType.DIRECTORY, VariableValueType.FILE]) {
+      const path = variable({ name: 'a', valueType });
+      expect(coerceVariableValue(path, '~/projects/site')).toBe('~/projects/site');
+      expect(coerceVariableValue(path, ' ~/My Projects/ ')).toBe(' ~/My Projects/ ');
+      expect(() => coerceVariableValue(path, '')).toThrow('A value is required');
+      expect(() => coerceVariableValue(path, ['a'])).toThrow('can\'t be a list');
+    }
+
+    // Asked one by one (and in plain output) as text, with what to type
+    const request = (valueType: VariableValueType) => ({ name: 'a', scope: [], valueType } as unknown as VariablePromptRequest);
+    expect(formatVariableHint(request(VariableValueType.DIRECTORY))).toBe('folder');
+    expect(formatVariableHint(request(VariableValueType.FILE))).toBe('file');
+    expect(formatVariableHint(request(VariableValueType.TEXT))).toBe('text');
+  })
 })
 
 describe('VariableResolver', () => {
@@ -158,6 +175,31 @@ describe('VariableResolver', () => {
     ], scope);
 
     expect(npm.parameters).toEqual({ port: 3000, api: 'site-api' });
+  })
+
+  it('resolves folder and file variables like text: defaults with references, answers, conditions and preset values', async () => {
+    const { prompter, requests } = answers({ projectName: 'site', sshKey: '~/.ssh/id_ed25519' });
+    const repo = resource({ name: 'repo', directory: '${{ directory }}', key: '${{ sshKey }}' });
+    const docs = resource({ name: 'docs', when: { directory: '~/code/site' } });
+    const other = resource({ name: 'other', when: { directory: { not: '~/code/site' } } });
+
+    const resolver = new VariableResolver(prompter, [{ scope: [], name: 'notes', value: '~/notes' }]);
+    const result = await resolver.resolveScope([
+      variable({ name: 'projectName' }),
+      variable({ name: 'directory', valueType: 'directory', default: '~/code/${{ projectName }}' }),
+      variable({ name: 'sshKey', valueType: 'file' }),
+      variable({ name: 'notes', valueType: 'directory' }),
+      repo, docs, other,
+    ], scope);
+
+    expect(requests.map((r) => [r.name, r.valueType, r.default])).toEqual([
+      ['projectName', 'text', undefined],
+      ['directory', 'directory', '~/code/site'],
+      ['sshKey', 'file', undefined],
+    ]);
+    expect(repo.parameters).toEqual({ directory: '~/code/site', key: '~/.ssh/id_ed25519' });
+    expect(result.declarations).toEqual([repo, docs]);
+    expect(resolver.resolved).toContainEqual({ scope: [], name: 'notes', value: '~/notes' });
   })
 
   it('asks again until the answer is valid', async () => {
