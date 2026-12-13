@@ -2,7 +2,7 @@ import { Console } from 'node:console';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { pageSuggestions, ParameterList, ParameterListResource, sharedStart, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
+import { pageSuggestions, ParameterList, ParameterListResource, wrapWords } from '../../src/ui/components/parameter-list/parameter-list.js';
 import { cleanup, render } from './helpers/ink-testing-library.js';
 
 // Polyfill console.Console for the test environment (required by patch-console/Ink)
@@ -21,7 +21,6 @@ const KEYS = {
   left: '\u001B[D',
   right: '\u001B[C',
   tab: '\t',
-  shiftTab: '\u001B[Z',
 };
 
 const resources: ParameterListResource[] = [
@@ -360,7 +359,7 @@ describe('ParameterList', () => {
     const suggest = vi.fn(async (_field: unknown, query: string) => values.filter((v) => v.startsWith(query)));
     const wait = () => new Promise((resolve) => setTimeout(resolve, 250));
 
-    it('shows suggestions for the item being typed and puts them in the field with Tab', async () => {
+    it('shows suggestions for the item being typed and puts the marked one in the field with Tab', async () => {
       const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew, suggest });
 
       await type(stdin, 'git rip');
@@ -372,17 +371,18 @@ describe('ParameterList', () => {
       expect(lines[field + 1]).not.toContain('git');
       expect(lines[field + 2]).toContain('Tab complete · ←→ choose');
       expect(lines[field + 2]).not.toContain('Enter pick');
+      expect(lastFrame()).toContain('enter next');
       expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything(), expect.anything());
 
-      await type(stdin, KEYS.tab, KEYS.tab);
-      expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-all');
-      await type(stdin, KEYS.shiftTab);
+      // Tab takes the first one, which isn't a folder: the row closes
+      await type(stdin, KEYS.tab);
+      await wait();
       expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep');
       expect(lineContaining(lastFrame()!, 'Formulae')).not.toContain('ripgrep-all');
-      expect(lastFrame()).toContain('Tab complete · ←→ choose · Enter pick');
+      expect(lastFrame()).not.toContain('Tab complete');
+      expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything(), expect.anything());
 
-      // Enter takes the highlighted one and stays, the next Enter goes on
-      await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter, KEYS.enter);
+      await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
       expect(onSubmit).toHaveBeenCalledWith(['git ripgrep', '']);
     });
 
@@ -459,11 +459,10 @@ describe('ParameterList', () => {
       expect(lines[lines.findIndex((l) => l.includes('Formulae')) + 1]).toContain('jq');
     });
 
-    it('pages through the suggestions with Tab and says how many there are on each side', async () => {
+    it('pages through the suggestions with ←/→ and says how many there are on each side', async () => {
       const many = Array.from({ length: 20 }, (_, i) => `formula-${String(i).padStart(2, '0')}`);
-      const { stdin, lastFrame } = await setup({ resources: homebrew, suggest: async () => many });
+      const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew, suggest: async () => many });
 
-      // Typed up to the start they share, so Tab cycles from the first press
       await type(stdin, 'formula-');
       await wait();
       const row = () => lineAfter(lastFrame()!, 'Formulae')!;
@@ -473,62 +472,60 @@ describe('ParameterList', () => {
       expect(row()).toContain(`${many.length - first.length} more ›`);
       expect(row()).not.toContain('‹');
 
-      // Tab past the last one shown moves on to the next page, highlighted first
-      for (let i = 0; i <= first.length; i++) {
+      // → past the last one shown moves on to the next page
+      for (let i = 0; i < first.length; i++) {
         // eslint-disable-next-line no-await-in-loop
-        await type(stdin, '\t');
+        await type(stdin, KEYS.right);
       }
 
       const second = row().match(/formula-\d\d/g)!;
       expect(second[0]).toBe(`formula-${String(first.length).padStart(2, '0')}`);
       expect(row()).toContain(`‹ ${first.length}`);
-      expect(lineContaining(lastFrame()!, 'Formulae')).toContain(second[0]);
+      // Moving the mark doesn't change the value
+      expect(lineContaining(lastFrame()!, 'Formulae')).toMatch(/formula-$/);
 
-      // Shift+Tab goes back to the previous page
-      await type(stdin, KEYS.shiftTab);
+      // ← goes back to the previous page
+      await type(stdin, KEYS.left);
       expect(row().match(/formula-\d\d/g)).toEqual(first);
-      expect(lineContaining(lastFrame()!, 'Formulae')).toContain(first.at(-1));
 
-      // Shift+Tab from the first one wraps around to the last suggestion
-      for (let i = 0; i < first.length; i++) {
-        // eslint-disable-next-line no-await-in-loop
-        await type(stdin, KEYS.shiftTab);
-      }
-
-      expect(lineContaining(lastFrame()!, 'Formulae')).toContain('formula-19');
-      expect(row()).not.toContain('more ›');
+      await type(stdin, KEYS.tab, KEYS.enter, KEYS.enter, KEYS.enter);
+      expect(onSubmit).toHaveBeenCalledWith([first.at(-1), '']);
     });
 
-    describe('completing like a shell', () => {
+    describe('the marked suggestion', () => {
       // Folders on a pretend machine, the way the plugin suggests paths: what's under the folder typed, folders end with /
       const tree: Record<string, string[]> = {
-        '~/': ['~/code/', '~/docs/', '~/projects/'],
+        '~/': ['~/code/', '~/docs/', '~/projects/', '~/notes.txt'],
         '~/code/': ['~/code/api/', '~/code/web/'],
         '~/code/api/': ['~/code/api/src/', '~/code/api/test/'],
         '~/projects/': ['~/projects/codify/'],
         '~/projects/codify/': ['~/projects/codify/src/', '~/projects/codify/test/'],
+        '/': ['/etc/', '/usr/'],
       };
       const suggestPaths = vi.fn(async (_field: unknown, query: string) => {
         const folder = query.slice(0, query.lastIndexOf('/') + 1);
         return (tree[folder] ?? []).filter((item) => item.startsWith(query));
       });
+      const completions = { resourceType: 'git-repository', parameter: 'directory' };
       const directory: ParameterListResource[] = [{
         id: 'git-repository',
         config: { type: 'git-repository' },
-        fields: [{ path: ['directory'], type: 'string', completions: { resourceType: 'git-repository', parameter: 'directory' } }],
+        fields: [
+          { path: ['directory'], type: 'string', isPath: true, completions },
+          { path: ['remote'], type: 'string', optional: true },
+        ],
       }];
 
       afterEach(() => {
         suggestPaths.mockClear();
       });
 
-      it('fills in a single suggestion with Tab and shows what is in it, so Tab keeps going down', async () => {
-        const { stdin, lastFrame, onSubmit } = await setup({ resources: directory, suggest: suggestPaths });
+      it('takes a folder with Tab and shows what is in it, so Tab keeps going down', async () => {
+        const { stdin, lastFrame } = await setup({ resources: directory, suggest: suggestPaths });
 
         await type(stdin, '~/pro');
         await wait();
         expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/projects/');
-        expect(lastFrame()).toContain('Tab complete');
 
         await type(stdin, KEYS.tab);
         expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/projects/');
@@ -540,176 +537,152 @@ describe('ParameterList', () => {
         await wait();
         expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/projects/codify/');
         expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/projects/codify/src/  ~/projects/codify/test/');
-
-        await type(stdin, KEYS.enter, KEYS.enter);
-        expect(onSubmit).toHaveBeenCalledWith(['~/projects/codify/']);
       });
 
-      it('does nothing more when the single suggestion is what was typed', async () => {
-        const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
+      it('closes the row after taking something that is not a folder, until the value is edited', async () => {
+        const { stdin, lastFrame } = await setup({ resources: directory, suggest: suggestPaths });
 
-        await type(stdin, 'jq');
+        await type(stdin, '~/n');
         await wait();
-        const calls = suggest.mock.calls.length;
+        const calls = suggestPaths.mock.calls.length;
         await type(stdin, KEYS.tab);
         await wait();
-        expect(suggest).toHaveBeenCalledTimes(calls);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('jq');
-        expect(lineAfter(lastFrame()!, 'Formulae')).toContain('jq');
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/notes.txt');
+        expect(lastFrame()).not.toContain('Tab complete');
+        expect(suggestPaths).toHaveBeenCalledTimes(calls);
+
+        await type(stdin, KEYS.backspace);
+        await wait();
+        expect(suggestPaths).toHaveBeenLastCalledWith(expect.anything(), '~/notes.tx', expect.anything(), expect.anything());
       });
 
-      it('fills in the start every suggestion shares with the first Tab, then cycles', async () => {
+      it('marks the first suggestion again when typing', async () => {
         const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
 
-        await type(stdin, 'git ri');
+        await type(stdin, 'rip');
         await wait();
-        await type(stdin, KEYS.tab);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git rip');
-        await wait();
-        expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything(), expect.anything());
-
-        // Nothing longer is shared now: Tab cycles
-        await type(stdin, KEYS.tab);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep');
-        await type(stdin, KEYS.tab);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-all');
-      });
-
-      it('highlights the first suggestion with → at the end of the value, then →/← move the highlight', async () => {
-        const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
-
-        await type(stdin, 'git rip');
-        await wait();
-        await type(stdin, KEYS.right);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep');
-        expect(lineContaining(lastFrame()!, 'Formulae')).not.toContain('ripgrep-all');
+        await type(stdin, KEYS.right, KEYS.right);
         expect(lastFrame()).toContain('Enter pick');
 
-        await type(stdin, KEYS.right, KEYS.right);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripsecrets');
-        // The last one stays highlighted
-        await type(stdin, KEYS.right);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripsecrets');
-
-        await type(stdin, KEYS.left);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-all');
-        // The suggestions weren't looked up again
-        expect(suggest).toHaveBeenLastCalledWith(expect.anything(), 'rip', expect.anything(), expect.anything());
+        await type(stdin, 'g');
+        expect(lastFrame()).not.toContain('Enter pick');
+        await wait();
+        await type(stdin, KEYS.tab);
+        expect(lineContaining(lastFrame()!, 'Formulae')).toMatch(/ripgrep$/);
       });
 
-      it('clears the highlight with ← from the first suggestion and puts back what was typed', async () => {
+      it('moves the mark with → and ← at the end of the value and the cursor elsewhere', async () => {
         const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
 
         await type(stdin, 'git rip');
         await wait();
-        await type(stdin, KEYS.right, KEYS.left);
-        expect(lineContaining(lastFrame()!, 'Formulae')).toMatch(/git rip(?!g)/);
-        expect(lastFrame()).not.toContain('Enter pick');
-        expect(lineAfter(lastFrame()!, 'Formulae')).toContain('ripgrep  ripgrep-all  ripsecrets');
+        await type(stdin, KEYS.right, KEYS.right);
+        // The value stays as typed, the hints say Enter picks
+        expect(lineContaining(lastFrame()!, 'Formulae')).toMatch(/git rip$/);
+        expect(lastFrame()).toContain('Tab complete · ←→ choose · Enter pick');
+        expect(lastFrame()).toContain('enter pick');
+        // The last one stays marked
+        await type(stdin, KEYS.right);
+        await type(stdin, KEYS.left);
+        await type(stdin, KEYS.tab);
+        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-all');
 
-        // Back to editing the text: ← moves the cursor
-        await type(stdin, KEYS.left, 'x');
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git rixp');
-      });
-
-      it('moves the cursor with → when it is not at the end of the value', async () => {
-        const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
-
-        await type(stdin, 'git rip');
+        // Mid-text the arrows move the cursor
+        await type(stdin, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace);
         await wait();
         await type(stdin, KEYS.left, KEYS.left, KEYS.right, 'x');
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git rixp');
-        expect(lastFrame()).not.toContain('Enter pick');
+        expect(lineContaining(lastFrame()!, 'Formulae')).toMatch(/git ripgrexp$/);
       });
 
-      it('takes the highlighted suggestion with Enter, stays on the field and shows what is in the folder', async () => {
+      it('moves the cursor with ← from the first suggestion', async () => {
+        const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
+
+        await type(stdin, 'git rip');
+        await wait();
+        await type(stdin, KEYS.right, KEYS.left, KEYS.left);
+        expect(lastFrame()).not.toContain('Enter pick');
+        await type(stdin, 'x');
+        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git rixp');
+      });
+
+      it('takes the chosen suggestion with Enter after the arrows and stays, and a folder shows what is in it', async () => {
         const { stdin, lastFrame, onSubmit } = await setup({ resources: directory, suggest: suggestPaths });
 
         await type(stdin, '~/');
         await wait();
         await type(stdin, KEYS.right);
-        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code/');
+        expect(lineContaining(lastFrame()!, 'Directory')).toMatch(/~\/$/);
 
         await type(stdin, KEYS.enter);
         await wait();
-        expect(onSubmit).not.toHaveBeenCalled();
-        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code/');
-        expect(suggestPaths).toHaveBeenLastCalledWith(expect.anything(), '~/code/', expect.anything(), expect.anything());
-        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/code/api/  ~/code/web/');
-        expect(lastFrame()).not.toContain('Enter pick');
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/docs/');
+        expect(lineContaining(lastFrame()!, 'Remote')).not.toContain('›');
+        expect(suggestPaths).toHaveBeenLastCalledWith(expect.anything(), '~/docs/', expect.anything(), expect.anything());
 
-        // → and Enter again go down one more folder
+        await type(stdin, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, 'code/');
+        await wait();
         await type(stdin, KEYS.right, KEYS.enter);
         await wait();
-        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/code/api/src/  ~/code/api/test/');
-
-        // Without a highlight Enter keeps the value and goes on
-        await type(stdin, KEYS.enter, KEYS.enter);
-        expect(onSubmit).toHaveBeenCalledWith(['~/code/api/']);
-      });
-
-      it('types / as usual, which looks up what is in the folder', async () => {
-        const { stdin, lastFrame } = await setup({ resources: directory, suggest: suggestPaths });
-
-        await type(stdin, '~/');
-        await wait();
-        await type(stdin, KEYS.tab, '/');
-        await wait();
-        // The highlighted folder already ends with /: typing one adds a second
-        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code//');
-
-        await type(stdin, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace, 'code/');
-        await wait();
-        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code/');
-        expect(suggestPaths).toHaveBeenLastCalledWith(expect.anything(), '~/code/', expect.anything(), expect.anything());
-        expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/code/api/  ~/code/web/');
-      });
-
-      it('only clears the highlight with Enter when the suggestion is what was looked up', async () => {
-        const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew, suggest });
-
-        await type(stdin, 'jq');
-        await wait();
-        const calls = suggest.mock.calls.length;
-        await type(stdin, KEYS.right);
-        expect(lastFrame()).toContain('Enter pick');
-        await type(stdin, KEYS.enter);
-        await wait();
-        expect(suggest).toHaveBeenCalledTimes(calls);
-        expect(lastFrame()).not.toContain('Enter pick');
+        expect(lineContaining(lastFrame()!, 'Directory')).toContain('~/code/web/');
         expect(onSubmit).not.toHaveBeenCalled();
-      });
-
-      it('goes to the next field with Enter when nothing is highlighted', async () => {
-        const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew, suggest });
-
-        await type(stdin, 'git rip');
-        await wait();
-        await type(stdin, KEYS.enter);
-        expect(lineAfter(lastFrame()!, 'Formulae')).not.toContain('ripgrep');
-        await type(stdin, 'tap', KEYS.enter, KEYS.enter);
-        expect(onSubmit).toHaveBeenCalledWith(['git rip', 'tap']);
-      });
-
-      it('clears the highlight when typing', async () => {
-        const { stdin, lastFrame } = await setup({ resources: homebrew, suggest });
-
-        await type(stdin, 'git rip');
-        await wait();
-        await type(stdin, KEYS.right, '-');
-        expect(lineContaining(lastFrame()!, 'Formulae')).toContain('git ripgrep-');
         expect(lastFrame()).not.toContain('Enter pick');
+
+        // Without the arrows Enter keeps the value and goes on; the folder is saved without its /
+        await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
+        expect(onSubmit).toHaveBeenCalledWith(['~/code/web', '']);
+      });
+
+      it('keeps what was typed when Enter is pressed without the arrows', async () => {
+        const apps: ParameterListResource[] = [{
+          id: 'app',
+          config: { type: 'app' },
+          fields: [
+            { path: ['name'], type: 'string', completions: { resourceType: 'app', parameter: 'name' } },
+            { path: ['other'], type: 'string', optional: true },
+          ],
+        }];
+        const { stdin, lastFrame, onSubmit } = await setup({ resources: apps, suggest: async () => ['my-application'] });
+
+        await type(stdin, 'my-app');
+        await wait();
+        expect(lineAfter(lastFrame()!, 'Name')).toContain('my-application');
+        await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
+        expect(onSubmit).toHaveBeenCalledWith(['my-app', '']);
+      });
+
+      it('drops the trailing / of a path field when it is left and on submit, but not of other fields', async () => {
+        const resources: ParameterListResource[] = [{
+          id: 'paths',
+          config: { type: 'paths' },
+          fields: [
+            { path: ['dir'], type: 'string', isPath: true },
+            { path: ['home'], type: 'string', isPath: true },
+            { path: ['root'], type: 'string', isPath: true },
+            { path: ['dirs'], type: 'array', itemsType: 'string', isPath: true },
+            { path: ['url'], type: 'string' },
+          ],
+        }];
+        const { stdin, lastFrame, onSubmit } = await setup({ resources });
+
+        await type(stdin, '~/code/', KEYS.down);
+        expect(lineContaining(lastFrame()!, 'Dir')).toMatch(/~\/code$/);
+        await type(stdin, '~/', KEYS.down, '/', KEYS.down, '~/a/ "/b c/" /', KEYS.down, 'https://x.dev/', KEYS.down);
+        expect(lineContaining(lastFrame()!, 'Home')).toMatch(/Home \*\s+~$/);
+
+        await type(stdin, KEYS.enter);
+        expect(onSubmit).toHaveBeenCalledWith(['~/code', '~', '/', '~/a "/b c" /', 'https://x.dev/']);
+      });
+
+      it('drops the trailing / of a path on submit even without leaving the field', async () => {
+        const { stdin, onSubmit } = await setup({
+          resources: [{ id: 'paths', config: { type: 'paths' }, fields: [{ path: ['dir'], type: 'string', isPath: true }] }],
+        });
+
+        // Enter goes to Submit (leaving the field), the next one submits
+        await type(stdin, '/usr/local/', KEYS.enter, KEYS.enter);
+        expect(onSubmit).toHaveBeenCalledWith(['/usr/local']);
       });
     });
-  });
-
-  it('finds the start shared by every suggestion', () => {
-    expect(sharedStart('ri', ['ripgrep', 'ripgrep-all', 'ripsecrets'])).toBe('rip');
-    // Matched ignoring case, written the way the suggestions are
-    expect(sharedStart('~/d', ['~/Documents/', '~/Docker/'])).toBe('~/Doc');
-    // Nothing longer than what was typed, or a suggestion that doesn't start with it
-    expect(sharedStart('rip', ['ripgrep', 'ripsecrets'])).toBeUndefined();
-    expect(sharedStart('x', ['xa', 'b'])).toBeUndefined();
   });
 
   it('splits suggestions into pages that fit on a row', () => {
@@ -832,8 +805,8 @@ describe('ParameterList groups', () => {
     expect(lastFrame()).toContain('Position');
     // Allowed values are suggestions
     expect(lastFrame()).toMatch(/left\s+bottom\s+right/);
-    // Enter takes the highlighted value and stays on the field, the next one goes on
-    await type(stdin, KEYS.tab, KEYS.tab, KEYS.enter, KEYS.enter, 'yes', KEYS.enter, KEYS.enter);
+    // → chooses the next value and Enter takes it, staying on the field; the next Enter goes on
+    await type(stdin, KEYS.right, KEYS.enter, KEYS.enter, 'yes', KEYS.enter, KEYS.enter);
 
     expect(onSubmit).toHaveBeenCalledWith([JSON.stringify({ position: 'bottom', autohide: true })]);
   });

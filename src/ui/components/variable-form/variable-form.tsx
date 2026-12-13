@@ -8,7 +8,7 @@ import { formatVariableValue } from '../../../variables/variable-values.js';
 import { useTerminalSize } from '../../hooks/use-terminal-size.js';
 import { ACCENT, KeyHints, MUTED, SUCCESS } from '../../theme.js';
 import { wrapWords } from '../parameter-list/parameter-list.js';
-import { SuggestionKeys, SuggestionRow, SuggestionsLoading, Suggestions, shownPage, useSuggestions } from '../suggestions/suggestions.js';
+import { SuggestionKeys, SuggestionRow, SuggestionsLoading, Suggestions, shownPage, useSuggestions, withoutTrailingSlash } from '../suggestions/suggestions.js';
 import { printable, withEnter } from '../widgets/enter-key.js';
 
 const GUTTER = 'gray';
@@ -37,9 +37,9 @@ type Answers = Record<string, unknown>;
  *
  * Folder and file variables (valueType directory / file) are typed like text, with the folders (and files) of this
  * machine suggested under the input. They complete with the same keys as the parameter prompts (see
- * {@link useSuggestions}): Tab completes (Shift+Tab goes back), → highlights the first suggestion and ←/→ move the
- * highlight, Enter takes the highlighted one and shows what is in it. Tab with nothing to complete and Enter without a
- * highlight move on as for any other question.
+ * {@link useSuggestions}): the first suggestion is marked and Tab takes it, ←/→ move the mark, and once it was moved
+ * Enter takes it and stays. A folder taken shows what is in it. Tab with no suggestions shown and Enter without moving
+ * the mark move on as for any other question. Their answers are saved without a trailing / (`~/code/` is `~/code`).
  */
 export function VariableFormPrompt({ form, onSubmit, onCancel, columns: fixedColumns, rows: fixedRows, suggestPaths = listPaths }: {
   /** The terminal's size, for tests. Defaults to the terminal's; the questions scroll when they don't fit. */
@@ -98,7 +98,9 @@ export function VariableFormPrompt({ form, onSubmit, onCancel, columns: fixedCol
     return { ...current, [focused.name]: options[cursors[focused.name] ?? 0].value };
   };
 
-  const moveTo = (index: number, current: Answers) => {
+  const moveTo = (index: number, answered: Answers) => {
+    // The question that is left: a path is saved without a trailing /
+    const current = focused ? withTrimmedPath(focused, answered) : answered;
     const next = form.fields(current);
     const target = next[Math.min(Math.max(index, 0), next.length - 1)];
     if (focused) {
@@ -109,7 +111,9 @@ export function VariableFormPrompt({ form, onSubmit, onCancel, columns: fixedCol
     setFocusedName(target?.name);
   };
 
-  const submit = (current: Answers) => {
+  const submit = (answered: Answers) => {
+    // Paths are saved without a trailing /
+    const current = form.fields(answered).reduce((all, field) => withTrimmedPath(field, all), answered);
     const finalFields = form.fields(current);
     const invalid = finalFields.find((f) => form.validate(f.name, current[f.name], current) !== undefined);
     setSubmitted(true);
@@ -187,7 +191,7 @@ export function VariableFormPrompt({ form, onSubmit, onCancel, columns: fixedCol
     const text = answers[focused.name] === undefined ? '' : String(answers[focused.name]);
     const edit = (value: string) => {
       setAnswers({ ...answers, [focused.name]: value });
-      // Looks up the new value's suggestions and clears the highlight
+      // Looks up the new value's suggestions and marks the first one
       suggestions.edited(value);
     };
 
@@ -202,7 +206,7 @@ export function VariableFormPrompt({ form, onSubmit, onCancel, columns: fixedCol
   });
 
   const isLast = focusedIndex === fields.length - 1;
-  const hintList = hints(focused, isLast, suggestions.isPicking);
+  const hintList = hints(focused, isLast, suggestions.chosen);
 
   // The questions scroll between the header and the key hints when they don't fit
   const width = Math.max(10, columns - GUTTER_WIDTH);
@@ -305,7 +309,7 @@ function fieldLines({ field, answers, isFocused, cursor, descriptionLimit, error
   error?: string;
   index: number;
   /** The focused question's suggestions (folder and file questions) */
-  suggestions?: { isLoading: boolean; isPicking: boolean; shown?: Suggestions };
+  suggestions?: { chosen: boolean; isLoading: boolean; shown?: Suggestions };
   width: number;
 }): FormLine[] {
   const answer = answers[field.name];
@@ -350,9 +354,9 @@ function fieldLines({ field, answers, isFocused, cursor, descriptionLimit, error
         add('suggestions-loading', gutter(<SuggestionsLoading prefix={0}/>));
       } else if (suggestions?.shown) {
         const { shown } = suggestions;
-        // Tab and ←/→ page through the suggestions: the row shows the page of the highlighted one
-        add('suggestions', gutter(<SuggestionRow items={shownPage(shown, Math.max(20, width - 2))} prefix={0} selected={shown.index} total={shown.items.length}/>));
-        add('suggestion-keys', gutter(<SuggestionKeys isPicking={suggestions.isPicking} prefix={0}/>));
+        // ←/→ page through the suggestions: the row shows the page of the marked one
+        add('suggestions', gutter(<SuggestionRow chosen={suggestions.chosen} items={shownPage(shown, Math.max(20, width - 2))} prefix={0} selected={shown.index} total={shown.items.length}/>));
+        add('suggestion-keys', gutter(<SuggestionKeys chosen={suggestions.chosen} prefix={0}/>));
       }
     }
   }
@@ -512,9 +516,17 @@ function isPath(field: VariableFormField): boolean {
   return field.valueType === VariableValueType.DIRECTORY || field.valueType === VariableValueType.FILE;
 }
 
-function hints(field: VariableFormField | undefined, isLast: boolean, isPicking: boolean): Array<[key: string, action: string]> {
-  // A highlighted suggestion is taken and the focus stays
-  const next: [string, string] = ['enter', isPicking ? 'pick' : isLast ? 'continue' : 'next'];
+/** The answers with the field's answer saved without a trailing / when it is a path */
+function withTrimmedPath(field: VariableFormField, answers: Answers): Answers {
+  const answer = answers[field.name];
+  if (!isPath(field) || typeof answer !== 'string') return answers;
+  const trimmed = withoutTrailingSlash(answer);
+  return trimmed === answer ? answers : { ...answers, [field.name]: trimmed };
+}
+
+function hints(field: VariableFormField | undefined, isLast: boolean, chosen: boolean): Array<[key: string, action: string]> {
+  // A suggestion chosen with the arrows is taken and the focus stays
+  const next: [string, string] = ['enter', chosen ? 'pick' : isLast ? 'continue' : 'next'];
   const cancel: [string, string] = ['ctrl+c', 'cancel'];
   switch (field?.valueType) {
     case VariableValueType.ENUM:
