@@ -19,6 +19,8 @@ import {
   ResourceJson,
   ValidateResponseData,
   ValidateResponseDataSchema,
+  SuggestRequestData,
+  SuggestResponseData,
 } from '@codifycli/schemas';
 
 import { ResourcePlan } from '../entities/plan.js';
@@ -131,6 +133,22 @@ export class Plugin implements IPlugin {
     }
 
     return result.data;
+  }
+
+  /**
+   * Suggestions from the plugin for a parameter being written (installed versions, paths). [] when the plugin doesn't
+   * support them (plugins built before the suggest message) or fails: suggestions are never worth an error.
+   */
+  async suggest(type: string, parameter: string, query: string, parameters: Record<string, unknown>): Promise<string[]> {
+    try {
+      const result = await this.process!.sendMessageForResult('suggest', <SuggestRequestData>{
+        core: { type }, parameter, query, parameters,
+      });
+      const suggestions = (result.data as SuggestResponseData | undefined)?.suggestions;
+      return result.isSuccessful() && Array.isArray(suggestions) ? suggestions.filter((s) => typeof s === 'string') : [];
+    } catch {
+      return [];
+    }
   }
 
   async findInstances(type: string): Promise<FindInstancesResponseData> {

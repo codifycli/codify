@@ -13,7 +13,27 @@ export class ParameterSuggestions {
 
   constructor(private readonly search = DashboardApiClient.searchCompletions) {}
 
-  async get(resourceType: string, parameter: string, query: string, signal?: AbortSignal): Promise<string[]> {
+  /**
+   * @param local Suggestions from the plugin (versions installed on this machine, paths, the other values entered).
+   * They come first and aren't cached, since they depend on what else was entered.
+   */
+  async get(
+    resourceType: string,
+    parameter: string,
+    query: string,
+    signal?: AbortSignal,
+    local?: () => Promise<string[]>,
+  ): Promise<string[]> {
+    const stored = this.stored(resourceType, parameter, query);
+    const fromPlugin = local ? local().catch(() => [] as string[]) : Promise.resolve([] as string[]);
+    const merged = Promise.all([fromPlugin, stored])
+      .then(([first, rest]) => withoutCurrentKeyword([...new Set([...first, ...rest])]));
+
+    return signal ? abortable(merged, signal) : merged;
+  }
+
+  /** The stored completions of the parameter, cached for the run. */
+  private stored(resourceType: string, parameter: string, query: string): Promise<string[]> {
     const key = JSON.stringify([resourceType, parameter, query.toLowerCase()]);
     const cached = this.cache.get(key);
     if (cached) {
@@ -30,7 +50,7 @@ export class ParameterSuggestions {
     }
 
     this.cache.set(key, result);
-    return signal ? abortable(result, signal) : result;
+    return result;
   }
 }
 

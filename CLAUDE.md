@@ -178,6 +178,16 @@ Parent Process              Plugin Process
 - **Plugin Tests**: Use `StubReporter` to avoid UI initialization
 - **VM Tests**: `test` command uses Tart VMs with bind mounts for integration testing
 
+## Suggestions from the plugin
+
+Prompts for top level parameters (`MissingParametersResolver`) get suggestions from two places, merged by
+`ParameterSuggestions`: the plugin (`PluginManager.suggest`, the `suggest` message of `@codifycli/schemas` 2.2: versions
+installed, folders and files under a path, and what depends on the other values entered, which the parameter list
+passes as `parameters`), first and never cached, then the stored completions from the API, cached for the run. Plugins
+without the message just give none. `current` is left out of version lists. The connect server answers the same for the
+dashboard's editor: `POST /suggest { type, parameter, query, parameters }` (`suggest-handler.ts`, capability
+`suggestions`), with one plugin manager started on the first request.
+
 ## Agent Chat (`codify prompt`)
 
 `codify` with no arguments (or `codify prompt [message]`, `--resume`) starts a chat with the Codify agent (`codify-cli-agent`, a Mastra agent in `codify-infrastructure`). Code lives in `src/prompt/`, `src/orchestrators/prompt.tsx` and `src/commands/prompt.ts`.

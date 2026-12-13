@@ -83,11 +83,22 @@ export interface MissingParametersResult {
 /**
  * A missing parameter that is ready to be shown to the user.
  */
+/**
+ * Where suggestions for a top level parameter come from: the stored completions of the parameter, and `local`, which
+ * asks the plugin (versions installed on this machine, paths, the other values being entered).
+ */
+export interface ParameterCompletions {
+  parameter: string;
+  resourceType: string;
+  /** Suggestions from the plugin, given what's typed and the other values of the resource entered so far */
+  local?: (query: string, parameters: Record<string, unknown>) => Promise<string[]>;
+}
+
 export interface MissingParameterPrompt extends MissingParameter {
   /** Readable label. Ex: Node versions, Hosts › #1 › Host name */
   label: string;
   /** Where to look up suggestions for the value (top level parameters of resources with completions) */
-  completions?: { parameter: string; resourceType: string };
+  completions?: ParameterCompletions;
   /** Input should be masked */
   sensitive: boolean;
 }
