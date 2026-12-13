@@ -16,6 +16,7 @@ import { DOTS_SPINNER } from '../../ui/components/progress/spinner.js';
 import type { AgentApi } from '../agent-api.js';
 import type { AgentAuth } from '../auth.js';
 import { getMachineInfo } from '../machine-info.js';
+import { combineHistory, PromptHistoryFile } from '../prompt-history-file.js';
 import type { ToolHost } from '../tool-host.js';
 import { shouldSendToolResults } from './client-tools.js';
 import { formatError, LivePartsView, type MessageData, TranscriptItemView } from './message-view.js';
@@ -158,10 +159,12 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
 
   const showComposer = !isRunning && !busy && !approval && (!question || otherSelected);
 
-  // Up / down browse previous prompts, like a shell. The single-line composer input ignores these keys, and the hook is
-  // inactive whenever a SelectInput (approval, ask_question) owns them.
+  // Up / down browse previous prompts, like a shell: those of earlier sessions (~/.codify/prompt-history, read once
+  // here), then this thread's. The single-line composer input ignores these keys, and the hook is inactive whenever a
+  // SelectInput (approval, ask_question) owns them.
   const composerText = useAuiState((s) => s.composer.text);
-  const history = useMemo(() => promptHistory(messages), [messages]);
+  const [storedHistory] = useState(() => PromptHistoryFile.read());
+  const history = useMemo(() => combineHistory(storedHistory, promptHistory(messages)), [storedHistory, messages]);
   const historyIndex = useRef<HistoryIndex>(null);
   useEffect(() => {
     historyIndex.current = null;
@@ -233,6 +236,11 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
           <ComposerPrimitive.Input
             autoFocus
             placeholder={messages.length === 0 ? 'Describe a change, e.g. "upgrade node to the latest LTS"' : 'Reply…'}
+            onSubmit={(text) => {
+              // Only prompts typed for the agent are kept across sessions, not the free text answer to a question
+              if (!question) PromptHistoryFile.append(text);
+              aui.composer().send();
+            }}
             submitOnEnter
           />
         </Box>
