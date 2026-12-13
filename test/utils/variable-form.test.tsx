@@ -52,13 +52,16 @@ describe('Variable form', () => {
 
     // Every question is there, the first one is focused
     let frame = plain(lastFrame());
-    expect(frame).toContain('Configure  codify.jsonc');
+    // Questions without a default need an answer: a * follows them and the header explains it
+    expect(frame).toContain('Configure  codify.jsonc  * required');
     // The label is the question, the name is shown next to it
-    expect(frame).toContain('◆  What kind of site are you building?  siteType');
+    expect(frame).toContain('◆  What kind of site are you building? *  siteType');
     expect(frame).toContain('Each kind comes with its own tools');
     expect(frame).toContain('● blog   ○ portfolio');
-    expect(frame).toContain('○  projectName  —');
+    expect(frame).toContain('○  projectName *  —');
+    // Questions with a default don't need one
     expect(frame).toContain('◇  useTs  Yes');
+    expect(frame).not.toContain('useTs *');
     // Implicit variables (used without a variable block) are asked as well
     expect(frame).toContain('token');
     // Only asked for portfolios
@@ -77,7 +80,7 @@ describe('Variable form', () => {
     stdin.write('site');
     await tick();
     frame = plain(lastFrame());
-    expect(frame).toContain('◇  What kind of site are you building?  portfolio');
+    expect(frame).toContain('◇  What kind of site are you building? *  portfolio');
     expect(frame).toContain('◆  projectName');
     expect(frame).toContain('site');
     expect(frame).toContain('apiName  site-api');
@@ -90,7 +93,7 @@ describe('Variable form', () => {
     frame = plain(lastFrame());
     expect(frame).toContain('● blog   ○ portfolio');
     expect(frame).not.toContain('cssFramework');
-    expect(frame).toContain('projectName  site');
+    expect(frame).toContain('projectName *  site');
 
     // The token is required: submitting stops on it with an error
     for (let i = 0; i < 8; i++) {
@@ -101,7 +104,7 @@ describe('Variable form', () => {
 
     frame = plain(lastFrame());
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(frame).toContain('▲  token');
+    expect(frame).toContain('▲  token *');
     expect(frame).toContain('A value is required');
 
     stdin.write('secret');
@@ -149,6 +152,28 @@ describe('Variable form', () => {
     await tick();
 
     expect(onSubmit).toHaveBeenCalledWith({ port: '8080', tools: ['kubectl'] });
+  });
+
+  it('marks questions without a default with a red *, and explains it in the header only when there is one', async () => {
+    const required = await formFor([
+      variable({ name: 'projectName', label: 'What is the project called?' }),
+      variable({ name: 'port', valueType: 'number', default: 3000 }),
+      new ResourceConfig({ type: 'a', n: '${{ projectName }}', p: '${{ port }}' }),
+    ]);
+    const first = render(<VariableFormPrompt form={required} onCancel={() => {}} onSubmit={() => {}}/>);
+    await tick();
+    expect(plain(first.lastFrame())).toContain('Configure  codify.jsonc  * required');
+    expect(plain(first.lastFrame())).toContain('What is the project called? *  projectName');
+    expect(plain(first.lastFrame())).toMatch(/◇ {2}port {2}3000/);
+    first.unmount();
+
+    const optional = await formFor([
+      variable({ name: 'port', valueType: 'number', default: 3000 }),
+      new ResourceConfig({ type: 'a', p: '${{ port }}' }),
+    ]);
+    const second = render(<VariableFormPrompt form={optional} onCancel={() => {}} onSubmit={() => {}}/>);
+    await tick();
+    expect(plain(second.lastFrame())).not.toContain('*');
   });
 
   it('cancels with escape', async () => {
@@ -222,7 +247,7 @@ describe('Variable form path suggestions', () => {
     const { stdin, frame, onSubmit } = await setup(directory());
 
     // The type is shown next to the question. An empty answer lists the home folder.
-    expect(frame()).toContain('Where should the project go?  projectDirectory  folder');
+    expect(frame()).toContain('Where should the project go? *  projectDirectory  folder');
     expect(suggestPaths).toHaveBeenLastCalledWith('', { files: false });
     expect(frame()).toContain('│  ~/code/  ~/docs/  ~/projects/');
     expect(frame()).toContain('Tab complete · ←→ choose');
@@ -244,7 +269,7 @@ describe('Variable form path suggestions', () => {
     // Enter without a highlight goes on to the next question, which has no suggestions
     await type(stdin, KEYS.enter);
     await wait();
-    expect(frame()).toContain('◇  Where should the project go?  ~/projects/codify/');
+    expect(frame()).toContain('◇  Where should the project go? *  ~/projects/codify/');
     expect(frame()).not.toContain('Tab complete');
 
     await type(stdin, KEYS.enter);
@@ -293,7 +318,7 @@ describe('Variable form path suggestions', () => {
       new ResourceConfig({ type: 'ssh-add', path: '${{ sshKey }}' }),
     ]);
 
-    expect(frame()).toContain('sshKey  file');
+    expect(frame()).toContain('sshKey *  file');
     expect(frame()).toContain('│  ~/code/  ~/docs/  ~/projects/  ~/notes.txt');
 
     await type(stdin, '~/.ssh/i');

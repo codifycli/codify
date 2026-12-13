@@ -18,11 +18,11 @@ type Answers = Record<string, unknown>;
 /**
  * Asks for all the variables of a file on one screen, in the style of an onboarding wizard:
  *
- *   ╭  Configure  codify.jsonc
+ *   ╭  Configure  codify.jsonc  * required
  *   │
  *   ◇  siteType  blog
  *   │
- *   ◆  What is the project called?  projectName
+ *   ◆  What is the project called? *  projectName
  *   │  Used for the folder of the repository
  *   │  my-site█
  *   │
@@ -31,7 +31,8 @@ type Answers = Record<string, unknown>;
  *   ╰  ↑↓ move · enter next · ctrl+c cancel (esc too)
  *
  * Questions show the label of the variable (or its name). The name is shown next to the focused question: it's the
- * identifier used by the config and --var. Answered fields collapse to one line and can be edited again at any time. Fields appear and disappear as the answers
+ * identifier used by the config and --var. Variables without a default need an answer (see {@link VariableForm.validate}):
+ * their question is followed by a red *, explained in the header, and leaving them empty shows "A value is required". Answered fields collapse to one line and can be edited again at any time. Fields appear and disappear as the answers
  * change their when conditions, and defaults that reference other variables follow the answers.
  *
  * Folder and file variables (valueType directory / file) are typed like text, with the folders (and files) of this
@@ -237,6 +238,7 @@ export function VariableFormPrompt({ form, onSubmit, onCancel, columns: fixedCol
         <Text color={GUTTER}>╭  </Text>
         <Text bold>Configure</Text>
         <Text {...MUTED}>  {form.scope.length > 0 ? `${form.scope.join(' › ')}  ·  ${form.location}` : form.location}</Text>
+        {fields.some(isRequired) && <Text {...MUTED}>  * required</Text>}
       </Text>
       <Gutter/>
 
@@ -317,6 +319,7 @@ function fieldLines({ field, answers, isFocused, cursor, descriptionLimit, error
   add('title', <Text wrap="truncate-end">
     <Text color={markerColor}>{marker}  </Text>
     <Text bold={isFocused} color={isFocused ? ACCENT : undefined}>{field.label ?? field.name}</Text>
+    {isRequired(field) && <Text color='red'> *</Text>}
     {isFocused && field.label && field.label !== field.name && <Text {...MUTED}>  {field.name}</Text>}
     {!isFocused && <Text>  {summary(field, answer)}</Text>}
     {isFocused && field.valueType !== VariableValueType.TEXT && <Text {...MUTED}>  {typeLabel(field)}</Text>}
@@ -497,6 +500,11 @@ function typeLabel(field: VariableFormField): string {
       return '';
     }
   }
+}
+
+/** Variables without a default need an answer, as the form validates them: their question is followed by a red * */
+function isRequired(field: VariableFormField): boolean {
+  return field.default === undefined;
 }
 
 /** Folder and file questions: typed like text, with the paths of this machine suggested */

@@ -77,7 +77,7 @@ describe('ParameterList', () => {
     const frame = lastFrame()!;
 
     expect(frame).toContain('Missing values');
-    expect(frame).toMatch(/git-repositories\.work\s+1 value needed/);
+    expect(frame).toMatch(/git-repositories\.work\s+1 value needed\s+\* required/);
     // Existing values are shown with readable labels, without JSON syntax
     expect(lineContaining(frame, 'Parent directory')).toMatch(/Parent directory\s+~\/work$/);
     expect(frame).not.toContain('"parentDirectory"');
@@ -85,7 +85,9 @@ describe('ParameterList', () => {
 
     // Missing nested values are shown under their parent's label
     expect(lineContaining(frame, 'Host ')).toMatch(/Host\s+github\.com/);
-    expect(lineContaining(frame, 'Port')).toContain('___');
+    // Required and empty: a * after the label, the value is empty like an optional one
+    expect(lineContaining(frame, 'Port')).toMatch(/Port \*\s+·$/);
+    expect(frame).not.toContain('___');
 
     // Existing sensitive values are masked
     expect(lineContaining(frame, 'AWS access key ID')).toContain('********');
@@ -118,9 +120,11 @@ describe('ParameterList', () => {
     expect(panel(lastFrame()!)).toContain('Repositories');
     expect(panel(lastFrame()!)).toContain('Remote repository URLs to clone.');
     expect(panel(lastFrame()!)).toContain('Separate items with spaces');
-    // The form itself only marks empty values
+    // The panel's title marks a required field like the form
+    expect(panel(lastFrame()!)).toMatch(/Repositories \*/);
+    // The form itself only shows that empty values are empty
     expect(form(lastFrame()!)).not.toContain('Remote repository URLs to clone.');
-    expect(lineContaining(form(lastFrame()!), 'Port')).toContain('___');
+    expect(lineContaining(form(lastFrame()!), 'Port')).toMatch(/Port \*\s+·\s*$/);
 
     await type(stdin, KEYS.down);
     expect(panel(lastFrame()!)).not.toContain('Remote repository URLs to clone.');
@@ -143,7 +147,7 @@ describe('ParameterList', () => {
     await type(stdin, 'a b', KEYS.enter, '22', KEYS.enter, 'secret');
     expect(lineContaining(lastFrame()!, 'Repositories')).toContain('a b');
     // Sensitive values are masked
-    expect(lineContaining(lastFrame()!, 'AWS secret access key')).toMatch(/key\s+\*{6}/);
+    expect(lineContaining(lastFrame()!, 'AWS secret access key')).toMatch(/key \*\s+\*{6}/);
     expect(lineContaining(lastFrame()!, 'AWS secret access key')).not.toMatch(/key\s+secret/);
 
     await type(stdin, KEYS.up, KEYS.up, 'x', KEYS.backspace, KEYS.down, KEYS.down, KEYS.enter);
@@ -296,7 +300,40 @@ describe('ParameterList', () => {
     expect(onSubmit).toHaveBeenCalledWith(['', '']);
   });
 
-  it('says a field is optional next to its name in the panel', async () => {
+  it('marks required fields with a * after the label and explains it in the header', async () => {
+    const { stdin, lastFrame, onSubmit } = await setup({
+      resources: [
+        {
+          id: 'git-repository',
+          config: { type: 'git-repository' },
+          fields: [
+            { path: ['repository'], type: 'string' },
+            { path: ['directory'], type: 'string', optional: true },
+          ],
+        },
+        {
+          id: 'homebrew',
+          config: { type: 'homebrew' },
+          fields: [{ path: ['formulae'], type: 'array', itemsType: 'string', optional: true }],
+        },
+      ],
+    });
+
+    // Only the resource with a required field has the legend
+    expect(lineContaining(lastFrame()!, 'git-repository')).toMatch(/git-repository\s+1 value needed\s+\* required$/);
+    expect(lineContaining(lastFrame()!, 'homebrew')).not.toContain('*');
+    // The * follows the label of required fields only, and the labels stay aligned
+    expect(lineContaining(lastFrame()!, 'Repository')).toMatch(/Repository \*/);
+    expect(lineContaining(lastFrame()!, 'Directory')).toMatch(/Directory {5}·$/);
+    expect(lineContaining(lastFrame()!, 'Formulae')).not.toContain('*');
+
+    // Submitting without it still shows the error
+    await type(stdin, KEYS.down, KEYS.down, KEYS.down, KEYS.enter);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(lastFrame()).toContain('A value is required');
+  });
+
+    it('says a field is optional next to its name in the panel', async () => {
     const { lastFrame } = await setup({
       columns: 100,
       resources: [{
@@ -734,7 +771,24 @@ describe('ParameterList groups', () => {
     }],
   };
 
-  it('Adds list items with the add row and finishes the list on an empty item', async () => {
+  it('Marks the required keys of list items, and explains the * when a resource has one', async () => {
+    const { lastFrame, stdin } = await setup({ resources: [aliases, dock] });
+    expect(lineContaining(lastFrame()!, 'aliases')).toContain('* required');
+    expect(lineContaining(lastFrame()!, 'macos-settings')).not.toContain('*');
+    // The list itself is optional
+    expect(lineContaining(lastFrame()!, 'Aliases')).not.toContain('*');
+
+    // Keys that aren't required aren't marked
+    await type(stdin, KEYS.down, KEYS.enter);
+    expect(lineContaining(lastFrame()!, 'Position')).not.toContain('*');
+    expect(lineContaining(lastFrame()!, 'Autohide')).not.toContain('*');
+
+    await type(stdin, KEYS.up, KEYS.up, KEYS.enter);
+    expect(lastFrame()).toMatch(/Alias \*/);
+    expect(lastFrame()).toMatch(/Value \*/);
+  });
+
+    it('Adds list items with the add row and finishes the list on an empty item', async () => {
     const { lastFrame, stdin, onSubmit } = await setup({ resources: [aliases] });
     expect(lastFrame()).toContain('+ Add alias');
 

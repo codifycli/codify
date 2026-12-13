@@ -105,8 +105,8 @@ type Input = {
 }
 
 type Line =
-  | { bold?: boolean; color?: string; dim?: boolean; indent: number; key: string; kind: 'text'; text: string }
-  | { indent: number; key: string; kind: 'header'; label: string; needed: number }
+  | { bold?: boolean; color?: string; dim?: boolean; indent: number; key: string; kind: 'text'; required?: boolean; text: string }
+  | { hasRequired: boolean; indent: number; key: string; kind: 'header'; label: string; needed: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'add'; label: string }
   | { count: number; filled: number; indent: number; key: string; kind: 'more'; open: boolean; resourceIdx: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'group'; label: string; labelWidth: number }
@@ -592,7 +592,7 @@ function HelpPanel(props: { help: FocusedHelp; width: number }) {
   return (
     <>
       <Box flexDirection="column">
-        <Text><Text bold>{help.label}</Text>{help.optional && <Text {...MUTED}>  optional</Text>}</Text>
+        <Text><Text bold>{help.label}</Text>{help.required && <RequiredMark />}{help.optional && <Text {...MUTED}>  optional</Text>}</Text>
         {help.description && <Text {...MUTED}>{wrapWords(help.description, width).join('\n')}</Text>}
       </Box>
       <Text>{wrapWords(help.hint, width).join('\n')}</Text>
@@ -655,13 +655,17 @@ function LineView(props: {
           ? <Text bold {...BADGE}>{` ${line.label} `}</Text>
           : <Text bold {...BADGE_MUTED}>{` ${line.label} `}</Text>}
         {line.needed > 0 && <Text color={WARNING}>{`  ${line.needed} ${line.needed === 1 ? 'value' : 'values'} needed`}</Text>}
+        {line.hasRequired && <Text {...MUTED}>{`  ${REQUIRED_MARK} required`}</Text>}
       </Text>
     );
   }
 
   if (line.kind === 'text') {
     return (
-      <Text bold={line.bold} color={line.color} {...muted(line.dim)}>{'  '}{indent}{line.text}</Text>
+      <Text>
+        <Text bold={line.bold} color={line.color} {...muted(line.dim)}>{'  '}{indent}{line.text}</Text>
+        {line.required && <RequiredMark />}
+      </Text>
     );
   }
 
@@ -710,12 +714,12 @@ function LineView(props: {
     const summary = groupSummary(field, line.fieldIdx, state);
     const closedText = summary
       ? <Text>{summary}</Text>
-      : <EmptyValue description={field.description} error={error} isWide={isWide} optional={field.optional} />;
+      : <EmptyValue description={field.description} isWide={isWide} />;
     return (
       <Box>
         {pointer}
         <Text>{indent}</Text>
-        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{line.label.padEnd(line.labelWidth)}  </Text>
+        <FieldLabel error={error} isFocused={isFocused} label={line.label} required={!field.optional} width={line.labelWidth} />
         <Text {...MUTED}>{isOpen ? '▾' : '▸ '}</Text>
         {isOpen ? null : closedText}
       </Box>
@@ -725,13 +729,13 @@ function LineView(props: {
   const { input } = line;
   const value = state.values[input.key] ?? '';
   const chars = [...(input.sensitive ? '*'.repeat([...value].length) : value)];
-  const emptyText = <EmptyValue description={input.description} error={error} isWide={isWide} optional={input.optional} placeholder={input.placeholder} />;
+  const emptyText = <EmptyValue description={input.description} isWide={isWide} placeholder={input.placeholder} />;
   return (
     <Box>
       {pointer}
       <Text>{indent}</Text>
       <Box flexShrink={0}>
-        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{input.label.padEnd(line.labelWidth)}  </Text>
+        <FieldLabel error={error} isFocused={isFocused} label={input.label} required={!input.optional} width={line.labelWidth} />
       </Box>
       {isFocused
         ? (
@@ -751,27 +755,45 @@ function LineView(props: {
   );
 }
 
+/** Follows the label of a required value (Repository *). The header of a resource with one explains it. */
+const REQUIRED_MARK = '*';
+
+function RequiredMark() {
+  return <Text color="red">{` ${REQUIRED_MARK}`}</Text>;
+}
+
+/** How wide a label is on screen, with the mark of a required value */
+function labelLength(label: string, required: boolean): number {
+  return label.length + (required ? REQUIRED_MARK.length + 1 : 0);
+}
+
+/** A label padded to the width of its column, with a red * after it when the value is required */
+function FieldLabel(props: { error?: string; isFocused: boolean; label: string; required: boolean; width: number }) {
+  const { error, isFocused, label, required, width } = props;
+  return (
+    <Text>
+      <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{label}</Text>
+      {required && <RequiredMark />}
+      {' '.repeat(Math.max(0, width - labelLength(label, required)) + 2)}
+    </Text>
+  );
+}
+
 /**
- * An empty value: required ones are marked. Wide terminals show the description in the panel, narrower ones in place
- * of the value (cut to the line).
+ * An empty value, required or not (required labels have a *, and an error once the form is submitted without them).
+ * Wide terminals show the description in the panel, narrower ones in place of the value (cut to the line).
  */
-function EmptyValue(props: { description?: string; error?: string; isWide: boolean; optional?: boolean; placeholder?: string }) {
-  const { description, error, isWide, optional, placeholder } = props;
+function EmptyValue(props: { description?: string; isWide: boolean; placeholder?: string }) {
+  const { description, isWide, placeholder } = props;
   if (placeholder !== undefined) {
     return <Text {...MUTED} wrap="truncate-end">{placeholder} (default)</Text>;
   }
 
-  const marker = optional ? undefined : <Text color={error ? 'red' : WARNING}>___</Text>;
   if (!isWide && description) {
-    return (
-      <Text wrap="truncate-end">
-        {marker && <>{marker} </>}
-        <Text {...MUTED} italic>{description}</Text>
-      </Text>
-    );
+    return <Text {...MUTED} italic wrap="truncate-end">{description}</Text>;
   }
 
-  return marker ?? <Text {...MUTED}>·</Text>;
+  return <Text {...MUTED}>·</Text>;
 }
 
 function suggestionPrefix(indent: number): number {
@@ -1012,7 +1034,14 @@ function groupSummary(field: ParameterListField, fieldIdx: number, state: FormSt
     .join(' · ');
 }
 
-type FocusedHelp = { description?: string; hint: string; label: string; optional?: boolean };
+type FocusedHelp = {
+  description?: string;
+  hint: string;
+  label: string;
+  optional?: boolean;
+  /** The label has a red * */
+  required?: boolean;
+};
 
 /** What the focused line is and what to do there */
 function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: FormState): FocusedHelp {
@@ -1024,6 +1053,7 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
       description: field.description,
       hint: state.open.has(line.fieldIdx) ? 'Enter to close' : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})`,
       optional: field.optional,
+      required: !field.optional,
     };
   }
 
@@ -1045,6 +1075,7 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
       label: fieldLabel(field),
       description: field.description,
       hint: `Enter to add ${line.label} · an item left empty is removed`,
+      required: !field.optional,
     };
   }
 
@@ -1060,7 +1091,13 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
     hint.push('hidden as you type');
   }
 
-  return { label: input.label, description: input.description, hint: hint.join(' · '), optional: input.optional && !input.item };
+  return {
+    label: input.label,
+    description: input.description,
+    hint: hint.join(' · '),
+    optional: input.optional && !input.item,
+    required: !input.optional,
+  };
 }
 
 function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBack: boolean, isPicking: boolean): Array<[string, string]> {
@@ -1220,6 +1257,7 @@ function layoutResources(resources: ParameterListResource[], state: FormState): 
       indent: 0,
       label: resource.id,
       needed: resource.fields.filter((f) => !f.optional).length,
+      hasRequired: resource.fields.some(hasRequiredValue),
     });
 
     if (resource.requiredBy && resource.requiredBy.length > 0) {
@@ -1299,7 +1337,12 @@ function layoutChildren(value: Record<string, unknown>, path: Array<number | str
     const fieldIdx = context.fieldIdxByPath.get(pathKey([...path, key]));
     return fieldIdx === undefined ? parameterLabel(key) : fieldLabel(context.fields[fieldIdx - context.fieldOffset]);
   });
-  const labelWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...labels.map((l) => l.length)));
+  // Required fields are followed by a *
+  const widths = entries.map(([key], idx) => {
+    const fieldIdx = context.fieldIdxByPath.get(pathKey([...path, key]));
+    return labelLength(labels[idx], fieldIdx !== undefined && !context.fields[fieldIdx - context.fieldOffset].optional);
+  });
+  const labelWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...widths));
 
   for (const [idx, [key, child]] of entries.entries()) {
     const childPath = [...path, key];
@@ -1340,7 +1383,7 @@ function layoutField(
     return;
   }
 
-  const subWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...form.fields.map((sub) => sub.label.length)));
+  const subWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...form.fields.map((sub) => labelLength(sub.label, Boolean(sub.required)))));
   const pushSubs = (item: number, subIndent: number) => {
     for (const sub of form.fields) {
       lines.push({
@@ -1369,6 +1412,7 @@ function layoutField(
     indent,
     text: `${fieldLabel(field)}${field.optional && items.length === 0 ? '  (optional)' : ''}`,
     dim: true,
+    required: !field.optional,
   });
   for (const [position, item] of items.entries()) {
     lines.push({ kind: 'text', key: `${lineKey}-item-${item}`, indent: indent + 1, text: `${form.itemLabel || 'Item'} ${position + 1}`, bold: true });
@@ -1376,6 +1420,15 @@ function layoutField(
   }
 
   lines.push({ kind: 'add', key: `${lineKey}-add`, indent: indent + 1, fieldIdx, label: lowerFirst(form.itemLabel || 'an item') });
+}
+
+/** The field, or a key of its object or list items, is required: its label is followed by a * */
+function hasRequiredValue(field: ParameterListField): boolean {
+  if (!field.optional) {
+    return true;
+  }
+
+  return field.form !== undefined && field.form.kind !== 'keyValue' && field.form.fields.some((sub) => sub.required);
 }
 
 /** Ex: Alias => alias, SSH key => SSH key */
