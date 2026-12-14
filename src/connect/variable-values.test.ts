@@ -35,9 +35,13 @@ describe('Variable values sent by the dashboard', () => {
   });
 
   it('passes the values through a private values file', async () => {
-    expect(await commandEnv({ config: [] }, session)).toBe(process.env);
+    // Without values: the CLI's environment, told the dashboard's terminal has 24-bit color
+    const plain = await commandEnv({ config: [] }, session);
+    expect(plain).toEqual({ ...process.env, COLORTERM: 'truecolor' });
+    expect(plain[PARAMETER_VALUES_FILE_ENV]).toBeUndefined();
 
     const env = await commandEnv({ variables: { token: 'secret' } }, session);
+    expect(env.COLORTERM).toBe('truecolor');
     const file = env[PARAMETER_VALUES_FILE_ENV]!;
     expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({
       parameters: [],
