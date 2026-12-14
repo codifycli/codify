@@ -58,7 +58,13 @@ const hook: Hook.Init = async function (opts) {
   }
 
   const { config } = opts;
-  const binPath = config.binPath ?? config.bin;
+  // Only installed CLIs update themselves. From source (bin/dev.js, the build's help generation) there is no binPath,
+  // and spawning the bare name would update whatever codify is on PATH, or fail with ENOENT when there is none.
+  if (!config.binPath) {
+    return;
+  }
+
+  const { binPath } = config;
   const lastRunFile = path.join(config.cacheDir, 'lastrun');
   const autoUpdateFile = path.join(config.cacheDir, 'autoupdate');
   const autoUpdateLogFile = path.join(config.cacheDir, 'autoupdate.log');
