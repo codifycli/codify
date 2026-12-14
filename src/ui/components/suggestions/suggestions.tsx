@@ -2,22 +2,21 @@ import { Text } from 'ink';
 import React, { useEffect, useRef, useState } from 'react';
 
 import { formatListItem, lastListItem, splitListInput } from '../../../utils/missing-parameters.js';
-import { BADGE, MUTED } from '../../theme.js';
+import { ACCENT, BADGE, MUTED } from '../../theme.js';
 import Spinner from '../progress/spinner.js';
 
 /**
  * Suggestions on one row under a text input, shared by the parameter prompts and the variable form so both complete
- * the same way. Tab completes like a shell:
- * - a single suggestion is filled in and the suggestions for the new value are looked up, so pressing Tab again goes on
- *   (into a folder's contents for paths);
- * - when every suggestion starts with what was typed and they share a longer start, the first Tab fills that in and
- *   looks up again;
- * - otherwise Tab highlights the next suggestion and Shift+Tab the previous one.
+ * the same way. While suggestions are shown one of them is marked (the first by default): it is what Tab takes.
+ * - Tab puts the marked suggestion in the input (in place of the item being typed for lists).
+ * - → and ← move the mark along the row when the cursor is at the end of the value (paging the row). Elsewhere, and ←
+ *   on the first suggestion, they move the cursor.
+ * - Enter puts the marked suggestion in the input and stays there once the mark was moved with the arrows. Otherwise it
+ *   is left to the form (the value stays as typed).
+ * - Typing marks the first suggestion of the new results again.
  *
- * The arrows choose too: → at the end of the value highlights the first suggestion, then →/← move the highlight (← from
- * the first one clears it and puts back what was typed). The highlighted suggestion is put in the input (in place of
- * the item being typed). Enter takes it and stays on the input: the suggestions for the new value are looked up, so a
- * folder shows its contents next. Enter without a highlight is left to the form, and typing clears the highlight.
+ * After a suggestion is put in the input, a folder (ending with /) shows what is in it. Anything else closes the row
+ * until the value is edited again.
  */
 
 const SUGGEST_DEBOUNCE_MS = 120;
@@ -53,11 +52,11 @@ export type Suggestions = {
   before: string;
   /** The item being completed, as it was when the suggestions were looked up */
   query: string;
-  /** The input's value when the suggestions were looked up: put back when the highlight is cleared with ← */
-  value: string;
   items: string[];
-  /** Highlighted suggestion (its value is in the input), -1 when none is */
+  /** The marked suggestion: Tab takes it */
   index: number;
+  /** The mark was moved with the arrows since the value was last edited: Enter takes it too */
+  chosen: boolean;
 }
 
 /** The keys of Ink's useInput this needs */
@@ -74,18 +73,18 @@ export type SuggestionsState = {
   shown?: Suggestions;
   /** The target's suggestions are being looked up */
   isLoading: boolean;
-  /** A suggestion is highlighted (Enter takes it) */
-  isPicking: boolean;
+  /** The mark was moved with the arrows (Enter takes the marked suggestion) */
+  chosen: boolean;
   /** Looks up the suggestions for a value (ex: the value of the input the focus moved to) */
   lookUp: (value: string, isList?: boolean) => void;
   /** Sets what is looked up as it is (ex: the empty first key of a new list item) */
   setQuery: (query: SuggestionQuery) => void;
   /**
-   * Handles Tab, Shift+Tab, ←/→ and Enter while suggestions are shown. Returns false for keys it leaves to the form: Tab
-   * with nothing to complete, Enter without a highlight, ←/→ that move the cursor, everything else.
+   * Handles Tab, ←/→ and Enter while suggestions are shown. Returns false for keys it leaves to the form: Enter when the
+   * mark wasn't moved, ←/→ that move the cursor, Shift+Tab, everything else.
    */
   handleKey: (key: SuggestionKey) => boolean;
-  /** The target's value was typed or deleted: its suggestions are looked up and the highlight is cleared */
+  /** The target's value was typed or deleted: its suggestions are looked up and the first one is marked */
   edited: (value: string) => void;
 }
 
@@ -94,13 +93,14 @@ export type SuggestionsState = {
  * has no suggestions. `initial` is what is looked up first.
  */
 export function useSuggestions(target: SuggestionTarget | undefined, initial: () => SuggestionQuery): SuggestionsState {
-  // What suggestions are looked up for. Changed by typing and moving. Highlighting a suggestion (Tab, Shift+Tab, ←/→)
-  // doesn't change it, so the row stays. It changes when Tab completes (a single suggestion, or the start all of them
-  // share) and when Enter takes the highlighted one: the new value is looked up then.
+  // What suggestions are looked up for. Changed by typing, moving to another input and taking a suggestion. Moving the
+  // mark doesn't change it, so the row stays.
   const [query, setQuery] = useState(initial);
   const [suggestions, setSuggestions] = useState<Suggestions | undefined>();
   // The input whose suggestions are being looked up: a spinner is shown in their place
   const [loadingKey, setLoadingKey] = useState<string | undefined>();
+  // Set when a suggestion that isn't a folder was taken: the next query (its value) is not looked up, so the row closes
+  const skipLookup = useRef(false);
 
   // The latest target, read by lookups without re-running them each time it changes
   const targetRef = useRef(target);
@@ -110,6 +110,11 @@ export function useSuggestions(target: SuggestionTarget | undefined, initial: ()
     setSuggestions(undefined);
     setLoadingKey(undefined);
     const lookup = targetRef.current;
+    if (skipLookup.current) {
+      skipLookup.current = false;
+      return;
+    }
+
     if (!lookup) {
       return;
     }
@@ -121,7 +126,7 @@ export function useSuggestions(target: SuggestionTarget | undefined, initial: ()
       const taken = lookup.isList ? new Set(splitListInput(query.before)) : new Set<string>();
       const shown = items.filter((item) => !taken.has(item)).slice(0, MAX_SUGGESTIONS);
       setSuggestions(shown.length > 0
-        ? { inputKey: lookup.key, before: query.before, query: query.current, value: targetRef.current?.value ?? '', items: shown, index: -1 }
+        ? { inputKey: lookup.key, before: query.before, query: query.current, items: shown, index: 0, chosen: false }
         : undefined);
     };
 
@@ -153,13 +158,29 @@ export function useSuggestions(target: SuggestionTarget | undefined, initial: ()
   }, [target?.key, query.before, query.current]);
 
   const shown = target && suggestions?.inputKey === target.key ? suggestions : undefined;
-  const highlighted = shown && shown.index >= 0 ? shown.items[shown.index] : undefined;
 
-  /** Highlights a suggestion and puts it in the input; -1 clears the highlight and puts back what was typed */
-  const highlight = (current: Suggestions, index: number) => {
-    const newValue = index === -1 ? current.value : completedValue(target!.isList, current.before, current.items[index]);
-    setSuggestions({ ...current, index });
+  /**
+   * Puts the marked suggestion in the input. A folder shows what is in it (the new value is looked up), anything else
+   * closes the row until the value is edited. When the value is what was looked up already, nothing is looked up again.
+   */
+  const take = (current: Suggestions) => {
+    const item = current.items[current.index];
+    const newValue = completedValue(target!.isList, current.before, item);
     target!.setValue(newValue);
+    const newQuery = suggestionQuery(newValue, target!.isList);
+    const isSame = newQuery.before === current.before && newQuery.current === current.query;
+    if (item.endsWith('/')) {
+      if (isSame) setSuggestions({ ...current, index: 0, chosen: false });
+      else setQuery(newQuery);
+      return;
+    }
+
+    if (isSame) {
+      setSuggestions(undefined);
+    } else {
+      skipLookup.current = true;
+      setQuery(newQuery);
+    }
   };
 
   const handleKey = (key: SuggestionKey): boolean => {
@@ -167,68 +188,33 @@ export function useSuggestions(target: SuggestionTarget | undefined, initial: ()
       return false;
     }
 
-    const current = shown;
     if (key.tab) {
-      const count = current.items.length;
-      // A single suggestion is filled in and the new value looked up, so the next Tab goes on (into a folder, for paths).
-      // When it is what was looked up, there is nothing more to complete.
-      if (count === 1) {
-        const [item] = current.items;
-        const newValue = completedValue(target.isList, current.before, item);
-        target.setValue(newValue);
-        if (item === current.query) {
-          setSuggestions({ ...current, index: 0 });
-        } else {
-          setQuery(suggestionQuery(newValue, target.isList));
-        }
-
-        return true;
-      }
-
-      // The first Tab fills in the start every suggestion shares, when it is longer than what was typed
-      const prefix = current.index === -1 && !key.shift ? sharedStart(current.query, current.items) : undefined;
-      if (prefix !== undefined) {
-        const newValue = current.before + (target.isList ? formatPartialListItem(prefix) : prefix);
-        target.setValue(newValue);
-        setQuery(suggestionQuery(newValue, target.isList));
-        return true;
-      }
-
-      highlight(current, key.shift
-        ? (current.index <= 0 ? count - 1 : current.index - 1)
-        : (current.index + 1) % count);
+      if (key.shift) return false;
+      take(shown);
       return true;
     }
 
     if (key.return) {
-      if (highlighted === undefined) {
-        return false;
-      }
-
-      // Enter takes the highlighted suggestion (already in the input) and stays: the new value's suggestions are looked
-      // up, so a folder shows its contents. When that is what was looked up, the highlight is only cleared.
-      const newQuery = suggestionQuery(target.value, target.isList);
-      if (newQuery.before === current.before && newQuery.current === current.query) {
-        setSuggestions({ ...current, index: -1 });
-      } else {
-        setQuery(newQuery);
-      }
-
+      if (!shown.chosen) return false;
+      take(shown);
       return true;
     }
 
-    // The suggestions are on one row: while one is highlighted →/← move the highlight (← from the first one clears it),
-    // and → at the end of the value highlights the first one. Elsewhere the arrows move the cursor.
-    if (key.leftArrow || key.rightArrow) {
-      if (highlighted !== undefined) {
-        highlight(current, key.rightArrow ? Math.min(current.items.length - 1, current.index + 1) : current.index - 1);
+    // The suggestions are on one row: at the end of the value →/← move the mark. Elsewhere, and ← from the first
+    // suggestion, they move the cursor.
+    if ((key.leftArrow || key.rightArrow) && target.cursor === [...target.value].length) {
+      if (key.rightArrow) {
+        setSuggestions({ ...shown, index: Math.min(shown.items.length - 1, shown.index + 1), chosen: true });
         return true;
       }
 
-      if (key.rightArrow && target.cursor === [...target.value].length) {
-        highlight(current, 0);
+      if (shown.index > 0) {
+        setSuggestions({ ...shown, index: shown.index - 1, chosen: true });
         return true;
       }
+
+      // Leaving the row for the text: Enter goes back to moving on
+      if (shown.chosen) setSuggestions({ ...shown, chosen: false });
     }
 
     return false;
@@ -236,14 +222,14 @@ export function useSuggestions(target: SuggestionTarget | undefined, initial: ()
 
   const edited = (value: string) => {
     setQuery(suggestionQuery(value, target?.isList));
-    // Typing clears the highlight
-    if (shown && highlighted !== undefined) setSuggestions({ ...shown, index: -1 });
+    // Typing marks the first suggestion again (until the new ones are shown)
+    if (shown && (shown.index !== 0 || shown.chosen)) setSuggestions({ ...shown, index: 0, chosen: false });
   };
 
   return {
     shown,
     isLoading: Boolean(target && loadingKey === target.key),
-    isPicking: highlighted !== undefined,
+    chosen: Boolean(shown?.chosen),
     lookUp: (value, isList) => setQuery(suggestionQuery(value, isList)),
     setQuery,
     handleKey,
@@ -261,37 +247,24 @@ export function suggestionQuery(value: string, isList?: boolean): SuggestionQuer
   return { before: '', current: value.trim() };
 }
 
+/**
+ * A folder or file path as it is saved: without a trailing / (`~/code/` is `~/code`). `/` stays, `~/` becomes `~`.
+ */
+export function withoutTrailingSlash(value: string): string {
+  if (value === '/' || !value.endsWith('/')) return value;
+  return value.slice(0, -1);
+}
+
+/** Each item of a list of paths without a trailing / (see {@link withoutTrailingSlash}). Unchanged when none has one. */
+export function listWithoutTrailingSlash(value: string): string {
+  const items = splitListInput(value);
+  const trimmed = items.map((item) => withoutTrailingSlash(item));
+  return trimmed.some((item, idx) => item !== items[idx]) ? trimmed.map((item) => formatListItem(item)).join(' ') : value;
+}
+
 /** The value with a suggestion in place of the item being typed (the whole value outside lists) */
 function completedValue(isList: boolean | undefined, before: string, item: string): string {
   return isList ? before + formatListItem(item) : item;
-}
-
-/** An item that is still being typed: quoted when it needs to be, but left open so typing can go on */
-function formatPartialListItem(item: string): string {
-  return /[\s,"']/.test(item) ? `"${item.replaceAll('"', '')}` : item;
-}
-
-/**
- * The start shared by every suggestion, when they all start with what was typed (ignoring case, the suggestion's case
- * is kept) and it is longer than that. Undefined otherwise.
- */
-export function sharedStart(typed: string, items: string[]): string | undefined {
-  if (items.length === 0 || items.some((item) => !item.toLowerCase().startsWith(typed.toLowerCase()))) {
-    return undefined;
-  }
-
-  let prefix = [...items[0]];
-  for (const item of items.slice(1)) {
-    const chars = [...item];
-    let length = 0;
-    while (length < prefix.length && length < chars.length && prefix[length] === chars[length]) {
-      length++;
-    }
-
-    prefix = prefix.slice(0, length);
-  }
-
-  return prefix.length > [...typed].length ? prefix.join('') : undefined;
 }
 
 /**
@@ -329,7 +302,7 @@ export function pageSuggestions(items: string[], width: number): Array<Array<{ i
   return pages;
 }
 
-/** The page of suggestions to show: the one with the highlighted suggestion (Tab and ←/→ page through them) */
+/** The page of suggestions to show: the one with the marked suggestion (←/→ page through them) */
 export function shownPage(shown: Suggestions, width: number): Array<{ idx: number; item: string }> {
   const pages = pageSuggestions(shown.items, width);
   return pages.find((page) => page.some(({ idx }) => idx === shown.index)) ?? pages[0] ?? [];
@@ -344,11 +317,12 @@ function laterLabel(count: number): string {
 }
 
 /**
- * One page of suggestions, after `prefix` spaces. The highlighted one (picked with Tab or ←/→) is shown inverted. Dim
- * counts on each side say how many come before and after the page (Tab, Shift+Tab and ←/→ reach them).
+ * One page of suggestions, after `prefix` spaces. The marked one (what Tab takes) is underlined in the accent color,
+ * and shown as a badge once it was chosen with ←/→ (Enter takes it too). Dim counts on each side say how many come
+ * before and after the page (←/→ reach them).
  */
-export function SuggestionRow(props: { items: Array<{ idx: number; item: string }>; prefix: number; selected: number; total: number }) {
-  const { items, prefix, selected, total } = props;
+export function SuggestionRow(props: { chosen?: boolean; items: Array<{ idx: number; item: string }>; prefix: number; selected: number; total: number }) {
+  const { chosen, items, prefix, selected, total } = props;
   const before = items[0]?.idx ?? 0;
   const after = total - before - items.length;
   return (
@@ -357,7 +331,9 @@ export function SuggestionRow(props: { items: Array<{ idx: number; item: string 
       {before > 0 && <Text {...MUTED}>{earlierLabel(before)}</Text>}
       {items.map(({ idx, item }, i) => (
         <Text key={item}>
-          {idx === selected ? <Text {...BADGE}>{item}</Text> : <Text>{item}</Text>}
+          {idx === selected
+            ? (chosen ? <Text {...BADGE}>{item}</Text> : <Text color={ACCENT} underline>{item}</Text>)
+            : <Text>{item}</Text>}
           {i < items.length - 1 || after > 0 ? '  ' : ''}
         </Text>
       ))}
@@ -367,15 +343,15 @@ export function SuggestionRow(props: { items: Array<{ idx: number; item: string 
 }
 
 /**
- * The keys to pick a suggestion, under the suggestions: Tab completes (or cycles), ←/→ choose one, and Enter takes the
- * highlighted one.
+ * The keys under the suggestions: Tab completes with the marked one, ←/→ choose another, and once one was chosen with
+ * the arrows Enter picks it.
  */
-export function SuggestionKeys(props: { isPicking: boolean; prefix: number }) {
+export function SuggestionKeys(props: { chosen: boolean; prefix: number }) {
   return (
     <Text>
       {' '.repeat(props.prefix)}
       <Text>Tab</Text><Text {...MUTED}> complete · </Text><Text>←→</Text><Text {...MUTED}> choose</Text>
-      {props.isPicking && <><Text {...MUTED}> · </Text><Text>Enter</Text><Text {...MUTED}> pick</Text></>}
+      {props.chosen && <><Text {...MUTED}> · </Text><Text>Enter</Text><Text {...MUTED}> pick</Text></>}
     </Text>
   );
 }

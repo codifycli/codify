@@ -15,11 +15,13 @@ import {
   SuggestionTarget,
   shownPage,
   suggestionQuery as querySuggestions,
+  listWithoutTrailingSlash,
   useSuggestions,
+  withoutTrailingSlash,
 } from '../suggestions/suggestions.js';
 import { withEnter } from '../widgets/enter-key.js';
 
-export { pageSuggestions, sharedStart } from '../suggestions/suggestions.js';
+export { pageSuggestions } from '../suggestions/suggestions.js';
 
 export type ParameterListField = {
   /** Location of the value inside the resource. Strings are object keys, numbers are array indices. */
@@ -51,6 +53,11 @@ export type ParameterListField = {
   more?: boolean;
   /** Shown in place of an empty value (ex: the default) */
   placeholder?: string;
+  /**
+   * The value (each item for lists) is a folder or file path: a trailing / is dropped when the field is left and on
+   * submit (`~/code/` is saved as `~/code`).
+   */
+  isPath?: boolean;
 }
 
 export type ParameterListResource = {
@@ -98,6 +105,8 @@ type Input = {
   enum?: string[];
   keyValue?: boolean;
   placeholder?: string;
+  /** A folder or file path (see {@link ParameterListField.isPath}) */
+  isPath?: boolean;
   /** Set for top level fields: their suggestions are looked up */
   field?: ParameterListField;
   /** Set for the keys of a list item */
@@ -105,8 +114,8 @@ type Input = {
 }
 
 type Line =
-  | { bold?: boolean; color?: string; dim?: boolean; indent: number; key: string; kind: 'text'; text: string }
-  | { indent: number; key: string; kind: 'header'; label: string; needed: number }
+  | { bold?: boolean; color?: string; dim?: boolean; indent: number; key: string; kind: 'text'; required?: boolean; text: string }
+  | { hasRequired: boolean; indent: number; key: string; kind: 'header'; label: string; needed: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'add'; label: string }
   | { count: number; filled: number; indent: number; key: string; kind: 'more'; open: boolean; resourceIdx: number }
   | { fieldIdx: number; indent: number; key: string; kind: 'group'; label: string; labelWidth: number }
@@ -147,17 +156,12 @@ export const PANEL_MIN_COLUMNS = 100;
  * Submit row at the end submits. Esc closes the group or "More options" the focus is in, Ctrl+C cancels. Lists are
  * typed with spaces between the items (`git jq`).
  *
- * Fields with completions or allowed values show suggestions on one row under the field. Tab completes like a shell:
- * - a single suggestion is filled in and the suggestions for the new value are looked up, so pressing Tab again goes on
- *   (into a folder's contents for paths);
- * - when every suggestion starts with what was typed and they share a longer start, the first Tab fills that in and
- *   looks up again;
- * - otherwise Tab highlights the next suggestion and Shift+Tab the previous one.
- *
- * The arrows choose too: → at the end of the value highlights the first suggestion, then →/← move the highlight (← from
- * the first one clears it and puts back what was typed). The highlighted suggestion is put in the field (in place of
- * the item being typed). Enter takes it and stays on the field: the suggestions for the new value are looked up, so a
- * folder shows its contents next. Enter without a highlight goes to the next field, and typing clears the highlight.
+ * Fields with completions or allowed values show suggestions on one row under the field, the first one marked. Tab
+ * puts the marked suggestion in the field (in place of the item being typed for lists). → and ← at the end of the value
+ * move the mark along the row (elsewhere they move the cursor), and once the mark was moved Enter takes it too and stays
+ * on the field. Enter without moving the mark keeps what was typed and goes to the next field. Typing marks the first
+ * suggestion again. A folder (ending with /) that was put in the field shows what is in it; anything else closes the
+ * row until the value is edited. Path fields ({@link ParameterListField.isPath}) drop a trailing / when they are left.
  *
  * Terminals of {@link PANEL_MIN_COLUMNS} columns or more show the focused field's description and what to type in a
  * panel on the right. Narrower ones show each empty field's description in place of its value, and what to type in the
@@ -237,6 +241,12 @@ export function ParameterList(props: ParameterListProps) {
 
   /** Moves the focus. Leaving a list item that is still empty removes it. */
   const focusLine = (target: FocusableLine | undefined) => {
+    // Paths are saved without a trailing /
+    if (input?.isPath && target?.key !== focused?.key) {
+      const trimmed = trimmedPath(input, value);
+      if (trimmed !== value) setValue(input.key, trimmed, [...trimmed].length);
+    }
+
     const left = input?.item;
     const isSameItem = target?.kind === 'input' && target.input.item?.id === left?.id && target.input.item?.fieldIdx === left?.fieldIdx;
     if (left && !isSameItem && isItemEmpty(fields[left.fieldIdx], left.fieldIdx, left.id, state.values)) {
@@ -251,7 +261,14 @@ export function ParameterList(props: ParameterListProps) {
   };
 
   const submit = () => {
-    const allErrors = validateForm(fields, state);
+    // Paths are saved without a trailing /
+    const values = withTrimmedPaths(fields, state.values);
+    if (values !== state.values) {
+      setState((prev) => ({ ...prev, values: withTrimmedPaths(fields, prev.values) }));
+    }
+
+    const current = { ...state, values };
+    const allErrors = validateForm(fields, current);
     if (Object.values(allErrors).some(Boolean)) {
       setErrors(allErrors);
       // Errors inside a closed group: open it to show them
@@ -278,7 +295,7 @@ export function ParameterList(props: ParameterListProps) {
       return;
     }
 
-    onSubmit(fields.map((field, idx) => fieldValue(field, idx, state)));
+    onSubmit(fields.map((field, idx) => fieldValue(field, idx, current)));
   };
 
   /** Closes the group or "More options" the focus is in (or on), and focuses its row */
@@ -462,16 +479,16 @@ export function ParameterList(props: ParameterListProps) {
         const inserted = [...typed];
         const newValue = [...chars.slice(0, cursor), ...inserted, ...chars.slice(cursor)].join('');
         setValue(input.key, newValue, cursor + inserted.length);
-        // Looks up the new value and clears the highlight
+        // Looks up the new value and marks its first suggestion
         suggestions.edited(newValue);
       }
     }
   });
 
   // The focused line shows its suggestions (and the keys to pick one) and its error right below it
-  const { shown, isPicking, isLoading } = suggestions;
+  const { shown, chosen, isLoading } = suggestions;
   const focusedIndent = (lines.find((l) => l.key === focused?.key)?.indent ?? 0) + 1;
-  // Tab and ←/→ page through the suggestions: the row shows the page of the highlighted one
+  // ←/→ page through the suggestions: the row shows the page of the marked one
   const suggestionPage = shown ? shownPage(shown, suggestionRowWidth(formWidth, focusedIndent)) : [];
   const suggestionRows = suggestionPage.length > 0 ? [suggestionPage] : [];
   const shownLines = lines.flatMap((line): Line[] => {
@@ -497,7 +514,7 @@ export function ParameterList(props: ParameterListProps) {
   const focusedLine = shownLines.findIndex((l) => l.key === focused?.key);
   const activeHeader = headerOf(shownLines, Math.max(0, focusedLine));
   const help = focused ? focusedHelp(focused, fields, state) : undefined;
-  const hints = keyHints(focused, state, Boolean(escapeTarget), isPicking);
+  const hints = keyHints(focused, state, Boolean(escapeTarget), chosen);
 
   // The form gets the rows the title, subtitle and key hints leave (they can wrap), and the "more lines" rows
   const hintText = `${!isWide && help ? `${help.optional ? 'optional · ' : ''}${help.hint} · ` : ''}${hints.map(([key, action]) => `${key} ${action}`).join(' · ')}`;
@@ -517,11 +534,11 @@ export function ParameterList(props: ParameterListProps) {
 
         const row = /-suggestions-(\d+)$/.exec(line.key);
         if (row && shown) {
-          return <SuggestionRow items={suggestionRows[Number(row[1])] ?? []} key={line.key} prefix={suggestionPrefix(line.indent)} selected={shown.index} total={shown.items.length} />;
+          return <SuggestionRow chosen={chosen} items={suggestionRows[Number(row[1])] ?? []} key={line.key} prefix={suggestionPrefix(line.indent)} selected={shown.index} total={shown.items.length} />;
         }
 
         if (line.key.endsWith('-suggestion-keys')) {
-          return <SuggestionKeys isPicking={isPicking} key={line.key} prefix={suggestionPrefix(line.indent)} />;
+          return <SuggestionKeys chosen={chosen} key={line.key} prefix={suggestionPrefix(line.indent)} />;
         }
 
         return (
@@ -592,7 +609,7 @@ function HelpPanel(props: { help: FocusedHelp; width: number }) {
   return (
     <>
       <Box flexDirection="column">
-        <Text><Text bold>{help.label}</Text>{help.optional && <Text {...MUTED}>  optional</Text>}</Text>
+        <Text><Text bold>{help.label}</Text>{help.required && <RequiredMark />}{help.optional && <Text {...MUTED}>  optional</Text>}</Text>
         {help.description && <Text {...MUTED}>{wrapWords(help.description, width).join('\n')}</Text>}
       </Box>
       <Text>{wrapWords(help.hint, width).join('\n')}</Text>
@@ -655,13 +672,17 @@ function LineView(props: {
           ? <Text bold {...BADGE}>{` ${line.label} `}</Text>
           : <Text bold {...BADGE_MUTED}>{` ${line.label} `}</Text>}
         {line.needed > 0 && <Text color={WARNING}>{`  ${line.needed} ${line.needed === 1 ? 'value' : 'values'} needed`}</Text>}
+        {line.hasRequired && <Text {...MUTED}>{`  ${REQUIRED_MARK} required`}</Text>}
       </Text>
     );
   }
 
   if (line.kind === 'text') {
     return (
-      <Text bold={line.bold} color={line.color} {...muted(line.dim)}>{'  '}{indent}{line.text}</Text>
+      <Text>
+        <Text bold={line.bold} color={line.color} {...muted(line.dim)}>{'  '}{indent}{line.text}</Text>
+        {line.required && <RequiredMark />}
+      </Text>
     );
   }
 
@@ -710,12 +731,12 @@ function LineView(props: {
     const summary = groupSummary(field, line.fieldIdx, state);
     const closedText = summary
       ? <Text>{summary}</Text>
-      : <EmptyValue description={field.description} error={error} isWide={isWide} optional={field.optional} />;
+      : <EmptyValue description={field.description} isWide={isWide} />;
     return (
       <Box>
         {pointer}
         <Text>{indent}</Text>
-        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{line.label.padEnd(line.labelWidth)}  </Text>
+        <FieldLabel error={error} isFocused={isFocused} label={line.label} required={!field.optional} width={line.labelWidth} />
         <Text {...MUTED}>{isOpen ? '▾' : '▸ '}</Text>
         {isOpen ? null : closedText}
       </Box>
@@ -725,13 +746,13 @@ function LineView(props: {
   const { input } = line;
   const value = state.values[input.key] ?? '';
   const chars = [...(input.sensitive ? '*'.repeat([...value].length) : value)];
-  const emptyText = <EmptyValue description={input.description} error={error} isWide={isWide} optional={input.optional} placeholder={input.placeholder} />;
+  const emptyText = <EmptyValue description={input.description} isWide={isWide} placeholder={input.placeholder} />;
   return (
     <Box>
       {pointer}
       <Text>{indent}</Text>
       <Box flexShrink={0}>
-        <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{input.label.padEnd(line.labelWidth)}  </Text>
+        <FieldLabel error={error} isFocused={isFocused} label={input.label} required={!input.optional} width={line.labelWidth} />
       </Box>
       {isFocused
         ? (
@@ -751,27 +772,45 @@ function LineView(props: {
   );
 }
 
+/** Follows the label of a required value (Repository *). The header of a resource with one explains it. */
+const REQUIRED_MARK = '*';
+
+function RequiredMark() {
+  return <Text color="red">{` ${REQUIRED_MARK}`}</Text>;
+}
+
+/** How wide a label is on screen, with the mark of a required value */
+function labelLength(label: string, required: boolean): number {
+  return label.length + (required ? REQUIRED_MARK.length + 1 : 0);
+}
+
+/** A label padded to the width of its column, with a red * after it when the value is required */
+function FieldLabel(props: { error?: string; isFocused: boolean; label: string; required: boolean; width: number }) {
+  const { error, isFocused, label, required, width } = props;
+  return (
+    <Text>
+      <Text bold={isFocused} color={error ? 'red' : (isFocused ? ACCENT : undefined)}>{label}</Text>
+      {required && <RequiredMark />}
+      {' '.repeat(Math.max(0, width - labelLength(label, required)) + 2)}
+    </Text>
+  );
+}
+
 /**
- * An empty value: required ones are marked. Wide terminals show the description in the panel, narrower ones in place
- * of the value (cut to the line).
+ * An empty value, required or not (required labels have a *, and an error once the form is submitted without them).
+ * Wide terminals show the description in the panel, narrower ones in place of the value (cut to the line).
  */
-function EmptyValue(props: { description?: string; error?: string; isWide: boolean; optional?: boolean; placeholder?: string }) {
-  const { description, error, isWide, optional, placeholder } = props;
+function EmptyValue(props: { description?: string; isWide: boolean; placeholder?: string }) {
+  const { description, isWide, placeholder } = props;
   if (placeholder !== undefined) {
     return <Text {...MUTED} wrap="truncate-end">{placeholder} (default)</Text>;
   }
 
-  const marker = optional ? undefined : <Text color={error ? 'red' : WARNING}>___</Text>;
   if (!isWide && description) {
-    return (
-      <Text wrap="truncate-end">
-        {marker && <>{marker} </>}
-        <Text {...MUTED} italic>{description}</Text>
-      </Text>
-    );
+    return <Text {...MUTED} italic wrap="truncate-end">{description}</Text>;
   }
 
-  return marker ?? <Text {...MUTED}>·</Text>;
+  return <Text {...MUTED}>·</Text>;
 }
 
 function suggestionPrefix(indent: number): number {
@@ -862,6 +901,7 @@ function fieldInput(field: ParameterListField, fieldIdx: number): Input {
     enum: field.enum ?? (field.type === 'boolean' ? ['yes', 'no'] : undefined),
     keyValue: field.form?.kind === 'keyValue',
     placeholder: field.placeholder,
+    isPath: field.isPath,
     field,
   };
 }
@@ -973,6 +1013,24 @@ function validateInput(input: Input, value: string): string | undefined {
   return undefined;
 }
 
+/** A path field's value as it is saved: without a trailing / (on each item for lists) */
+function trimmedPath(input: Input, value: string): string {
+  return input.type === 'array' ? listWithoutTrailingSlash(value) : withoutTrailingSlash(value);
+}
+
+/** The values with the trailing / of every path field dropped. The same object when nothing changed. */
+function withTrimmedPaths(fields: ParameterListField[], values: Record<string, string>): Record<string, string> {
+  let result = values;
+  for (const [idx, field] of fields.entries()) {
+    const key = fieldKey(idx);
+    if (!field.isPath || field.form || values[key] === undefined) continue;
+    const trimmed = trimmedPath(fieldInput(field, idx), values[key]);
+    if (trimmed !== values[key]) result = { ...result, [key]: trimmed };
+  }
+
+  return result;
+}
+
 /** Inputs with allowed values, or completions (and a way to look them up), for text or lists of text, that aren't secret */
 function canHaveSuggestions(input: Input, canLookUp: boolean): boolean {
   if (input.sensitive || input.keyValue || !(input.enum || (canLookUp && input.field?.completions))) {
@@ -1012,7 +1070,14 @@ function groupSummary(field: ParameterListField, fieldIdx: number, state: FormSt
     .join(' · ');
 }
 
-type FocusedHelp = { description?: string; hint: string; label: string; optional?: boolean };
+type FocusedHelp = {
+  description?: string;
+  hint: string;
+  label: string;
+  optional?: boolean;
+  /** The label has a red * */
+  required?: boolean;
+};
 
 /** What the focused line is and what to do there */
 function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: FormState): FocusedHelp {
@@ -1024,6 +1089,7 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
       description: field.description,
       hint: state.open.has(line.fieldIdx) ? 'Enter to close' : `Enter to open (${count} ${count === 1 ? 'setting' : 'settings'})`,
       optional: field.optional,
+      required: !field.optional,
     };
   }
 
@@ -1045,6 +1111,7 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
       label: fieldLabel(field),
       description: field.description,
       hint: `Enter to add ${line.label} · an item left empty is removed`,
+      required: !field.optional,
     };
   }
 
@@ -1060,10 +1127,16 @@ function focusedHelp(line: FocusableLine, fields: ParameterListField[], state: F
     hint.push('hidden as you type');
   }
 
-  return { label: input.label, description: input.description, hint: hint.join(' · '), optional: input.optional && !input.item };
+  return {
+    label: input.label,
+    description: input.description,
+    hint: hint.join(' · '),
+    optional: input.optional && !input.item,
+    required: !input.optional,
+  };
 }
 
-function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBack: boolean, isPicking: boolean): Array<[string, string]> {
+function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBack: boolean, chosen: boolean): Array<[string, string]> {
   const hints: Array<[string, string]> = [['↑↓', 'move']];
   if (focused?.kind === 'more') {
     hints.push(focused.open ? ['←', 'hide'] : ['→', 'show']);
@@ -1073,8 +1146,8 @@ function keyHints(focused: FocusableLine | undefined, state: FormState, canGoBac
     : focused?.kind === 'group' ? (state.open.has(focused.fieldIdx) ? 'close' : 'open')
       : focused?.kind === 'add' ? 'add'
         : focused?.kind === 'more' ? (focused.open ? 'hide' : 'show')
-          // A highlighted suggestion is taken and the focus stays
-          : isPicking ? 'pick' : 'next';
+          // A suggestion chosen with the arrows is taken and the focus stays
+          : chosen ? 'pick' : 'next';
   hints.push(['enter', enter]);
   if (canGoBack) {
     hints.push(['esc', 'back']);
@@ -1220,6 +1293,7 @@ function layoutResources(resources: ParameterListResource[], state: FormState): 
       indent: 0,
       label: resource.id,
       needed: resource.fields.filter((f) => !f.optional).length,
+      hasRequired: resource.fields.some(hasRequiredValue),
     });
 
     if (resource.requiredBy && resource.requiredBy.length > 0) {
@@ -1299,7 +1373,12 @@ function layoutChildren(value: Record<string, unknown>, path: Array<number | str
     const fieldIdx = context.fieldIdxByPath.get(pathKey([...path, key]));
     return fieldIdx === undefined ? parameterLabel(key) : fieldLabel(context.fields[fieldIdx - context.fieldOffset]);
   });
-  const labelWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...labels.map((l) => l.length)));
+  // Required fields are followed by a *
+  const widths = entries.map(([key], idx) => {
+    const fieldIdx = context.fieldIdxByPath.get(pathKey([...path, key]));
+    return labelLength(labels[idx], fieldIdx !== undefined && !context.fields[fieldIdx - context.fieldOffset].optional);
+  });
+  const labelWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...widths));
 
   for (const [idx, [key, child]] of entries.entries()) {
     const childPath = [...path, key];
@@ -1340,7 +1419,7 @@ function layoutField(
     return;
   }
 
-  const subWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...form.fields.map((sub) => sub.label.length)));
+  const subWidth = Math.min(MAX_LABEL_WIDTH, Math.max(0, ...form.fields.map((sub) => labelLength(sub.label, Boolean(sub.required)))));
   const pushSubs = (item: number, subIndent: number) => {
     for (const sub of form.fields) {
       lines.push({
@@ -1369,6 +1448,7 @@ function layoutField(
     indent,
     text: `${fieldLabel(field)}${field.optional && items.length === 0 ? '  (optional)' : ''}`,
     dim: true,
+    required: !field.optional,
   });
   for (const [position, item] of items.entries()) {
     lines.push({ kind: 'text', key: `${lineKey}-item-${item}`, indent: indent + 1, text: `${form.itemLabel || 'Item'} ${position + 1}`, bold: true });
@@ -1376,6 +1456,15 @@ function layoutField(
   }
 
   lines.push({ kind: 'add', key: `${lineKey}-add`, indent: indent + 1, fieldIdx, label: lowerFirst(form.itemLabel || 'an item') });
+}
+
+/** The field, or a key of its object or list items, is required: its label is followed by a * */
+function hasRequiredValue(field: ParameterListField): boolean {
+  if (!field.optional) {
+    return true;
+  }
+
+  return field.form !== undefined && field.form.kind !== 'keyValue' && field.form.fields.some((sub) => sub.required);
 }
 
 /** Ex: Alias => alias, SSH key => SSH key */

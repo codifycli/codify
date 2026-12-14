@@ -52,13 +52,16 @@ describe('Variable form', () => {
 
     // Every question is there, the first one is focused
     let frame = plain(lastFrame());
-    expect(frame).toContain('Configure  codify.jsonc');
+    // Questions without a default need an answer: a * follows them and the header explains it
+    expect(frame).toContain('Configure  codify.jsonc  * required');
     // The label is the question, the name is shown next to it
-    expect(frame).toContain('◆  What kind of site are you building?  siteType');
+    expect(frame).toContain('◆  What kind of site are you building? *  siteType');
     expect(frame).toContain('Each kind comes with its own tools');
     expect(frame).toContain('● blog   ○ portfolio');
-    expect(frame).toContain('○  projectName  —');
+    expect(frame).toContain('○  projectName *  —');
+    // Questions with a default don't need one
     expect(frame).toContain('◇  useTs  Yes');
+    expect(frame).not.toContain('useTs *');
     // Implicit variables (used without a variable block) are asked as well
     expect(frame).toContain('token');
     // Only asked for portfolios
@@ -77,7 +80,7 @@ describe('Variable form', () => {
     stdin.write('site');
     await tick();
     frame = plain(lastFrame());
-    expect(frame).toContain('◇  What kind of site are you building?  portfolio');
+    expect(frame).toContain('◇  What kind of site are you building? *  portfolio');
     expect(frame).toContain('◆  projectName');
     expect(frame).toContain('site');
     expect(frame).toContain('apiName  site-api');
@@ -90,7 +93,7 @@ describe('Variable form', () => {
     frame = plain(lastFrame());
     expect(frame).toContain('● blog   ○ portfolio');
     expect(frame).not.toContain('cssFramework');
-    expect(frame).toContain('projectName  site');
+    expect(frame).toContain('projectName *  site');
 
     // The token is required: submitting stops on it with an error
     for (let i = 0; i < 8; i++) {
@@ -101,7 +104,7 @@ describe('Variable form', () => {
 
     frame = plain(lastFrame());
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(frame).toContain('▲  token');
+    expect(frame).toContain('▲  token *');
     expect(frame).toContain('A value is required');
 
     stdin.write('secret');
@@ -151,6 +154,28 @@ describe('Variable form', () => {
     expect(onSubmit).toHaveBeenCalledWith({ port: '8080', tools: ['kubectl'] });
   });
 
+  it('marks questions without a default with a red *, and explains it in the header only when there is one', async () => {
+    const required = await formFor([
+      variable({ name: 'projectName', label: 'What is the project called?' }),
+      variable({ name: 'port', valueType: 'number', default: 3000 }),
+      new ResourceConfig({ type: 'a', n: '${{ projectName }}', p: '${{ port }}' }),
+    ]);
+    const first = render(<VariableFormPrompt form={required} onCancel={() => {}} onSubmit={() => {}}/>);
+    await tick();
+    expect(plain(first.lastFrame())).toContain('Configure  codify.jsonc  * required');
+    expect(plain(first.lastFrame())).toContain('What is the project called? *  projectName');
+    expect(plain(first.lastFrame())).toMatch(/◇ {2}port {2}3000/);
+    first.unmount();
+
+    const optional = await formFor([
+      variable({ name: 'port', valueType: 'number', default: 3000 }),
+      new ResourceConfig({ type: 'a', p: '${{ port }}' }),
+    ]);
+    const second = render(<VariableFormPrompt form={optional} onCancel={() => {}} onSubmit={() => {}}/>);
+    await tick();
+    expect(plain(second.lastFrame())).not.toContain('*');
+  });
+
   it('cancels with escape', async () => {
     const form = await formFor([variable({ name: 'a' }), new ResourceConfig({ type: 'x', p: '${{ a }}' })]);
     const onCancel = vi.fn();
@@ -183,7 +208,7 @@ describe('Variable form path suggestions', () => {
   });
   // Lookups wait a little after typing stops
   const wait = () => new Promise((resolve) => setTimeout(resolve, 250));
-  const KEYS = { ...KEY, tab: '\t', shiftTab: '\u001B[Z' };
+  const KEYS = { ...KEY, tab: '\t' };
 
   async function setup(declarations: unknown[]) {
     const form = await formFor(declarations);
@@ -218,14 +243,15 @@ describe('Variable form path suggestions', () => {
     suggestPaths.mockClear();
   });
 
-  it('suggests folders under a folder question and fills in a single one with Tab, so Tab keeps going down', async () => {
+  it('suggests folders under a folder question and takes the marked one with Tab, so Tab keeps going down', async () => {
     const { stdin, frame, onSubmit } = await setup(directory());
 
     // The type is shown next to the question. An empty answer lists the home folder.
-    expect(frame()).toContain('Where should the project go?  projectDirectory  folder');
+    expect(frame()).toContain('Where should the project go? *  projectDirectory  folder');
     expect(suggestPaths).toHaveBeenLastCalledWith('', { files: false });
     expect(frame()).toContain('│  ~/code/  ~/docs/  ~/projects/');
     expect(frame()).toContain('Tab complete · ←→ choose');
+    expect(frame()).toContain('enter next');
 
     await type(stdin, '~/pro');
     await wait();
@@ -241,80 +267,76 @@ describe('Variable form path suggestions', () => {
     await wait();
     expect(lineAfter(frame(), '│  ~/projects/codify/')).toContain('~/projects/codify/src/  ~/projects/codify/test/');
 
-    // Enter without a highlight goes on to the next question, which has no suggestions
+    // Enter without the arrows goes on to the next question, which has no suggestions. The folder loses its /.
     await type(stdin, KEYS.enter);
     await wait();
-    expect(frame()).toContain('◇  Where should the project go?  ~/projects/codify/');
+    expect(frame()).toContain('◇  Where should the project go? *  ~/projects/codify');
+    expect(frame()).not.toContain('~/projects/codify/');
     expect(frame()).not.toContain('Tab complete');
 
     await type(stdin, KEYS.enter);
-    expect(onSubmit).toHaveBeenCalledWith({ projectDirectory: '~/projects/codify/' });
+    expect(onSubmit).toHaveBeenCalledWith({ projectDirectory: '~/projects/codify' });
   });
 
-  it('highlights with →, moves with ←/→, and takes the highlighted folder with Enter to show what is in it', async () => {
+  it('moves the mark with ←/→ and takes the chosen folder with Enter to show what is in it', async () => {
     const { stdin, frame, onSubmit } = await setup(directory());
 
     await type(stdin, '~/');
     await wait();
     await type(stdin, KEYS.right);
-    expect(frame()).toContain('│  ~/code/');
+    // Moving the mark doesn't change the answer
+    expect(lineAfter(frame(), 'Where should the project go?')).toMatch(/│ {2}~\/$/);
     expect(frame()).toContain('Enter pick');
     expect(frame()).toContain('enter pick');
 
     await type(stdin, KEYS.right, KEYS.right);
-    expect(frame()).toContain('│  ~/projects/');
-    // The last one stays highlighted
-    await type(stdin, KEYS.right);
-    expect(frame()).toContain('│  ~/projects/');
-
+    // The last one stays marked, ← goes back one
     await type(stdin, KEYS.left);
-    expect(frame()).toContain('│  ~/docs/');
-    await type(stdin, KEYS.left, KEYS.left);
-    // ← from the first one puts back what was typed
-    expect(frame()).not.toContain('Enter pick');
-    expect(lineAfter(frame(), 'Where should the project go?')).toMatch(/│ {2}~\/$/);
 
-    await type(stdin, KEYS.right, KEYS.enter);
+    await type(stdin, KEYS.enter);
     await wait();
     // Enter took it and stayed: the folder's contents are shown
     expect(onSubmit).not.toHaveBeenCalled();
     expect(frame()).toContain('◆  Where should the project go?');
-    expect(suggestPaths).toHaveBeenLastCalledWith('~/code/', { files: false });
-    expect(lineAfter(frame(), '│  ~/code/')).toContain('~/code/api/  ~/code/web/');
+    expect(frame()).toContain('│  ~/docs/');
+    expect(suggestPaths).toHaveBeenLastCalledWith('~/docs/', { files: false });
     expect(frame()).not.toContain('Enter pick');
 
     await type(stdin, KEYS.enter, KEYS.enter);
-    expect(onSubmit).toHaveBeenCalledWith({ projectDirectory: '~/code/' });
+    expect(onSubmit).toHaveBeenCalledWith({ projectDirectory: '~/docs' });
   });
 
-  it('suggests files for file questions, fills in the start they share, cycles back with Shift+Tab and clears the highlight when typing', async () => {
+  it('suggests files for file questions, closes the row after taking a file and marks the first one again when typing', async () => {
     const { stdin, frame } = await setup([
       variable({ name: 'sshKey', valueType: 'file' }),
       new ResourceConfig({ type: 'ssh-add', path: '${{ sshKey }}' }),
     ]);
 
-    expect(frame()).toContain('sshKey  file');
+    expect(frame()).toContain('sshKey *  file');
     expect(frame()).toContain('│  ~/code/  ~/docs/  ~/projects/  ~/notes.txt');
 
     await type(stdin, '~/.ssh/i');
     await wait();
     expect(suggestPaths).toHaveBeenLastCalledWith('~/.ssh/i', { files: true });
+    await type(stdin, KEYS.right);
+    expect(frame()).toContain('Enter pick');
+    // Typing marks the first one again
+    await type(stdin, 'd');
+    expect(frame()).not.toContain('Enter pick');
+    await wait();
+
+    const calls = suggestPaths.mock.calls.length;
     await type(stdin, KEYS.tab);
     await wait();
     expect(frame()).toMatch(/│ {2}~\/\.ssh\/id_ed25519$/m);
-
-    // Nothing longer is shared now: Tab and Shift+Tab cycle
-    await type(stdin, KEYS.shiftTab);
-    expect(frame()).toContain('│  ~/.ssh/id_ed25519.pub');
-    await type(stdin, KEYS.backspace, KEYS.backspace, KEYS.backspace, KEYS.backspace);
-    expect(frame()).toMatch(/│ {2}~\/\.ssh\/id_ed25519$/m);
-    expect(frame()).not.toContain('Enter pick');
+    expect(frame()).not.toContain('Tab complete');
+    expect(suggestPaths).toHaveBeenCalledTimes(calls);
   });
 
-  it('moves on with Tab when there is nothing to complete, and shows no suggestions for text questions', async () => {
+  it('moves on with Tab when no suggestions are shown, and shows no suggestions for text questions', async () => {
     const { stdin, frame, onSubmit } = await setup([
       variable({ name: 'projectDirectory', valueType: 'directory' }),
-      variable({ name: 'projectName', default: 'site' }),
+      variable({ name: 'projectName', default: 'site/' }),
       new ResourceConfig({ type: 'a', d: '${{ projectDirectory }}', n: '${{ projectName }}' }),
     ]);
 
@@ -328,8 +350,21 @@ describe('Variable form path suggestions', () => {
     expect(frame()).not.toContain('Tab complete');
     expect(suggestPaths).toHaveBeenLastCalledWith('/nowhere/', { files: false });
 
-    await type(stdin, KEYS.enter);
-    expect(onSubmit).toHaveBeenCalledWith({ projectDirectory: '/nowhere/' });
+    // The folder lost its /, the text answer keeps it
+    await type(stdin, 'app/', KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith({ projectDirectory: '/nowhere', projectName: 'app/' });
+  });
+
+  it('keeps / as it is and saves ~/ as ~', async () => {
+    const declarations = [
+      variable({ name: 'root', valueType: 'directory' }),
+      variable({ name: 'home', valueType: 'directory' }),
+      new ResourceConfig({ type: 'a', r: '${{ root }}', h: '${{ home }}' }),
+    ];
+    const { stdin, onSubmit } = await setup(declarations);
+
+    await type(stdin, '/', KEYS.down, '~/', KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith({ root: '/', home: '~' });
   });
 });
 
