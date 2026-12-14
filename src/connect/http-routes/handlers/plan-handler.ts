@@ -11,6 +11,7 @@ import { ShellUtils } from '../../../utils/shell.js';
 import { Session } from '../../socket-server.js';
 import { ConnectCommand, createCommandHandler } from '../create-command.js';
 import { commandEnv } from '../../variable-values.js';
+import { TERMINAL_NAME } from '../../terminal.js';
 
 const validator = ajv.compile(ConfigFileSchema);
 
@@ -32,7 +33,7 @@ export function planHandler() {
     session.additionalData.filePath = filePath;
 
     return spawn(ShellUtils.getDefaultShell(), ['-c', `${ConnectOrchestrator.nodeBinary} ${ConnectOrchestrator.rootCommand} plan -p ${filePath}`], {
-      name: 'xterm-color',
+      name: TERMINAL_NAME,
       cols: 80,
       rows: 30,
       cwd: process.env.HOME,

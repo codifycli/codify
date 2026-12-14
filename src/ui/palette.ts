@@ -127,13 +127,23 @@ export function muted(isMuted: boolean | undefined): { color?: string; dimColor?
  * darker shades above and `white` is the terminal's own text color (white is invisible on white). Unchanged on dark
  * backgrounds. Import it instead of chalk for anything shown in the terminal.
  */
-export const chalk: typeof baseChalk = new Proxy(baseChalk, {
-  get(target, property, receiver) {
+export const chalk: typeof baseChalk = new Proxy((() => {}) as unknown as typeof baseChalk, {
+  // The target is an empty stand-in, never chalk itself: chalk caches each style on the instance the first time it's
+  // used, as a read-only property, and a proxy must return a read-only property of its target as it is. With chalk
+  // as the target, switching to the light palette after a style was used (the terminal's answer about its background
+  // arrives later) threw "'get' on proxy: property 'dim' is a read-only and non-configurable data property".
+  get(_target, property) {
     if (lightStyles && property === 'white') {
       return baseChalk.visible;
     }
 
     const hex = lightStyles && typeof property === 'string' ? lightStyles[property] : undefined;
-    return hex ? baseChalk.hex(hex) : Reflect.get(target, property, receiver) as unknown;
+    return hex ? baseChalk.hex(hex) : Reflect.get(baseChalk, property, baseChalk) as unknown;
+  },
+  set(_target, property, value) {
+    return Reflect.set(baseChalk, property, value, baseChalk);
+  },
+  apply(_target, _this, args: unknown[]) {
+    return (baseChalk as unknown as (...a: unknown[]) => string)(...args);
   },
 });

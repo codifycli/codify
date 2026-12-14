@@ -11,6 +11,7 @@ import { ShellUtils } from '../../../utils/shell.js';
 import { Session } from '../../socket-server.js';
 import { ConnectCommand, createCommandHandler } from '../create-command.js';
 import { commandEnv } from '../../variable-values.js';
+import { TERMINAL_NAME } from '../../terminal.js';
 
 enum RefreshType {
   REFRESH = 'refresh',
@@ -57,7 +58,7 @@ export function refreshHandler() {
     }
 
     return spawn(ShellUtils.getDefaultShell(), ['-c', `${ConnectOrchestrator.nodeBinary} ${ConnectOrchestrator.rootCommand} refresh ${args} -p ${filePath}`], {
-      name: 'xterm-color',
+      name: TERMINAL_NAME,
       cols: 80,
       rows: 30,
       cwd: process.env.HOME,

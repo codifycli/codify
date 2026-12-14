@@ -11,6 +11,21 @@ describe('palette', () => {
     vi.unstubAllEnvs();
   });
 
+  it('switches to the light palette after styles were used (the terminal answers about its background later)', async () => {
+    const palette = await loadPalette('dark');
+    // chalk caches each style on itself as a read-only property the first time it is used
+    palette.chalk.dim('a');
+    palette.chalk.yellow('b');
+
+    palette.applyPalette(true);
+    expect(() => palette.chalk.dim('a') + palette.chalk.yellow('b') + palette.chalk.white('c')).not.toThrow();
+    expect(palette.chalk.dim('a')).not.toContain('\u001B[2m');
+
+    palette.applyPalette(false);
+    expect(palette.chalk('plain')).toBe('plain');
+    palette.chalk.level = palette.chalk.level;
+  });
+
   it('keeps the terminal colors and faint text on dark backgrounds', async () => {
     const palette = await loadPalette('dark');
     expect(palette.ACCENT).toBe('cyan');

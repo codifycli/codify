@@ -11,6 +11,7 @@ import { ShellUtils } from '../../../utils/shell.js';
 import { Session, SocketServer } from '../../socket-server.js';
 import { ConnectCommand, createCommandHandler } from '../create-command.js';
 import { commandEnv } from '../../variable-values.js';
+import { TERMINAL_NAME } from '../../terminal.js';
 
 enum ImportType {
   IMPORT = 'import',
@@ -57,7 +58,7 @@ export function importHandler() {
     }
 
     return spawn(ShellUtils.getDefaultShell(), ['-c', `${ConnectOrchestrator.nodeBinary} ${ConnectOrchestrator.rootCommand} import ${args} -p ${filePath} --updateExisting`], {
-      name: 'xterm-color',
+      name: TERMINAL_NAME,
       cols: 80,
       rows: 30,
       cwd: process.env.HOME,
