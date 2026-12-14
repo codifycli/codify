@@ -77,14 +77,17 @@ export let BUTTON: { backgroundColor: string; color: string };
 export let BUTTON_FOCUSED: { backgroundColor: string; color: string };
 let lightStyles: null | Record<string, string>;
 
-/** Sets the colors above for a light or dark background */
-export function applyPalette(isLight: boolean): void {
-  ACCENT = isLight ? '#00727a' : 'cyan';
-  HEADING = isLight ? '#7a0f7a' : 'magenta';
-  WARNING = isLight ? '#7d4b00' : 'yellow';
-  SUCCESS = isLight ? '#157f14' : 'green';
+/** Sets the colors above for a light or dark background (`colorLevel`: chalk's, 1 is 16 colors) */
+export function applyPalette(isLight: boolean, colorLevel: number = baseChalk.level): void {
+  // With 16 colors chalk rounds every dark shade below to black, so the UI came out black and white: use the
+  // terminal's own colors there and let its theme make them readable
+  const shades = isLight && colorLevel !== 1;
+  ACCENT = shades ? '#00727a' : 'cyan';
+  HEADING = shades ? '#7a0f7a' : 'magenta';
+  WARNING = shades ? '#7d4b00' : 'yellow';
+  SUCCESS = shades ? '#157f14' : 'green';
   // A neutral gray: chalk maps an exact gray to the gray ramp of 256 color terminals, which keeps it the same
-  MUTED_COLOR = isLight ? '#6a6a6a' : undefined;
+  MUTED_COLOR = isLight ? (shades ? '#6a6a6a' : 'gray') : undefined;
   MUTED = isLight ? { color: MUTED_COLOR } : { dimColor: true };
   // Box borders and rules are lighter than text on white, so they frame without competing
   MUTED_BORDER = isLight ? { borderColor: '#c8c8c8' } : { borderDimColor: true };
@@ -94,11 +97,14 @@ export function applyPalette(isLight: boolean): void {
   // Hex text colors: many terminals draw bold 'black' as gray, which is unreadable on the accent
   BUTTON = isLight ? { backgroundColor: '#eeeeee', color: '#1c1c1c' } : { backgroundColor: '#3a3a3a', color: '#e4e4e4' };
   BUTTON_FOCUSED = isLight ? { backgroundColor: ACCENT, color: '#ffffff' } : { backgroundColor: 'cyan', color: '#000000' };
+  // Faint text is a light gray on white: gray instead (a hex shade, or the terminal's gray with 16 colors)
   lightStyles = isLight
-    ? {
-      cyan: ACCENT, dim: MUTED_COLOR!, gray: MUTED_COLOR!, green: SUCCESS, grey: MUTED_COLOR!, magenta: HEADING,
-      yellow: WARNING, yellowBright: WARNING,
-    }
+    ? shades
+      ? {
+        cyan: ACCENT, dim: MUTED_COLOR!, gray: MUTED_COLOR!, green: SUCCESS, grey: MUTED_COLOR!, magenta: HEADING,
+        yellow: WARNING, yellowBright: WARNING,
+      }
+      : { dim: 'gray' }
     : null;
 }
 
@@ -137,8 +143,12 @@ export const chalk: typeof baseChalk = new Proxy((() => {}) as unknown as typeof
       return baseChalk.visible;
     }
 
-    const hex = lightStyles && typeof property === 'string' ? lightStyles[property] : undefined;
-    return hex ? baseChalk.hex(hex) : Reflect.get(baseChalk, property, baseChalk) as unknown;
+    const style = lightStyles && typeof property === 'string' ? lightStyles[property] : undefined;
+    if (style) {
+      return style.startsWith('#') ? baseChalk.hex(style) : Reflect.get(baseChalk, style, baseChalk) as unknown;
+    }
+
+    return Reflect.get(baseChalk, property, baseChalk) as unknown;
   },
   set(_target, property, value) {
     return Reflect.set(baseChalk, property, value, baseChalk);
