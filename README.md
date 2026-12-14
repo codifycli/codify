@@ -1,30 +1,8 @@
-<p align="center">
-  <img src=".github/assets/logo.svg" width="72" height="72" alt="Codify">
-</p>
+# Codify
 
-<h1 align="center">Codify</h1>
+The ultimate installation tool. Install packages, apps, settings and whole setups on macOS and Linux with one command.
 
-<p align="center">
-  <b>The ultimate installation tool.</b><br>
-  Install packages, apps, settings and whole setups on macOS and Linux with one command.
-</p>
-
-<p align="center">
-  <a href="https://codifycli.com">Website</a> •
-  <a href="https://codifycli.com/docs">Docs</a> •
-  <a href="https://codifycli.com/templates">Templates</a> •
-  <a href="https://discord.com/invite/PfUYbb4GSM">Discord</a>
-</p>
-
-<p align="center">
-  <a href="https://www.npmjs.com/package/codify"><img src="https://img.shields.io/npm/v/codify.svg" alt="npm"></a>
-  <a href="https://github.com/codifycli/codify/actions/workflows/run-unit-tests.yaml"><img src="https://github.com/codifycli/codify/actions/workflows/run-unit-tests.yaml/badge.svg" alt="Unit tests"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License"></a>
-</p>
-
-<p align="center">
-  <img src=".github/assets/install.gif" alt="codify install @codify/nodejs-full asks a few questions, shows the plan and installs Node.js and Claude Code" width="800">
-</p>
+![codify install @codify/nodejs-full asks a few questions, shows the plan and installs Node.js and Claude Code](.github/assets/install.gif)
 
 ## Install
 
@@ -44,7 +22,7 @@ codify install git nvm
 
 **Browse the registry.** `codify browse` searches every [template](https://codifycli.com/templates) and [resource](https://codifycli.com/resources) for your OS. Templates are complete setups, like a Node.js workstation or a website you deploy to a provider of your choice.
 
-<img src=".github/assets/browse.gif" alt="codify browse searching for postgres and picking pgcli" width="800">
+![codify browse searching for postgres and picking pgcli](.github/assets/browse.gif)
 
 **Ask the agent.** Describe what you want in plain words. The agent writes the change, plans it against your machine and waits for your approval. You can also connect Codify to Claude, Codex or Cursor through its [MCP server](https://codifycli.com/docs/user-guide/mcp).
 
@@ -52,7 +30,7 @@ codify install git nvm
 codify prompt "add an alias ll for ls -la"
 ```
 
-<img src=".github/assets/prompt.gif" alt="codify prompt adding an ll alias after approval" width="800">
+![codify prompt adding an ll alias after approval](.github/assets/prompt.gif)
 
 **Keep your setup in a file.** `codify init` writes what's installed on this machine to `codify.jsonc`. Commit it, then run `codify apply` on your next machine to get the same setup.
 
@@ -75,7 +53,7 @@ codify prompt "add an alias ll for ls -la"
 
 This repo is the CLI. [Desktop](https://codifycli.com/desktop) puts the same installs and the template library in an app, and [Cloud](https://codifycli.com/cloud) stores your setups online so you can edit and share them.
 
-<img src=".github/assets/desktop.png" alt="Codify Desktop home screen with templates" width="800">
+![Codify Desktop home screen with templates](.github/assets/desktop.png)
 
 ## Under the hood
 
