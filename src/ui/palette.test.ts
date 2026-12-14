@@ -48,6 +48,24 @@ describe('palette', () => {
     expect(palette.chalk.bold('d')).toBe(palette.chalk.bold('d'));
   });
 
+  it('uses the terminal colors with 16 colors on light backgrounds, where every dark shade would be rounded to black', async () => {
+    const palette = await loadPalette('light');
+    palette.applyPalette(true, 1);
+    expect([palette.ACCENT, palette.WARNING, palette.SUCCESS, palette.HEADING]).toEqual(['cyan', 'yellow', 'green', 'magenta']);
+    expect(palette.MUTED).toEqual({ color: 'gray' });
+
+    const level = palette.chalk.level;
+    palette.chalk.level = 1;
+    try {
+      expect(palette.chalk.yellow('a')).toBe('\u001B[33ma\u001B[39m');
+      expect(palette.chalk.dim('b')).toBe('\u001B[90mb\u001B[39m');
+      expect(palette.chalk.white('c')).not.toContain('\u001B[37m');
+    } finally {
+      palette.chalk.level = level;
+      palette.applyPalette(true);
+    }
+  });
+
   it('stays readable on white in terminals with 256 colors, where chalk picks the nearest xterm color', async () => {
     const { default: styles } = await import('ansi-styles');
     const palette = await loadPalette('light');
