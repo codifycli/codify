@@ -5,6 +5,7 @@ import type { ResolvedVariable } from '../variables/variable-resolver.js';
 import { MissingParametersResolver, PARAMETER_VALUES_FILE_ENV, type RunContext } from '../common/resolve-missing-parameters.js';
 import { isSavedKey } from '../variables/saved-references.js';
 import { type Session } from './socket-server.js';
+import { terminalEnv } from './terminal.js';
 
 const NAME_REGEX = /^[\w\-]+$/u;
 const UUID_REGEX = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu;
@@ -48,12 +49,12 @@ export async function commandEnv(body: Record<string, unknown>, session: Session
   const variables = parseVariableValues(body);
   const context = parseRunContext(body);
   if (variables.length === 0 && !context.documentId && !context.approvedSecrets) {
-    return process.env;
+    return terminalEnv();
   }
 
   const { dir, file } = await MissingParametersResolver.writeValuesToTempDir([], variables, context);
   session.additionalData.valuesDir = dir;
-  return { ...process.env, [PARAMETER_VALUES_FILE_ENV]: file };
+  return terminalEnv({ ...process.env, [PARAMETER_VALUES_FILE_ENV]: file });
 }
 
 export async function removeVariableValues(session: Session): Promise<void> {

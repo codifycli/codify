@@ -6,6 +6,7 @@ import { Router } from '../http-app.js';
 import { Session, SocketServer } from '../socket-server.js';
 import { ShellUtils } from '../../utils/shell.js';
 import { removeVariableValues, withoutVariableValues } from '../variable-values.js';
+import { TERMINAL_NAME, terminalEnv } from '../terminal.js';
 
 export enum ConnectCommand {
   TERMINAL = 'start terminal',
@@ -63,11 +64,11 @@ export function createCommandHandler({ name, command, spawnCommand, onExit }: Pa
     console.log(withoutVariableValues(req.body));
 
     const pty = spawnCommand ? await spawnCommand(req.body, ws, session) : spawn(ShellUtils.getDefaultShell(), command!, {
-      name: 'xterm-color',
+      name: TERMINAL_NAME,
       cols: 80,
       rows: 30,
       cwd: process.env.HOME,
-      env: process.env
+      env: terminalEnv(),
     });
 
     session.pty = pty;

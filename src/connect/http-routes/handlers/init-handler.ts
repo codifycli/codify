@@ -8,6 +8,7 @@ import { ConnectOrchestrator } from '../../../orchestrators/connect.js';
 import { ShellUtils } from '../../../utils/shell.js';
 import { Session, SocketServer } from '../../socket-server.js';
 import { ConnectCommand, createCommandHandler } from '../create-command.js';
+import { TERMINAL_NAME, terminalEnv } from '../../terminal.js';
 
 export function initHandler() {
   const spawnCommand = async (body: Record<string, unknown>, ws: WebSocket, session: Session) => {
@@ -19,11 +20,11 @@ export function initHandler() {
 
     const sensitiveFlag = body.includeSensitive ? ' --includeSensitive' : '';
     return spawn(ShellUtils.getDefaultShell(), ['-c', `${ConnectOrchestrator.nodeBinary} ${ConnectOrchestrator.rootCommand} init -p ${filePath}${sensitiveFlag} --skipBanner`], {
-      name: 'xterm-color',
+      name: TERMINAL_NAME,
       cols: 80,
       rows: 30,
       cwd: process.env.HOME,
-      env: process.env
+      env: terminalEnv(),
     });
   }
 

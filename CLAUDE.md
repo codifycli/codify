@@ -109,6 +109,7 @@ The `test` command spins up a Tart VM to test Codify configs in isolation:
 
 - **`/src/connect/`**: Dashboard integration
   - WebSocket server for persistent connection
+  - Commands run in a real pty (node-pty) shown by the dashboard's xterm.js, as `xterm-256color` with `COLORTERM=truecolor` (`src/connect/terminal.ts`), so the palette's exact colors show. The dashboard's terminal is white and answers the background query, so the light palette is used
   - OAuth flow handling
   - JWT credential management
 
