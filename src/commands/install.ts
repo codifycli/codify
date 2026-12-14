@@ -1,7 +1,7 @@
 import { Args } from '@oclif/core'
-import { chalk } from '../ui/palette.js';
 
 import { ApplyCommand, applyFlags } from '../common/apply-command.js';
+import { rejectedPathFlag } from '../common/base-command.js';
 import { parseTargets, targetFlags } from '../common/target-flags.js';
 
 export default class Install extends ApplyCommand {
@@ -10,33 +10,18 @@ export default class Install extends ApplyCommand {
   // Templates and resources are often actions (a script to run), so `codify run <name>` reads better for them
   static aliases = ['run'];
   static summary = 'Install tools, apps, settings and templates.';
-  static description =
-`Install tools, apps, settings and templates, without a codify file.
+  static description = `Installs without a codify file. Each argument is a resource type (ex: nvm, homebrew, git) or a template from the Codify registry (ex: @codify/python-data), and you can mix both. Codify asks for the main values of each resource (ex: the Node versions for nvm), then shows the plan and waits for your approval. When a later template has a resource that matches an earlier one, the two are merged.
 
-Each argument is a resource type of the plugins (ex: nvm, homebrew, git) or a template
-from the Codify registry (ex: @codify/python-data). You are asked for the main values of
-each resource (ex: the Node versions for nvm), then the plan is shown and has to be
-approved before anything is installed. Resource types and templates can be combined:
-resources of later templates that match earlier ones are merged into them. Use
-${chalk.bold.bgMagenta(' --resource ')} or ${chalk.bold.bgMagenta(' --template ')} to skip the detection (ex: when a template has the same
-name as a resource type).
+Codify tells resource types and templates apart by their names. Pass --resource or --template when a template has the same name as a resource type. With no argument, or a name Codify can't find, the browser opens (see codify browse).
 
-${chalk.bold.bgMagenta(' codify run ')} is the same command, for templates and resources that run something
-rather than install it.
+The -y flag approves the plan, but commands that come from templates still ask. Pass -yy or --auto-approve-all to approve those too. codify run is the same command, for templates and resources that run something instead of installing it. To apply a codify file, use codify apply.
 
-With no argument, or a name that isn't found, the browser opens (see ${chalk.bold.bgMagenta(' codify browse ')}).
-
-Commands (actions) that come from templates always have to be approved, even with -y.
-Use ${chalk.bold.bgMagenta(' -yy ')} or ${chalk.bold.bgMagenta(' --auto-approve-all ')} to approve them as well.
-
-To apply a codify file, use ${chalk.bold.bgMagenta(' codify apply ')}.
-
-For more information, visit: https://codifycli.com/docs/commands/install
-`
+For more information, visit: https://codifycli.com/docs/commands/install`;
 
   static flags = {
     ...applyFlags,
     ...targetFlags,
+    path: rejectedPathFlag,
   }
 
   static args = {

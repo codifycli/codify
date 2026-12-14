@@ -1,37 +1,24 @@
 import { Args } from '@oclif/core'
-import { chalk } from '../ui/palette.js';
+import { pathFlag } from '../common/base-command.js';
 
 import { ApplyCommand, applyFlags } from '../common/apply-command.js';
 import { fileArgument } from '../common/target-flags.js';
 
 export default class Apply extends ApplyCommand {
-  static description =
-`Make this machine match a codify file.
+  static summary = 'Make this machine match a codify file.';
 
-Codify first generates a plan to determine the necessary execution steps. See
-${chalk.bold.bgMagenta(' codify plan --help ')} for more details.
-The execution plan will be presented and approval will be asked before Codify applies
-any changes.
+  static description = `Codify computes a plan (see codify plan --help), shows it, and only changes this machine when you approve it. The -y flag approves the plan, but commands from templates still ask. Pass -yy or --auto-approve-all to approve those too.
 
-For scripts: use ${chalk.bold.bgMagenta(' --output json ')} which will skip approval and 
-apply changes directly.
+FILE can be a codify file, a folder or the id of a setup on the Codify dashboard. With no argument, Codify uses the codify file in the current folder. When there isn't one and you are logged in, you can pick one of your setups.
 
-Commands (actions) that come from templates always have to be approved, even with -y.
-Use ${chalk.bold.bgMagenta(' -yy ')} or ${chalk.bold.bgMagenta(' --auto-approve-all ')} to approve them as well.
+For scripts, --output json approves the plan without asking and stops with an error when it needs an answer: pass variables with --var and the sudo password with -S. To install a tool or a template without a codify file, use codify install.
 
-The file can be a local file or directory, or the id of a setup on the Codify dashboard.
-With no argument, the codify file in the current directory is used. Without one, you can
-pick one of your setups (when logged in).
+For more information, visit: https://codifycli.com/docs/commands/apply`;
 
-To install a tool or a template without a codify file, use ${chalk.bold.bgMagenta(' codify install ')}.
-
-For more information, visit: https://codifycli.com/docs/commands/apply
-`
-
-  static flags = applyFlags;
+  static flags = { ...applyFlags, path: pathFlag() };
 
   static args = {
-    file: Args.string({ description: 'A codify file or directory, or a dashboard document id' }),
+    file: Args.string({ description: 'A codify file or folder, or the id of a setup on the Codify dashboard' }),
   }
 
   static examples = [

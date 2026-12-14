@@ -7,19 +7,13 @@ import { telemetry } from '../telemetry/telemetry.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 
 export default class Prompt extends BaseCommand {
-  static description =
-`Chat with the Codify agent from your terminal.
+  static summary = 'Chat with the Codify agent in your terminal.';
 
-Describe a change ("upgrade node to the latest LTS", "set up a python data science
-environment") and the agent builds a Codify config for it, plans it against this
-machine and asks you before applying anything. It can also inspect your machine with
-read-only commands to help debug issues. Commands that could change your system,
-and anything with sudo, always ask for your approval first.
+  static description = `Describe what you want ("upgrade node to the latest LTS", "set up a python data science environment") and the agent writes a Codify config for it, plans it on this machine and asks you before applying anything. It can also run read-only commands to look into a problem. Anything that could change your system, and every command that needs sudo, waits for your approval.
 
-Configs the agent applies are saved under ~/.codify/sessions; your project files are
-never modified. Running ${'`codify`'} with no command starts this chat.
+The agent's configurations are stored in ~/.codify/sessions, and your project files are not modified. Running codify without a command starts the chat.
 
-For more information, visit: https://codifycli.com/docs/commands/prompt`
+For more information, visit: https://codifycli.com/docs/commands/prompt`;
 
   static strict = false;
 

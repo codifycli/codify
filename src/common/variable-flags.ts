@@ -4,7 +4,7 @@ import { type ResolvedVariable, VariableResolver } from '../variables/variable-r
 import { MissingParametersResolver, type RunContext } from './resolve-missing-parameters.js';
 
 export const varFlag = Flags.string({
-  description: 'Value for a variable, used instead of asking. Can be repeated. Use template.name=value for the variables of a template.',
+  description: 'A value for a variable, so Codify doesn\'t ask for it. Repeat it for each variable. Use template.name=value for the variables of a template.',
   helpValue: 'name=value',
   multiple: true,
 });

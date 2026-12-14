@@ -1,52 +1,36 @@
 import { Flags } from '@oclif/core';
-import { chalk } from '../ui/palette.js';
 import fs from 'node:fs/promises';
 
-import { BaseCommand } from '../common/base-command.js';
+import { BaseCommand, pathFlag } from '../common/base-command.js';
 import { ImportOrchestrator } from '../orchestrators/import.js';
 import { Shell, ShellUtils } from '../utils/shell.js';
 import { loadRunValues, varFlag } from '../common/variable-flags.js';
 
 export default class Import extends BaseCommand {
   static strict = false;
-  static override description =
-`Generate Codify configurations from already installed programs / applications. 
+  static summary = 'Add what is installed on this machine to a codify file.';
 
-Two modes are available:
-1. ${chalk.bold('No args:')} If no args are specified will attempt to import all supported resources.
-2. ${chalk.bold('With args:')} Specify specific resources to import using arguments. Wild card matching is supported 
-using '*' and '?' (${chalk.italic('Note: in zsh * expands to the current dir and needs to be escaped using \\* or \'*\'')}). 
-A prompt will be shown if more information is required to complete the import.
+  static override description = `Name the resource types to import (ex: codify import nvm homebrew), or match several with * and ? (ex: codify import 'asdf*'). With no argument, Codify imports every supported resource it finds on this machine. It asks you when it needs more details to find a resource.
 
-Use a space-separated list of arguments to specify the resource types to import. 
+Codify then asks where to save the result: in your existing codify file, in a new file, or nowhere (it is only printed). New resources are added to the existing file without changing its formatting. Pass --updateExisting to skip the question and update the existing file.
 
-${chalk.underline('Examples:')} 
-codify import nvm asdf*
-codify import
-
-The results can be saved in one of three ways:
-  a. To an existing *.codify.jsonc file
-  b. To a new file
-  c. Printed to the console only
-  
-Codify will attempt to smartly insert new configurations while preserving existing spacing and formatting.
-
-For more information, visit: https://codifycli.com/docs/commands/import`
+For more information, visit: https://codifycli.com/docs/commands/import`;
 
   static override examples = [
-    '<%= config.bin %> <%= command.id %> homebrew nvm asdf',
     '<%= config.bin %> <%= command.id %>',
-    '<%= config.bin %> <%= command.id %> git-clone --path ../my/other/folder',
-    '<%= config.bin %> <%= command.id %> \\*'
+    '<%= config.bin %> <%= command.id %> homebrew nvm asdf',
+    '<%= config.bin %> <%= command.id %> \'asdf*\'',
+    '<%= config.bin %> <%= command.id %> git-repository --path ~/dotfiles',
   ]
 
   static override flags = {
     'var': varFlag,
+    path: pathFlag('The folder (or codify file) to add to. Defaults to the current folder.'),
     'updateExisting': Flags.boolean({
-      description: 'Force the CLI to try to update an existing file instead of prompting the user with the option of creating a new file',
+      description: 'Update the existing codify file without asking where to save.',
     }),
     'includeSensitive': Flags.boolean({
-      description: 'Allow the import of resources with sensitive parameters. This only applies when a resource id hasn\'t been explicitly included. Otherwise, this parameter will be ignored.',
+      description: 'With no argument, also import resources with sensitive values. Resources you name are always imported.',
     }),
   }
 

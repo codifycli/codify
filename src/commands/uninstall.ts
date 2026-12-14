@@ -1,9 +1,8 @@
 import { Args } from '@oclif/core';
-import { chalk } from '../ui/palette.js';
 
 import { isAutoApproveAll } from '../common/approval-flags.js';
 import { Settings } from '../settings/settings.js';
-import { BaseCommand } from '../common/base-command.js';
+import { BaseCommand, pathFlag } from '../common/base-command.js';
 import { loadRunValues } from '../common/variable-flags.js';
 import { DestroyOrchestrator } from '../orchestrators/destroy.js';
 import { sharedDestroyFlags } from './destroy.js';
@@ -12,23 +11,13 @@ export default class Uninstall extends BaseCommand {
   // Any number of resource types and templates can be passed
   static strict = false;
   static summary = 'Remove tools, apps, settings and templates.';
-  static description =
-`Remove tools, apps, settings and templates.
+  static description = `Each argument is a resource type (ex: nvm, homebrew) or a template (ex: @codify/python-data). For package managers and version managers, you pick which packages or versions to remove, or the resource itself (ex: codify uninstall homebrew asks which formulae). For resources that can exist several times (ex: git repositories), Codify finds them on this machine and you pick the one to remove.
 
-Each argument is a resource type (ex: nvm, homebrew) or a template (ex: @codify/python-data).
-For package managers and version managers, you choose which of their packages or versions
-to remove, or the resource itself (ex: ${chalk.bold('codify uninstall homebrew')} asks which formulae).
-Resources that can exist several times (ex: git repositories) are found on the system and
-you pick the one to remove. A template removes every resource of the template; the answers
-given to its variables during the last install (3 days) are the defaults.
+A template removes all of its resources. The answers you gave its variables when you installed it are the defaults, for as long as the remember-answers setting keeps them.
 
-Without arguments, Codify asks to scan this machine for what it can remove, then lists
-what it found with checkboxes (space ticks, enter confirms) and continues with the ticked ones.
+With no argument, Codify offers to scan this machine for what it can remove, then lists what it found so you can tick what to remove. Nothing is removed until you approve the plan. To remove everything a codify file declares, use codify destroy.
 
-The plan is shown and has to be approved before anything is removed. To remove everything a
-codify file declares, use ${chalk.bold.bgMagenta(' codify destroy ')}.
-
-For more information, visit: https://codifycli.com/docs/commands/uninstall`
+For more information, visit: https://codifycli.com/docs/commands/uninstall`;
 
   static examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -37,7 +26,7 @@ For more information, visit: https://codifycli.com/docs/commands/uninstall`
     '<%= config.bin %> <%= command.id %> @codify/python-data',
   ]
 
-  static flags = sharedDestroyFlags;
+  static flags = { ...sharedDestroyFlags, path: pathFlag('A codify file or folder with the values that identify what to remove. Defaults to the current folder.') };
 
   static args = {
     targets: Args.string({ description: 'Resource types and template names' }),

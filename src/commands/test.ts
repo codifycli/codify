@@ -1,51 +1,44 @@
 import { Args, Flags } from '@oclif/core'
-import { chalk } from '../ui/palette.js';
 import { OS } from '@codifycli/schemas';
 import os from 'node:os';
 
-import { BaseCommand } from '../common/base-command.js';
+import { BaseCommand, pathFlag } from '../common/base-command.js';
 import { ctx } from '../events/context.js';
 import { TestOrchestrator } from '../orchestrators/test.js';
 import { loadRunValues, varFlag } from '../common/variable-flags.js';
 
 export default class Test extends BaseCommand {
-  static description =
-`Install or update resources on the system based on a codify.jsonc file.
+  static summary = 'Try a codify file in a fresh virtual machine.';
 
-Codify first generates a plan to determine the necessary execution steps. See
-${chalk.bold.bgMagenta(' codify plan --help ')} for more details.
-The execution plan will be presented and approval will be asked before Codify applies
-any changes.
+  static description = `Codify starts a fresh Tart virtual machine, opens a terminal in it and runs codify apply there with your file, so you can see what it does without touching this machine. Changes you save to the file are copied to the virtual machine, and it is deleted when you close it.
 
-For scripts: use ${chalk.bold.bgMagenta(' --output json ')} which will skip approval and 
-apply changes directly.
+Values you enter for variables are passed to the virtual machine, so you are only asked once. Testing needs a Mac. The first time, Codify asks before it installs Tart and the virtual machine image (about 25 GB).
 
-For more information, visit: https://codifycli.com/docs/commands/apply
-`
+For more information, visit: https://codifycli.com/docs/commands/test`;
 
   static flags = {
     'var': varFlag,
+    path: pathFlag(),
     'sudoPassword': Flags.string({
       optional: true,
-      description: 'Automatically use this password for any handlers that require elevated permissions.',
+      description: 'Use this sudo password for commands that need root, instead of asking.',
       char: 'S'
     }),
     'operatingSystem': Flags.string({
       options: ['macOS', 'linux'],
       optional: true,
-      description: 'Operating system to use for the test VM. Defaults to the host operating system.',
-      char: 'o',
+      description: 'The OS of the virtual machine. Defaults to the OS of this machine.',
     }),
   }
 
   static args = {
-    pathArgs: Args.string(),
+    file: Args.string({ description: 'A codify file or folder' }),
   }
 
   static examples = [
     '<%= config.bin %> <%= command.id %>',
-    '<%= config.bin %> <%= command.id %> --path ~',
-    '<%= config.bin %> <%= command.id %> -o json',
+    '<%= config.bin %> <%= command.id %> ./my-setup.codify.jsonc',
+    '<%= config.bin %> <%= command.id %> --operatingSystem linux',
     '<%= config.bin %> <%= command.id %> -S <sudo password>',
   ]
 
@@ -57,7 +50,7 @@ For more information, visit: https://codifycli.com/docs/commands/apply
   public async run(): Promise<void> {
     const { flags, args } = await this.parse(Test)
 
-    if (flags.path && args.pathArgs) {
+    if (flags.path && args.file) {
       throw new Error('Cannot specify both --path and path argument');
     }
 
@@ -68,7 +61,7 @@ For more information, visit: https://codifycli.com/docs/commands/apply
     await TestOrchestrator.run({
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
-      path: flags.path ?? args.pathArgs,
+      path: flags.path ?? args.file,
       verbosityLevel: flags.debug ? 3 : 0,
       vmOs: osFlag,
       // secure: flags.secure,

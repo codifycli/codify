@@ -21,23 +21,19 @@ import { chalk } from '../ui/palette.js';
 export default class CompletionCommand extends Command {
   static summary = 'Turn on Tab completion for codify commands, resource types and templates.';
 
-  static description =
-`Turn on Tab completion in zsh, bash or fish: commands and flags, and resource types and template names after
-install, uninstall and run. Pressing Tab only reads local files, so it's instant.
+  static description = `Completes codify commands and flags in zsh, bash and fish, and resource types and template names after install, uninstall and run. Pressing Tab only reads local files, so it's instant.
 
---install writes a completion script for your shell (and for zsh adds 2 lines to ~/.zshrc) and saves the lists of
-resource types and templates in ~/.cache/codify/completions. Codify refreshes them in the background once a day.
---uninstall removes all of it. codify settings has the same buttons.
+The --install flag writes a completion script for your shell (for zsh it also adds 2 lines to ~/.zshrc) and saves the lists of resource types and templates in ~/.cache/codify/completions. Codify refreshes them in the background once a day. The --uninstall flag removes all of it, and codify settings has the same buttons.
 
 For more information, visit: https://codifycli.com/docs/commands/completion`;
 
   static flags = {
     ask: Flags.boolean({ dependsOn: ['install'], description: 'Ask before installing (the installer uses it)', hidden: true }),
-    install: Flags.boolean({ description: 'Install Tab completion for your shell', exclusive: ['uninstall', 'refresh'] }),
+    install: Flags.boolean({ description: 'Install Tab completion for your shell.', exclusive: ['uninstall', 'refresh'] }),
     quiet: Flags.boolean({ description: 'Print nothing (background refresh)', hidden: true }),
-    refresh: Flags.boolean({ description: 'Fetch the latest resource types and templates now', exclusive: ['install', 'uninstall'] }),
-    shell: Flags.string({ description: 'The shell to set up. Default: the shell you run codify from', options: ['zsh', 'bash', 'fish'] }),
-    uninstall: Flags.boolean({ description: 'Remove Tab completion for your shell', exclusive: ['install', 'refresh'] }),
+    refresh: Flags.boolean({ description: 'Fetch the latest resource types and templates now.', exclusive: ['install', 'uninstall'] }),
+    shell: Flags.string({ description: 'The shell to set up. Defaults to the shell you run codify from.', options: ['zsh', 'bash', 'fish'] }),
+    uninstall: Flags.boolean({ description: 'Remove Tab completion for your shell.', exclusive: ['install', 'refresh'] }),
   };
 
   static examples = [

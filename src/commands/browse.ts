@@ -1,4 +1,5 @@
 import { Args, Flags } from '@oclif/core';
+import { rejectedPathFlag } from '../common/base-command.js';
 import { chalk } from '../ui/palette.js';
 
 import type { RegistryResourceSummary, TemplateSummary } from '../api/dashboard/types.js';
@@ -15,30 +16,23 @@ export default class Browse extends ApplyCommand {
   // The query can be several words (codify browse python data)
   static strict = false;
   static summary = 'Browse the templates and resources you can install.';
-  static description =
-`Browse the templates and resources you can install, and install one.
+  static description = `Templates are groups of resources (ex: a Python data science environment). Resources are individual tools, apps, and settings (ex: nvm, homebrew, git). Only what runs on your OS is shown, most popular first.
 
-Templates are setups made of several resources (ex: a Python data science environment).
-Resources are single tools, apps and settings (ex: nvm, homebrew, git). Only what supports
-your OS is shown, the most popular first. Type to search, use tab to switch between
-templates and resources, the arrow keys to move and enter to install the highlighted item.
-Press ctrl+t to pick several. You are asked for the main values of a resource (ex: the
-formulae for homebrew), then the plan is shown and has to be approved before anything is
-installed, as with ${chalk.bold.bgMagenta(' codify install ')}.
+Type to search, press tab to switch between templates and resources, and press enter to install the highlighted one, or ctrl+t to pick several. Codify asks for the main values of each resource (ex: the formulae for homebrew), then shows the plan, and nothing is installed until you approve it.
 
-Without a terminal (or with ${chalk.bold.bgMagenta(' --output json ')} / ${chalk.bold.bgMagenta(' --output plain ')}), they are listed instead.
+Without a terminal, or with --output json or --output plain, the matches are printed as a list instead.
 
-For more information, visit: https://codifycli.com/docs/commands/browse
-`
+For more information, visit: https://codifycli.com/docs/commands/browse`;
 
   static flags = {
     ...applyFlags,
+    path: rejectedPathFlag,
     'templates': Flags.boolean({
-      description: 'Only templates.',
+      description: 'Only show templates.',
       exclusive: ['resources'],
     }),
     'resources': Flags.boolean({
-      description: 'Only resources.',
+      description: 'Only show resources.',
       exclusive: ['templates'],
     }),
   };

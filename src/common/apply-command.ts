@@ -16,21 +16,21 @@ export const applyFlags = {
   'var': varFlag,
   'sudoPassword': Flags.string({
     optional: true,
-    description: 'Automatically use this password for any handlers that require elevated permissions.',
+    description: 'Use this sudo password for commands that need root, instead of asking.',
     char: 'S'
   }),
   'yes': Flags.boolean({
-    description: 'Automatically approve the apply without prompting for confirmation.',
+    description: 'Approve the plan without asking. Commands from templates still ask (see --auto-approve-all).',
     char: 'y',
     default: false,
   }),
   'auto-approve-all': autoApproveAllFlag,
   'verbose': Flags.boolean({
     char: 'v',
-    description: 'Print plugin output (stdout/stderr) to the terminal.',
+    description: 'Show all the output of the commands Codify runs, not only the last lines.',
   }),
   'allow-sleep': Flags.boolean({
-    description: 'Allow the system to sleep during apply operations.',
+    description: 'Let the computer sleep while Codify runs. It stays awake by default (see the keep-awake setting).',
     default: false,
   }),
 };

@@ -1,29 +1,20 @@
 import { Args } from '@oclif/core';
-import { chalk } from '../ui/palette.js';
 
 import { autoApproveAllFlag } from '../common/approval-flags.js';
-import { BaseCommand } from '../common/base-command.js';
+import { BaseCommand, pathFlag } from '../common/base-command.js';
 import { MissingParametersResolver } from '../common/resolve-missing-parameters.js';
 import { fileArgument } from '../common/target-flags.js';
 import { loadRunValues, varFlag } from '../common/variable-flags.js';
 import { PlanOrchestrator } from '../orchestrators/plan.js';
 
 export default class Plan extends BaseCommand {
-  static description =
-`Generate an execution plan to apply changes from a codify.jsonc file.
- 
-This plan lists all the changes Codify needs to make to apply the codify.jsonc file.
-The plan will not be executed. Behind the scenes, Codify performs a refresh scan to 
-determine the current configuration and installed resources, then compares them with 
-the desired configuration to compute the execution plan.
+  static summary = 'Show what applying a codify file would change.';
 
-The file can be a local file or directory, or the id of a setup on the Codify dashboard.
-With no argument, the codify file in the current directory is used.
+  static description = `Codify reads the current state of every resource in the file and compares it with what the file declares. The plan lists what would be created, changed or removed, and nothing is applied. Use codify apply to make the changes.
 
-For scripts: use ${chalk.bold.bgMagenta(' --output json ')} which will skip all prompts and print
- only the final result as a json.
+FILE can be a codify file, a folder or the id of a setup on the Codify dashboard. With no argument, Codify uses the codify file in the current folder. For scripts, --output json skips every prompt and prints only the result as JSON.
 
-For more information, visit: https://codifycli.com/docs/commands/plan`
+For more information, visit: https://codifycli.com/docs/commands/plan`;
 
   static examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -34,11 +25,12 @@ For more information, visit: https://codifycli.com/docs/commands/plan`
 
   static flags = {
     'var': varFlag,
+    path: pathFlag(),
     'auto-approve-all': autoApproveAllFlag,
   }
 
   static args = {
-    file: Args.string({ description: 'A codify file or directory, or a dashboard document id' }),
+    file: Args.string({ description: 'A codify file or folder, or the id of a setup on the Codify dashboard' }),
   }
 
   async init(): Promise<void> {
