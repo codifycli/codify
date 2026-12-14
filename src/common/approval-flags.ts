@@ -5,7 +5,7 @@ import { Flags } from '@oclif/core';
  * approves commands from templates.
  */
 export const autoApproveAllFlag = Flags.boolean({
-  description: 'Approve everything without prompting, including commands (actions) that come from templates. Same as -yy. Only use this with templates you trust.',
+  description: 'Approve everything without asking, including commands that come from templates. Same as -yy. Only use it with templates you trust.',
   default: false,
 });
 

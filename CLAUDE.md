@@ -156,7 +156,7 @@ Parent Process              Plugin Process
 3. **Required resources instead of always installing Xcode Command Line Tools**: `xcode-tools` (and `homebrew`) are only added when a resource `requires` them. Definitions without `requires` (plugins built before plugin-core 2.1) require `xcode-tools` on macOS, like before
 4. **Test VM Strategy**: Uses Tart VMs with bind mounts (not copying) + file watcher for live config editing
 5. **OS Filtering**: Resources specify `os: ["Darwin", "Linux"]` for conditional inclusion. `distro` takes distro ids and the families `debian-based`, `rpm-based` and `arch-based` (Arch, Manjaro, EndeavourOS, CachyOS, Garuda); `OsUtils.distroMatches` also puts a distro in a family through its os-release `ID_LIKE`, so derivatives the schemas don't list match too (Artix, Zorin, Rocky). Resource definitions' `linuxDistros` use the same matching through `OsUtils.supportsDistro` (project validation, `init`, the uninstall scan, `codify_inspect` and the browser): nothing declared, or a distribution whose os-release can't be read, counts as supported
-6. **Secure Mode**: `--secure` flag (or the Sudo password setting on "Ask every time") forces sudo prompt for every command (no password caching)
+6. **Secure Mode**: the Sudo password setting on "Ask every time" forces a sudo prompt for every command (no password caching). The `--secure` flag was removed; `BaseCommand` still reads `flags.secure`, but no command declares it
 
 ### Common Implementation Patterns
 
@@ -238,7 +238,7 @@ Keep dependencies few: they add risk and size. Prefer Node built-ins and the sma
 1. **Import Paths**: Use `.js` extensions in imports even though files are `.ts` (ES module resolution)
 2. **Schema Validation**: Config changes require updating schemas in `@codifycli/schemas` package
 3. **Plugin IPC**: Plugins cannot directly read stdin (security isolation)
-4. **Sudo Caching**: Password cached in memory during session unless `--secure` flag used or the Sudo password setting is "Ask every time"
+4. **Sudo Caching**: Password cached in memory during session unless the Sudo password setting is "Ask every time"
 5. **File Watcher**: Use `persistent: false` option to prevent hanging processes
 6. **Linting**: ESLint (`eslint.config.js`, flat config based on `eslint-config-oclif` v7) enforces single quotes, specific import ordering, and strict type safety. Formatting rules live under `@stylistic/` (ex: `@stylistic/quotes`)
 7. **Reporter display methods are async**: All `Reporter` interface display methods (`displayPlan`, `displayImportResult`, `displayFileModifications`, `displayMessage`, `displayPluginError`) return `Promise<void>`. Always `await` them at call sites — `DefaultReporter.updateRenderState()` has a 50ms sleep, so unawaited calls cause `process.exit(1)` to fire before the UI renders.
@@ -327,6 +327,17 @@ Two kinds of commands, grouped like this in the help (`src/help.ts`: INSTALL, CO
 - No targets opens the browser (like `codify browse`).
 - `codify uninstall <targets...>` (`DestroyOrchestrator` with `command: 'uninstall'`) takes resource types (and wildcards, `type.name`) and templates; a codify file in the current directory (or `--path`) still gives the values that identify the resources. Without targets it asks to scan the machine (`Reporter.promptUninstallScan`, a step like the approvals), imports every type whose `destroy.mode` isn't `never` and that is supported here (`UninstallScan`, `src/orchestrators/uninstall-scan.ts`; `findInstances` for types that can't be imported; commands previewed under the spinner), lists what exists with checkboxes, none ticked (`promptUninstallSelection`, on the alternate screen; the description counts the items of `destroy.itemParameters` or the instances, never values), and continues like `codify uninstall <ticked types>`. Reporters without these methods, or without a TTY, keep the error asking for targets. `codify test` takes a single path.
 
+### Help text (`codify <command> --help`)
+
+- Every command has a one line `summary` (the command list in `codify --help`) and a `description`. oclif prints the
+  summary above the description, so the description starts with new information instead of repeating it.
+- Write each paragraph of a description on one line: oclif wraps to the terminal width, and a hard line break makes
+  it wrap mid sentence. End with `For more information, visit: https://codifycli.com/docs/commands/<command>`.
+- `--path` is not a base flag. Commands that read a codify file declare `pathFlag(description)`
+  (`src/common/base-command.ts`) with what it means there (`init`: where to save). `install` and `browse` declare the
+  hidden `rejectedPathFlag` to explain that it's for codify files.
+- A command missing from `HelpOrganization` (`src/help.ts`) doesn't show in `codify --help`.
+
 ## Missing Values Prompt (`codify install <type>` parameters)
 
 `MissingParametersResolver` (`src/common/resolve-missing-parameters.ts`) asks for required values, dashboard placeholders and, for resources named on the command line (`ResourceConfig.namedOnCommandLine`), the optional parameters of `ResourceDefinition.primaryParameters` (plugin-core `primary: true` on a parameter: `codify install homebrew` asks for formulae and casks). Optional values are only asked when `reporter.asksUserInTerminal()`, may be left empty (nothing is set), and are skipped when the resource already has a value (ex: merged from a template).
@@ -409,7 +420,7 @@ The plan screen is a step (`Step` in `theme.tsx`): a teal `◆`, **Plan** (bold)
 
 ## Settings (`codify settings`)
 
-`src/settings/settings.ts` holds the user's settings in `~/.codify/settings.json` (`Settings.get/set/effective`): every value is a string from the setting's options (`on`/`off` for switches), the same words in the file and for `codify settings get/set <key> <value>`. A flag decides for one run (`--secure`, `--verbose`, `--allow-sleep`), then an environment variable (`overriddenBy`: `DO_NOT_TRACK`, `CODIFY_THEME`, `CODIFY_DISABLE_*`), then the file, then the default. `Settings.get` ignores the env vars (callers check them as before); `effective` includes them.
+`src/settings/settings.ts` holds the user's settings in `~/.codify/settings.json` (`Settings.get/set/effective`): every value is a string from the setting's options (`on`/`off` for switches), the same words in the file and for `codify settings get/set <key> <value>`. A flag decides for one run (`--verbose`, `--allow-sleep`), then an environment variable (`overriddenBy`: `DO_NOT_TRACK`, `CODIFY_THEME`, `CODIFY_DISABLE_*`), then the file, then the default. `Settings.get` ignores the env vars (callers check them as before); `effective` includes them.
 
 - **Settings**: Security (`sudo-password` once / every-time: `BaseCommand`; `approvals` remember / ask: template command and secrets approvals neither read nor write their stores on ask), Output (`command-output` preview / sudo / commands / verbose: `ctx.printsCommand`, verbose also sets `VerbosityLevel` in `BaseCommand` and `PluginManager.initialize`; `theme`: `isLightBackground`), Privacy (`usage-stats`: telemetry, `template-stats`: template usage, `ai-diagnosis`: `DiagnoseSettings`), Updates (`auto-update`, `update-notice`: the init hook; `channel`: `readChannel` uses it once saved, and `codify update <channel>` saves it), Apply (`keep-awake`: `allowSleep`; `remember-answers` off / 1d / 3d / 7d: `rememberForMs`).
 - **Page** (`ui/components/settings/settings-screen.tsx`, rendered by `src/commands/settings.ts` in a TTY, on the alternate screen; the changed settings are printed when it closes): sections as teal badges, ↑/↓ move, ←/→ (enter, space cycle) change and save right away, esc or q closes; the focused setting's description and options in a panel from 100 columns, under the list otherwise; an env override shows in yellow next to the value. Without a TTY the command lists `key value allowed-values`; `--json` returns `{ key: { value, overriddenBy? } }`.

@@ -25,7 +25,7 @@
     "undici": "^7.30.2",
     "ws": "^8.18.3"
   },
-  "description": "Codify is a configuration-as-code tool that declaratively installs and manages developer tools and applications. Check out https://dashboard.codifycli.com for an editor.",
+  "description": "Codify sets up a computer from a codify file: you declare the tools, apps and settings you want, and Codify installs, updates or removes them to match. You can also install single tools and shared templates without a file. Edit your setups on https://dashboard.codifycli.com.",
   "devDependencies": {
     "@codifycli/plugin-core": "^3.0.0",
     "@oclif/prettier-config": "^0.2.1",

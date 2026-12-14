@@ -47,7 +47,7 @@ function firstSet(...names: string[]): string | undefined {
 export const SETTINGS = [
   {
     default: 'once',
-    description: 'When Codify asks for your password before a command that runs as root. --secure asks every time for one run.',
+    description: 'When Codify asks for your password before a command that runs as root.',
     key: 'sudo-password',
     label: 'Sudo password',
     options: [

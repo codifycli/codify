@@ -18,17 +18,22 @@ import { SudoUtils } from '../utils/sudo.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { NothingSelectedError, PluginError, prettyPrintError, ShellValidationError } from './errors.js';
 
+/** --path, for the commands that read a codify file. `description` says what it is for that command. */
+export const pathFlag = (description = 'The codify file or folder to use, same as FILE.') => Flags.string({ char: 'p', description });
+
+/** --path on commands that take no codify file: hidden, only accepted to explain that (people pass it out of habit) */
+export const rejectedPathFlag = Flags.string({ char: 'p', hidden: true });
+
 export abstract class BaseCommand extends Command {
   static baseFlags = {
     'debug': Flags.boolean({
-      description: 'Print additional debug logs.'
+      description: 'Print debug logs.'
     }),
     'output': Flags.option({
       char: 'o',
       options: ['plain', 'default', 'json'],
-      description: 'Control the output format. Default to default and plain for non-tty environments. Use json for scripts',
+      description: 'How to show output: default, plain (plain text, the default outside a terminal) or json (for scripts).',
     })(),
-    path: Flags.string({ char: 'p', description: 'Path to run Codify from.' }),
   }
 
   protected reporter!: Reporter;

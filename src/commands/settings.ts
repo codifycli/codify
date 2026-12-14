@@ -16,13 +16,9 @@ type SettingsJson = Record<string, { overriddenBy?: string; value: string }>;
 export default class SettingsCommand extends Command {
   static summary = 'Change how Codify asks, shows output and updates.';
 
-  static description =
-`Change how Codify asks for your sudo password, what it shows while commands run, whether it sends anonymous stats,
-how it updates and more. Settings are saved in ~/.codify/settings.json.
+  static description = `Change how Codify asks for your sudo password, what it shows while commands run, whether it sends anonymous stats, how it updates and more. Settings are saved in ~/.codify/settings.json.
 
-In a terminal, codify settings opens a page to change them. Without one, it lists them. get and set read and change
-one setting, for scripts and dotfiles. Flags (--secure, --verbose, --allow-sleep) still decide for a single run, and
-environment variables like DO_NOT_TRACK decide over the settings.
+In a terminal, codify settings opens a page to change them; without one, it lists them. Use get and set to read or change one setting, for scripts and dotfiles. Flags such as --verbose and --allow-sleep still decide for a single run, and environment variables such as DO_NOT_TRACK take precedence over the settings.
 
 For more information, visit: https://codifycli.com/docs/commands/settings`;
 

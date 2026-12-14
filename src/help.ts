@@ -26,6 +26,7 @@ const HelpOrganization = {
     'plan',
     'apply',
     'destroy',
+    'test',
   ],
   [HelpSection.CLOUD]: [
     'login',
@@ -35,6 +36,7 @@ const HelpOrganization = {
   ],
   [HelpSection.GENERAL]: [
     'settings',
+    'completion',
     'update',
   ],
 }

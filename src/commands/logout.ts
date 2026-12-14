@@ -5,17 +5,16 @@ import { LoginOrchestrator } from '../orchestrators/login.js';
 import { LoginHelper } from '../connect/login-helper.js';
 
 export default class Login extends BaseCommand {
-  static description =
-    `Logout of Codify cloud account
-    
-For more information, visit: https://codifycli.com/docs/commands/logout
-`
+  static summary = 'Log out of your Codify account.';
+
+  static description = `Forgets the Codify login saved on this machine.
+
+For more information, visit: https://codifycli.com/docs/commands/logout`;
 
   static flags = {}
 
   static examples = [
     '<%= config.bin %> <%= command.id %>',
-    '<%= config.bin %> <%= command.id %> --path=../../import.codify.jsonc',
   ]
 
   public async run(): Promise<void> {

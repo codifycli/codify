@@ -6,12 +6,12 @@ import type { TargetKind } from '../parser/resolver.js';
 export const targetFlags = {
   'resource': Flags.boolean({
     char: 'r',
-    description: 'Read every argument as a resource type (ex: codify install -r nvm pyenv).',
+    description: 'Treat every argument as a resource type (ex: codify install -r nvm pyenv).',
     exclusive: ['template'],
   }),
   'template': Flags.boolean({
     char: 't',
-    description: 'Read the arguments as template names. Use this when a template has the same name as a resource type.',
+    description: 'Treat the arguments as template names, for a template with the same name as a resource type.',
     exclusive: ['resource'],
   }),
 };

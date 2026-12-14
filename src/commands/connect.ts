@@ -5,12 +5,11 @@ import { DEFAULT_PORT } from '../connect/headless.js';
 import { ConnectOrchestrator } from '../orchestrators/connect.js';
 
 export default class Connect extends BaseCommand {
-  static description =
-    `Open a connection to the Codify dashboard. This command will host a local server to receive commands (e.g. apply, destroy, etc.)
-from the Codify dashboard.
-    
-For more information, visit: https://codifycli.com/docs/commands/connect
-`
+  static summary = 'Let the Codify dashboard run commands on this machine.';
+
+  static description = `Starts a local server and opens the Codify dashboard in your browser, connected to it. The dashboard can then run commands such as apply and destroy on this machine. Keep it running while you use the dashboard.
+
+For more information, visit: https://codifycli.com/docs/commands/connect`;
 
   static flags = {
     headless: Flags.boolean({
@@ -32,7 +31,6 @@ For more information, visit: https://codifycli.com/docs/commands/connect
 
   static examples = [
     '<%= config.bin %> <%= command.id %>',
-    '<%= config.bin %> <%= command.id %> --path=../../import.codify.jsonc',
   ]
 
   public async run(): Promise<void> {

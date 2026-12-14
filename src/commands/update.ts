@@ -14,15 +14,19 @@ import { compareVersions } from '../utils/semver.js';
 
 export default class Update extends Command {
   static args = {
-    channel: Args.string({ optional: true }),
+    channel: Args.string({ description: 'The channel to switch to: stable or beta', optional: true }),
   };
 
-  static description = 'update the <%= config.bin %> CLI';
+  static summary = 'Update the Codify CLI.';
+
+  static description = `Installs the latest version of your channel (see the channel setting). Name a channel (stable or beta) to switch to it, or install a given version with --version or --interactive.
+
+For more information, visit: https://codifycli.com/docs/commands/update`;
 
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> stable',
-      description: 'Update to the stable channel:',
+      description: 'Switch to the stable channel:',
     },
     {
       command: '<%= config.bin %> <%= command.id %> --version 1.0.0',
@@ -30,11 +34,11 @@ export default class Update extends Command {
     },
     {
       command: '<%= config.bin %> <%= command.id %> --interactive',
-      description: 'Interactively select version:',
+      description: 'Pick a version from a list:',
     },
     {
       command: '<%= config.bin %> <%= command.id %> --available',
-      description: 'See available versions:',
+      description: 'List the versions you can install:',
     },
   ];
 
@@ -42,28 +46,28 @@ export default class Update extends Command {
     autoupdate: Flags.boolean({ hidden: true }),
     available: Flags.boolean({
       char: 'a',
-      description: 'See available versions.',
+      description: 'List the versions you can install.',
       exclusive: ['version', 'interactive'],
     }),
     // Started in the background by the init hook: stores the latest version for the "update available" notice
     check: Flags.boolean({ hidden: true }),
     force: Flags.boolean({
-      description: 'Force a re-download of the requested version.',
+      description: 'Download the version again, even if it is already installed.',
       exclusive: ['interactive', 'available'],
     }),
     interactive: Flags.boolean({
       char: 'i',
-      description: 'Interactively select version to install. This is ignored if a channel is provided.',
+      description: 'Pick the version to install from a list. Ignored when you name a channel.',
       exclusive: ['version'],
     }),
     verbose: Flags.boolean({
       char: 'b',
       dependsOn: ['available'],
-      description: 'Show more details about the available versions.',
+      description: 'With --available, show more about each version.',
     }),
     version: Flags.string({
       char: 'v',
-      description: 'Install a specific version.',
+      description: 'Install this version.',
       exclusive: ['interactive'],
     }),
   };
