@@ -22,6 +22,23 @@ Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_S3_ENDPOINT`, `AWS
 the environment or the .env file. Uploads don't change what users get: promote the version to a channel with
 `oclif promote` (or the Release workflow's channel input).
 
+## Homebrew formula
+
+`homebrew-formula.ts` writes `Formula/codify.rb` for the tap `codifycli/homebrew-tap` (`brew install codifycli/tap/codify`).
+It points at the release's tarballs on releases.codifycli.com and reads their sha256 from the buildmanifests oclif
+uploaded with them:
+
+```bash
+node scripts/homebrew-formula.ts --channel stable --out ../homebrew-tap/Formula/codify.rb
+node scripts/homebrew-formula.ts --version 2.1.0 --sha 153e2ae
+```
+
+The Release workflow runs it when promoting to stable (homebrew input) and pushes the formula to the tap with the
+`HOMEBREW_TAP_TOKEN` deploy secret. Homebrew updates those installs: the formula's wrapper sets
+`CODIFY_DISABLE_AUTOUPDATE`, `CODIFY_REDIRECTED` (ignore versions a `codify update` left in `~/.local/share/codify`),
+`CODIFY_UPDATE_INSTRUCTIONS` (`codify update` prints it and does nothing) and `CODIFY_UPDATE_COMMAND` (named by the
+update notice).
+
 ## Upload core resources
 
 Uploads the CLI's core config blocks (`project`, `template`, `variable`, `notice`) to the resource library (the

@@ -61,7 +61,7 @@
     "/oclif.manifest.json",
     "/shims"
   ],
-  "homepage": "https://github.com/codifycli/codify",
+  "homepage": "https://codifycli.com",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "name": "codify",

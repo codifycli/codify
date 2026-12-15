@@ -79,9 +79,10 @@ export function availableUpdate(check: VersionCheck, channel: string, currentVer
   return current.every((v) => compareVersions(latest, v) > 0) ? latest : undefined;
 }
 
-export function formatUpdateNotice(bin: string, current: string, latest: string): string {
+/** `command` upgrades the CLI: `codify update`, or the package manager's (CODIFY_UPDATE_COMMAND, set by the Homebrew formula) */
+export function formatUpdateNotice(command: string, current: string, latest: string): string {
   return `\n${chalk.yellow('Update available:')} ${chalk.dim(stripSha(current))} → ${chalk.green(latest)}. `
-    + `Run ${chalk.cyan(`${bin} update`)} to upgrade.\n`;
+    + `Run ${chalk.cyan(command)} to upgrade.\n`;
 }
 
 /** True when the command prints JSON (`--output json`, `--output=json`, `-o json`, `-ojson`) */
