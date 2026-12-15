@@ -40,8 +40,9 @@ jobs:
       - name: Verify installed resources
         run: .github/daily-integration-test/verify.sh
 
-      - name: Destroy nvm and goenv
-        run: codify destroy nvm goenv -y --sudoPassword ci-runner --output plain
+      # codify destroy takes a codify file: resource types are removed with uninstall
+      - name: Uninstall nvm and goenv
+        run: codify uninstall nvm goenv -y --sudoPassword ci-runner --output plain
 
-      - name: Verify destroy removed nvm/goenv
+      - name: Verify uninstall removed nvm/goenv
         run: .github/daily-integration-test/verify-destroyed.sh
