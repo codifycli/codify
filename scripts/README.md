@@ -39,6 +39,32 @@ The Release workflow runs it when promoting to stable (homebrew input) and pushe
 `CODIFY_UPDATE_INSTRUCTIONS` (`codify update` prints it and does nothing) and `CODIFY_UPDATE_COMMAND` (named by the
 update notice).
 
+## apt repository
+
+`apt-repo.ts` builds the apt repository at releases.codifycli.com/apt: a `.deb` for amd64 and arm64, made from the
+release's Linux tarballs (checked against their buildmanifests), and a signed index. The Release workflow runs it when
+promoting to stable (apt input), signs with the GPG key in the deploy secrets (`GPG_PRIVATE_KEY_BASE64`, `GPG_KEY_ID`,
+`GPG_PASSPHRASE`, the same key that signs the desktop app's AppImage) and uploads it to the releases bucket under `apt/`.
+Needs dpkg-deb and gpg, so it runs on Linux:
+
+```bash
+node scripts/apt-repo.ts --version 2.1.1 --sha abc1234 --out .build/apt --gpg-key <key id>
+```
+
+Users add the key and the repository once:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://releases.codifycli.com/apt/codify.gpg | sudo tee /etc/apt/keyrings/codify.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/codify.gpg] https://releases.codifycli.com/apt stable main" | sudo tee /etc/apt/sources.list.d/codify.list
+sudo apt update && sudo apt install codify
+```
+
+The package puts the tarball in `/usr/lib/codify` and a `/usr/bin/codify` wrapper that sets the same variables as the
+Homebrew formula, so apt updates it (`sudo apt update && sudo apt install codify`). The index lists only the latest
+release; older `.deb`s stay in `pool/`. A CLI installed with `install.sh` (`/usr/local/bin/codify`) comes first on the
+PATH: remove it (`scripts/uninstall.sh`) when switching to apt.
+
 ## Upload core resources
 
 Uploads the CLI's core config blocks (`project`, `template`, `variable`, `notice`) to the resource library (the
