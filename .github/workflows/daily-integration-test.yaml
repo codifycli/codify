@@ -5,6 +5,12 @@ on:
   schedule:
     - cron: '0 6 * * *'   # daily, off-peak UTC
 
+# Test runs aren't users: DO_NOT_TRACK keeps them out of the usage stats and the template stats. GitHub sets CI on
+# every runner already, which only tags the events (ci: true), it doesn't stop them.
+env:
+  CI: 'true'
+  DO_NOT_TRACK: '1'
+
 jobs:
   integration-test:
     runs-on: ${{ matrix.os }}
