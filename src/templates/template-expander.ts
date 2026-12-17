@@ -14,6 +14,14 @@ import { CodifyParser } from '../parser/index.js';
 import { SourceMapCache } from '../parser/source-maps.js';
 import { isUuid } from '../utils/uuid.js';
 import { VariableResolver, VariableScope } from '../variables/variable-resolver.js';
+import {
+  applyExclusions,
+  checkExcludedDependencies,
+  checkUnmatched,
+  ExcludedResource,
+  ExclusionRule,
+  rulesOf,
+} from './template-exclusions.js';
 import { ApiTemplateLoader, TemplateLoader } from './template-loader.js';
 
 type Declaration = NoticeConfig | ResourceConfig | TemplateConfig | VariableConfig;
@@ -35,6 +43,8 @@ interface ExpansionState {
   removedResourceIds: string[];
   removedTemplateIds: string[];
   implicitVariables: string[];
+  // Resources left out by the exclude of a template declaration (see template-exclusions.ts)
+  excluded: ExcludedResource[];
 }
 
 /**
@@ -79,10 +89,15 @@ export class TemplateExpander {
       removedResourceIds: [],
       removedTemplateIds: [],
       implicitVariables: [],
+      excluded: [],
     };
 
     const expanded = await this.flatten(project.declarations, [], TemplateExpander.projectScope(project), state);
     const resources = expanded.filter((d): d is ResourceConfig => d instanceof ResourceConfig);
+    checkExcludedDependencies(resources, state.excluded);
+    // Like resources whose when doesn't match: references to them are pruned and notices only about them are hidden
+    state.removedResourceIds.push(...state.excluded.map((e) => e.id));
+
     for (const resource of resources) {
       if (resource.isFromTemplate) {
         resource.inheritedDependsOn = TemplateExpander.inheritedDependsOn(resource.origins);
@@ -125,12 +140,21 @@ export class TemplateExpander {
     chain: TemplateRef[],
     scope: VariableScope,
     state: ExpansionState,
+    // The exclude entries of the template declarations this file was included through
+    exclusions: ExclusionRule[] = [],
   ): Promise<Expanded[]> {
     const result: Expanded[] = [];
 
-    const { declarations, removedResourceIds, removedTemplateIds, implicitVariables } = await state.variables.resolveScope(allDeclarations, scope);
+    const kept = applyExclusions(allDeclarations, exclusions);
+    state.excluded.push(...kept.excluded);
+    scope.excludedVariables = kept.excludedVariables;
+
+    const { declarations, removedResourceIds, removedTemplateIds, implicitVariables } = await state.variables.resolveScope(kept.declarations, scope);
     state.removedResourceIds.push(...removedResourceIds);
     state.removedTemplateIds.push(...removedTemplateIds);
+    if (removedTemplateIds.length > 0) {
+      TemplateExpander.markUnverifiable(exclusions);
+    }
     state.implicitVariables.push(...implicitVariables);
 
     // Labels of the templates of this file. Used to name the variables of each template (ex: astro-blog.projectName)
@@ -149,10 +173,13 @@ export class TemplateExpander {
       state.templateIds.add(declaration.id);
       const templateChain = [...chain, TemplateExpander.toRef(declaration)];
       const key = declaration.sourceKey;
-      const instanceKey = TemplateExpander.instanceKey(declaration);
+      const ownRules = rulesOf(declaration);
+      const childExclusions = [...exclusions, ...ownRules];
+      const instanceKey = TemplateExpander.instanceKey(declaration, childExclusions);
 
       if (state.stack.includes(key)) {
         ctx.debug(`Template ${declaration.source} includes itself (${[...state.stack, key].join(' > ')}). Skipping the repeated inclusion.`);
+        TemplateExpander.markUnverifiable(childExclusions);
         continue;
       }
 
@@ -172,8 +199,9 @@ export class TemplateExpander {
       };
 
       state.stack.push(key);
-      const children = await this.flatten(await this.loadDeclarations(declaration, state), templateChain, childScope, state);
+      const children = await this.flatten(await this.loadDeclarations(declaration, state), templateChain, childScope, state, childExclusions);
       state.stack.pop();
+      checkUnmatched(ownRules);
 
       state.completed.set(instanceKey, children);
       result.push(...children);
@@ -197,11 +225,19 @@ export class TemplateExpander {
     return blocks.filter((b) => b.configClass !== ConfigType.PROJECT) as Declaration[];
   }
 
-  /** The template contents and the values passed to its variables. The same template with other values is expanded again. */
-  private static instanceKey(template: TemplateConfig): string {
+  /**
+   * The template contents, the values passed to its variables and what is excluded from it. The same template with
+   * other values or exclusions is expanded again.
+   */
+  private static instanceKey(template: TemplateConfig, exclusions: ExclusionRule[]): string {
     const values = template.resolvedVariables ?? {};
     const sorted = Object.fromEntries(Object.keys(values).sort().map((k) => [k, values[k]]));
-    return Object.keys(sorted).length > 0 ? `${template.sourceKey} ${JSON.stringify(sorted)}` : template.sourceKey;
+    const excluded = [...new Set(exclusions.map((e) => e.entry))].sort();
+    return [
+      template.sourceKey,
+      ...(Object.keys(sorted).length > 0 ? [JSON.stringify(sorted)] : []),
+      ...(excluded.length > 0 ? [`exclude:${excluded.join(',')}`] : []),
+    ].join(' ');
   }
 
   /**
@@ -240,6 +276,12 @@ export class TemplateExpander {
           resource.origins.push(newOrigin);
         }
       }
+    }
+  }
+
+  private static markUnverifiable(rules: ExclusionRule[]) {
+    for (const rule of rules) {
+      rule.unverifiable = true;
     }
   }
 

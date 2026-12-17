@@ -53,6 +53,9 @@ export type VariableScope = {
   passedSensitive?: Set<string>;
   // Identifies the template or file for remembered answers (see RememberedAnswers). Not remembered without one.
   rememberKey?: string;
+  // Variables of the template that are not asked because only resources it excludes used them. Values passed to them
+  // are ignored instead of failing.
+  excludedVariables?: Set<string>;
 }
 
 export type ScopeResult = {
@@ -279,7 +282,8 @@ export class VariableResolver {
       throw new VariableError(scope.location, `Templates can't use saved variables or secrets (${savedInTemplate.join(', ')}). Declare a variable in the template and pass the value from the config being run, ex: "variables": { "token": "\${{ ${savedInTemplate[0]} }}" }.`);
     }
 
-    const unknownPassed = Object.keys(scope.passed ?? {}).filter((name) => !declared.has(name) && !referenced.has(name));
+    const unknownPassed = Object.keys(scope.passed ?? {})
+      .filter((name) => !declared.has(name) && !referenced.has(name) && !scope.excludedVariables?.has(name));
     if (unknownPassed.length > 0) {
       throw new VariableError(scope.location, `The template has no variable ${unknownPassed.map((n) => `"${n}"`).join(', ')}. Remove ${unknownPassed.length === 1 ? 'it' : 'them'} from the "variables" of the template declaration.`);
     }
@@ -607,7 +611,7 @@ export class VariableResolver {
    * Variables referenced by a resource (parameters), a template declaration (values passed to the template) or a notice
    * (title and message)
    */
-  private static references(declaration: Other): Set<string> {
+  static references(declaration: Other): Set<string> {
     if (declaration instanceof ResourceConfig) {
       return findReferences(declaration.parameters);
     }

@@ -328,6 +328,109 @@ describe('TemplateExpander variables', () => {
     expect(project.evaluationOrder).toEqual(['nvm']);
   });
 
+  describe('exclude', () => {
+    // A small stand-in for @codify/github
+    const github = `[
+      { "type": "variable", "name": "gitEmail" },
+      { "type": "variable", "name": "cloneRepo", "valueType": "boolean", "default": false },
+      { "type": "variable", "name": "repoUrl", "when": { "cloneRepo": true } },
+      { "type": "git", "email": "\${{ gitEmail }}" },
+      { "type": "github-cli" },
+      { "type": "github-cli-auth", "dependsOn": ["github-cli"] },
+      { "type": "ssh-key", "comment": "\${{ gitEmail }}" },
+      { "type": "ssh-config", "dependsOn": ["ssh-key"] },
+      { "type": "ssh-add", "name": "macos", "dependsOn": ["ssh-config"] },
+      { "type": "ssh-add", "name": "linux", "dependsOn": ["ssh-config"] },
+      { "type": "github-cli-ssh-key", "dependsOn": ["github-cli-auth", "ssh-key"] },
+      { "type": "git-repository", "name": "project", "repository": "\${{ repoUrl }}", "when": { "cloneRepo": true }, "dependsOn": ["github-cli-ssh-key"] },
+      { "type": "notice", "name": "ready", "message": "Done" },
+      { "type": "notice", "name": "ssh", "message": "Key added", "dependsOn": ["github-cli-ssh-key"] }
+    ]`;
+
+    const ids = (project: Project) => project.resourceConfigs.map((r) => r.id);
+
+    it('leaves out resources by type, type.name and notices by name', async () => {
+      const { project } = await expandWithAnswers([
+        { type: 'template', source: 'github', exclude: ['ssh-add.macos', 'notice.ready'] },
+      ], { github }, { 'github.gitEmail': 'a@b.c' });
+
+      expect(ids(project)).toEqual(['git', 'github-cli', 'github-cli-auth', 'ssh-key', 'ssh-config', 'ssh-add.linux', 'github-cli-ssh-key']);
+      expect(project.noticeConfigs.map((n) => n.id)).toEqual(['notice.ssh']);
+    });
+
+    it('fails when something still depends on an excluded resource, listing what else to exclude', async () => {
+      await expect(expandWithAnswers([
+        { type: 'template', source: 'github', exclude: ['github-cli-auth'] },
+      ], { github }, { 'github.gitEmail': 'a@b.c', 'github.cloneRepo': true, 'github.repoUrl': 'git@x' }))
+        .rejects.toThrow('github-cli-auth is excluded, but github-cli-ssh-key depends on it (and git-repository.project through it). Exclude those too ("exclude": ["github-cli-auth", "github-cli-ssh-key", "git-repository.project"]), or declare your own github-cli-auth.');
+    });
+
+    it('accepts excluding a resource the config declares itself, and keeps the dependency on it', async () => {
+      const { project } = await expandWithAnswers([
+        { type: 'github-cli-auth', token: 't' },
+        { type: 'template', source: 'github', exclude: ['github-cli-auth'] },
+      ], { github }, { 'github.gitEmail': 'a@b.c' });
+
+      expect(project.resourceConfigs.filter((r) => r.type === 'github-cli-auth')).toHaveLength(1);
+      expect(project.findSpecific('github-cli-ssh-key')!.dependsOn).toEqual(['github-cli-auth', 'ssh-key']);
+    });
+
+    it('prunes dependsOn references to excluded resources that nothing needs any more', async () => {
+      const { project } = await expandWithAnswers([
+        { type: 'template', source: 'github', exclude: ['github-cli-auth', 'github-cli-ssh-key', 'notice.ssh'] },
+      ], { github }, { 'github.gitEmail': 'a@b.c', 'github.cloneRepo': false });
+
+      expect(ids(project)).not.toContain('github-cli-ssh-key');
+      expect(project.noticeConfigs.map((n) => n.id)).toEqual(['notice.ready']);
+    });
+
+    it('does not ask variables that only excluded resources use, and ignores values passed to them', async () => {
+      const { asked, project } = await expandWithAnswers([
+        { type: 'template', source: 'github', exclude: ['git-repository'], variables: { cloneRepo: true, repoUrl: 'x' } },
+      ], { github }, { 'github.gitEmail': 'a@b.c' });
+
+      expect(asked).toEqual(['github.gitEmail']);
+      expect(ids(project)).not.toContain('git-repository.project');
+    });
+
+    it('reaches into the templates the template includes', async () => {
+      const { project } = await expandWithAnswers([
+        { type: 'template', source: 'node', exclude: ['ssh-add'] },
+      ], { github, node: '[{ "type": "nvm" }, { "type": "template", "source": "github" }]' }, { 'node.github.gitEmail': 'a@b.c' });
+
+      expect(ids(project)).toContain('nvm');
+      expect(ids(project).filter((id) => id.startsWith('ssh-add'))).toEqual([]);
+    });
+
+    it('expands the same template again when it is included with and without exclude', async () => {
+      const { project } = await expandWithAnswers([
+        { type: 'template', source: 'tools', exclude: ['beta'] },
+        { type: 'template', source: 'tools', name: 'all' },
+      ], { tools: '[{ "type": "alpha" }, { "type": "beta" }]' }, {});
+
+      // Two copies of alpha (merged later, once the plugins are initialized), beta only from the full inclusion
+      expect(ids(project)).toEqual(['alpha', 'alpha', 'beta']);
+    });
+
+    it('fails for an entry that matches nothing in the template', async () => {
+      await expect(expandWithAnswers([
+        { type: 'template', source: 'github', exclude: ['ssh-confg'] },
+      ], { github }, { 'github.gitEmail': 'a@b.c' }))
+        .rejects.toThrow('exclude: "ssh-confg" matches nothing in the template');
+    });
+
+    it('does not fail for an entry that may be in a template that was not expanded', async () => {
+      const { project } = await expandWithAnswers([
+        { type: 'template', source: 'node', exclude: ['ssh-add'], variables: { setUpGit: false } },
+      ], {
+        github,
+        node: '[{ "type": "variable", "name": "setUpGit", "valueType": "boolean" }, { "type": "nvm" }, { "type": "template", "source": "github", "when": { "setUpGit": true } }]',
+      }, {});
+
+      expect(ids(project)).toEqual(['nvm']);
+    });
+  });
+
   it('reports undeclared variables', async () => {
     const { project, asked } = await expandWithAnswers([
       { type: 'npm', token: '${{ token }}' },

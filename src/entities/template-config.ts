@@ -13,6 +13,7 @@ import { ConfigBlock, ConfigType } from './config.js';
  *   "distro?": [],
  *   "when?": { "siteType": "blog" },
  *   "variables?": { "projectName": "${{ projectName }}" },
+ *   "exclude?": ["ssh-config", "ssh-add.macos", "notice.github-ready"],
  * }
  *
  * A template is a core config block (like the project block). It is never sent to a plugin. Instead it is expanded
@@ -33,6 +34,8 @@ export class TemplateConfig implements ConfigBlock {
   when?: Condition;
   // Values for the variables of the template, as declared (can reference the variables of the including config)
   variables?: Record<string, VariableValue>;
+  // Resources of the template to leave out: a type, type.name or notice.<name> (see TemplateExpander)
+  exclude: string[];
   // `variables` with the references replaced. Set by the VariableResolver before the template is expanded.
   resolvedVariables?: Record<string, unknown>;
   // Names of the resolvedVariables whose value comes from a secret or a sensitive variable
@@ -49,6 +52,7 @@ export class TemplateConfig implements ConfigBlock {
     this.distro = config.distro;
     this.when = config.when;
     this.variables = config.variables;
+    this.exclude = config.exclude ?? [];
     this.sourceMapKey = sourceMapKey;
   }
 
