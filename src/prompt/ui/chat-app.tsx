@@ -38,6 +38,12 @@ export interface ChatAppProps {
   mode?: 'diagnose';
 }
 
+/**
+ * Config features this CLI supports that older CLIs don't. The agent only uses them when they are listed (ex: `exclude`
+ * on template blocks, @codifycli/schemas 2.4).
+ */
+export const AGENT_FEATURES = ['template-exclude'];
+
 // The server owns tool schemas and descriptions (they're registered as client tools on the agent); the CLI only
 // executes them. A permissive schema keeps the AI SDK from rejecting arguments the server already validated.
 const ANY_ARGS = { type: 'object', additionalProperties: true } as const;
@@ -99,6 +105,8 @@ export function ChatApp(props: ChatAppProps) {
           ...(props.mode ? { mode: props.mode } : {}),
           // The OS, version, arch and shell, so the agent doesn't ask for them (added to its instructions)
           machine: await getMachineInfo(),
+          // What this CLI can run, so the agent only writes configs it supports
+          features: AGENT_FEATURES,
         },
       };
     },
