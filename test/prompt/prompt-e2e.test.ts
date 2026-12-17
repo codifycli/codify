@@ -172,6 +172,29 @@ describe('codify prompt (end to end)', { timeout: 240_000 }, () => {
     await terminal.exited;
   });
 
+  it('exits on Ctrl+C while the agent is thinking, also after an apply', async () => {
+    // An apply used to leave a SIGINT listener behind (the keep-awake helper), so Ctrl+C did nothing while the
+    // agent was thinking for the rest of the session
+    const { terminal } = await start([
+      [{ type: 'tool', id: 'c1', name: 'codify_apply', input: { config: CONFIG, summary: 'Install the mock resource' } }],
+      [{ type: 'text', text: 'Installed.' }],
+      [{ type: 'hang' }],
+    ], ['prompt', 'install the mock resource']);
+
+    await terminal.waitFor('Apply 1 change?', 120_000);
+    terminal.write(ENTER);
+    await terminal.waitFor('Installed.');
+
+    terminal.write('and another thing');
+    await terminal.waitFor('and another thing');
+    terminal.write(ENTER);
+    await terminal.waitFor('Thinking');
+
+    terminal.write(CTRL_C);
+    const exited = await Promise.race([terminal.exited, new Promise((resolve) => setTimeout(() => resolve('running'), 10_000))]);
+    expect(exited).not.toBe('running');
+  });
+
   it('browses previous prompts with up and down, like a shell', async () => {
     const { agent, terminal } = await start([
       [{ type: 'text', text: 'Reply one.' }],
