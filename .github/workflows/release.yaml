@@ -8,7 +8,7 @@
 # environment npm), with the optional NPM_TOKEN deploy secret as a fallback (and to move a dist-tag, see the npm job).
 # Promoting to stable also updates the Homebrew formula in codifycli/homebrew-tap (homebrew input, scripts/homebrew-formula.ts),
 # with the HOMEBREW_TAP_TOKEN deploy secret (a token that can push to that repository), and the apt repository at
-# releases.codifycli.com/apt (apt input, scripts/apt-repo.ts), signed with the GPG_* deploy secrets.
+# releases.codifycli.com/apt (apt input, scripts/apt-repo.ts), signed with its own key (APT_GPG_* deploy secrets).
 #
 # Secrets come from the DEPLOY_SECRETS repository secret, set with codify-infrastructure/scripts/deploy-secrets/sync.mjs
 # (see its README).
@@ -387,7 +387,7 @@ jobs:
       - name: Load the signing key and bucket credentials
         run: |
           node .github/scripts/deploy-secrets.mjs env \
-            GPG_PRIVATE_KEY_BASE64 GPG_KEY_ID 'GPG_PASSPHRASE?' \
+            GPG_PRIVATE_KEY_BASE64=APT_GPG_PRIVATE_KEY_BASE64 GPG_KEY_ID=APT_GPG_KEY_ID 'GPG_PASSPHRASE=APT_GPG_PASSPHRASE?' \
             AWS_ACCESS_KEY_ID=RELEASES_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=RELEASES_S3_SECRET_ACCESS_KEY \
             'AWS_S3_ENDPOINT=RELEASES_S3_ENDPOINT?' 'AWS_REGION=RELEASES_S3_REGION?'
 

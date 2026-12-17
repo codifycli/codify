@@ -43,8 +43,9 @@ update notice).
 
 `apt-repo.ts` builds the apt repository at releases.codifycli.com/apt: a `.deb` for amd64 and arm64, made from the
 release's Linux tarballs (checked against their buildmanifests), and a signed index. The Release workflow runs it when
-promoting to stable (apt input), signs with the GPG key in the deploy secrets (`GPG_PRIVATE_KEY_BASE64`, `GPG_KEY_ID`,
-`GPG_PASSPHRASE`, the same key that signs the desktop app's AppImage) and uploads it to the releases bucket under `apt/`.
+promoting to stable (apt input), signs with a key used only for the apt repository (`APT_GPG_PRIVATE_KEY_BASE64`,
+`APT_GPG_KEY_ID`, `APT_GPG_PASSPHRASE` deploy secrets: users install what it signs as root, and replacing it means every
+user downloads the new public key) and uploads it to the releases bucket under `apt/`.
 Needs dpkg-deb and gpg, so it runs on Linux:
 
 ```bash
