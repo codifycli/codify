@@ -58,6 +58,19 @@ describe('advanceTranscript', () => {
     expect(items.map((i) => (i.kind === 'tool' ? `${i.part.toolName}:${i.skipped}` : i.kind))).toEqual(['run_command:false', 'search_parameter_completions:true']);
   });
 
+  it('waits for a server tool that is still running while the next call of its step streams in', () => {
+    const cursor = createCursor();
+
+    // One step with two lookups (what the agent is told to do): the second call arrives before the first returns
+    let messages = [assistant('a', tool('search_resources', 's1'), tool('get_resource_schema', 's2'))];
+    expect(advanceTranscript(messages, false, new Map(), cursor)).toEqual([]);
+
+    // Both return: both are printed with their results, neither as skipped
+    messages = [assistant('a', tool('search_resources', 's1', []), tool('get_resource_schema', 's2', []))];
+    const items = advanceTranscript(messages, false, new Map(), cursor);
+    expect(items.map((i) => (i.kind === 'tool' ? `${i.part.toolName}:${i.skipped}` : i.kind))).toEqual(['search_resources:false', 'get_resource_schema:false']);
+  });
+
   it('prints codify_apply output as the reporter produces it, then the result', () => {
     const cursor = createCursor();
     const artifacts = new Map<null | string, unknown[]>([['apply-1', ['PLAN']]]);

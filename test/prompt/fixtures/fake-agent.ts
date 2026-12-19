@@ -3,7 +3,9 @@ import type { AddressInfo } from 'node:net';
 
 export type ScriptChunk =
   | { input: unknown; name: string; id: string; type: 'server-tool' | 'tool' }
-  | { text: string; type: 'error' | 'text' | 'tripwire' };
+  | { text: string; type: 'error' | 'text' | 'tripwire' }
+  // The model keeps thinking: the step starts and the response never ends
+  | { type: 'hang' };
 
 export interface RecordedRequest {
   method: string;
@@ -59,6 +61,7 @@ export async function startFakeAgent(script: ScriptChunk[][]) {
       }
 
       write({ type: 'start-step' });
+      if (chunks[0]?.type === 'hang') return;
       for (const chunk of chunks) {
         switch (chunk.type) {
           case 'text': {

@@ -29,6 +29,27 @@ When a template and your config both declare the same resource, they are merged:
 
 `dependsOn`, `os`, `distro` and `when` on the block apply to every resource of the template. Other resources can wait for the whole template with `"dependsOn": ["template.website"]`.
 
+## Leaving parts out
+
+When a template does almost what you want, leave out the parts you don't want with `exclude` instead of copying the template. You keep getting its updates:
+
+```json
+[
+  {
+    "type": "template",
+    "source": "@codify/github",
+    "exclude": ["ssh-config", "ssh-add"]
+  }
+]
+```
+
+Each entry is a resource type (`ssh-add` leaves out every `ssh-add` of the template), a `type.name` for one of them (`ssh-add.macos`) or `notice.<name>` for a notice. It reaches into the templates the template includes too.
+
+- If another resource of the template needs one you left out (`github-cli-ssh-key` needs `github-cli-auth`), Codify stops and lists what else to leave out. Declare your own resource of that type instead and the template's resources use yours.
+- Questions that only the left out resources needed aren't asked.
+- An entry that matches nothing in the template is an error, so a typo doesn't go unnoticed.
+- When the template asks whether you want a part (a yes or no question like `cloneRepo`), answer it in `variables` instead: that's the path the template's author tested.
+
 ## Notes
 
 - Before the first run, Codify asks you to approve resources from a template that run commands or change files your shell loads (actions, aliases, PATH entries and the like). `-y` doesn't approve them; `--auto-approve-all` does.

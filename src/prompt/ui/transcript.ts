@@ -105,8 +105,10 @@ export function advanceTranscript(
       if (part.type === 'tool-call' && part.toolName) {
         const isClientTool = CLIENT_TOOL_NAMES.has(part.toolName);
         // A server tool that Mastra skipped (it was called in the same step as a client tool) never gets a result.
-        // It is done once later parts exist.
-        const done = part.result !== undefined || final || (!isClientTool && hasLaterPart);
+        // It is done once a later step has started. A later tool call isn't enough: the calls of one step stream in
+        // one after the other, before the first one returns (search_resources, then get_resource_schema), and
+        // printing it then showed a lookup that was still running as "(skipped)".
+        const done = part.result !== undefined || final || (!isClientTool && hasLaterStep(message.content, index));
         if (!done) return items;
         items.push({ key, kind: 'tool', part, skipped: part.result === undefined, startsMessage });
         cursor.printedInMessage = true;
@@ -150,6 +152,14 @@ export function liveParts(messages: readonly MessageData[], cursor: TranscriptCu
     .filter(({ part }) => !(part.toolName === 'codify_apply' && part.toolCallId && cursor.applyHeaders.has(part.toolCallId)));
 
   return { message, parts };
+}
+
+/**
+ * Whether a part after `index` belongs to a later step. Text and reasoning come before a step's tool calls, never
+ * between them, so any part that isn't a tool call means the model has moved on.
+ */
+function hasLaterStep(parts: readonly MessagePart[], index: number): boolean {
+  return parts.slice(index + 1).some((p) => p.type !== 'tool-call');
 }
 
 function advanceMessage(cursor: TranscriptCursor): void {
