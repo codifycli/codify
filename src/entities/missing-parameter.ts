@@ -1,3 +1,4 @@
+import type { ValueRules } from '../utils/value-rules.js';
 import { ResourceConfig } from './resource-config.js';
 
 /**
@@ -31,6 +32,8 @@ export interface MissingParameter {
   knownValue?: unknown;
   /** The values allowed by the schema (enum). Offered as suggestions. */
   enum?: string[];
+  /** The schema's pattern, length and range. The form checks them before the value is accepted. */
+  rules?: ValueRules;
   /** How an object or a list of objects is asked (see {@link ParameterForm}). Otherwise the value is typed on one line. */
   form?: ParameterForm;
   /**
@@ -50,6 +53,7 @@ export interface SubParameter {
   itemsType?: string;
   description?: string;
   enum?: string[];
+  rules?: ValueRules;
   required: boolean;
 }
 

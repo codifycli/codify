@@ -365,6 +365,20 @@ The plan screen is a step (`Step` in `theme.tsx`): a teal `◆`, **Plan** (bold)
 - **Flow**: `codify browse` and `codify install` without arguments run an apply with `browse: { kinds, query }` (`InitializeArgs.browse` → `CodifyResolver.browse`); cancelling throws `NothingSelectedError`, which `ApplyCommand` prints ("Nothing selected.") and exits 0. The fallback (`offerBrowser`, `CodifyResolver.offerBrowser`) runs for a single `codify install` target that isn't a resource type or template (`--template` names offer templates only, `--resource` names resources only), with the name as the search and the error above the browser. For `codify apply` / `codify plan` in a directory without codify files it offers the setups (no message). These never apply the default dashboard document without asking; without a TTY they fail. Other commands (destroy, import, refresh) still fall back to the default document. Never for `--path`: it is most likely a mistyped path. Cancelling throws the original error. The pick continues the same run (the plugins are already initialized).
 - `ApplyCommand` (`src/common/apply-command.ts`) holds the apply step and flags (`applyFlags`) shared by `apply`, `install` and `browse`. `CODIFY_API_URL` overrides the API (tests, local workers).
 
+### Checking values before the form is submitted
+
+Rules that a resource's schema states (`pattern`, `minLength`/`maxLength`, `minimum`/`maximum`; a Zod `.regex()` becomes
+`pattern`) are checked by the forms, so a value that breaks one is fixed where it was typed instead of failing at the
+validate step (`src/utils/value-rules.ts`: `valueRules(schema)`, `checkValue`; the message is the sentence of the
+schema's description that says what is allowed, else the pattern).
+- Values form: `describePath` adds `rules` to each `MissingParameter`, and `validateInput` checks them.
+- Variable form: `VariableResolver` gets a `ParameterRulesLookup` (`PluginInitOrchestrator.rulesLookup`, the schema
+  of the resource type at the parameter's path). Before the form is shown, the parameters of the resources that
+  reference variables (`${{ name }}`) are looked up; an answer is checked against every one that is kept with the
+  current answers (their `when`), with the other variables substituted. It can start the plugins early:
+  `initializePlugins` shares a start that is already running.
+- A template passing a variable to a nested template isn't checked against the nested template's resources.
+
 ## Variables and Conditions Architecture
 
 `{ "type": "variable", "name": "siteType", "valueType": "enum", "options": [...], "default"?, "label"?, "description"?, "sensitive"?, "when"? }` is a core config block (`ConfigType.VARIABLE`, `src/entities/variable-config.ts`, validated against `VariableSchema`). It is never sent to a plugin. `valueType` is `text` (default), `number`, `boolean`, `enum` or `multiEnum`. Values are asked on every run; interactive runs offer the answers of the last 3 days as defaults (see Remembered answers). `name` is the identifier (`[\w-]+`) used by references, conditions and `--var`; `label` (any text, defaults to the name) is the question shown when asking and `description` the help text under it, so wording can change without breaking references.

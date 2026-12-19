@@ -6,6 +6,9 @@ import { ResourceConfig } from '../entities/resource-config.js';
 import { TemplateConfig } from '../entities/template-config.js';
 import { VariableConfig } from '../entities/variable-config.js';
 import { DependencyGraphResolver } from '../utils/dependency-graph-resolver.js';
+import type { ParameterPath } from '../entities/missing-parameter.js';
+import { parameterLabel } from '../ui/parameter-label.js';
+import { checkValue, type ValueRules } from '../utils/value-rules.js';
 import { conditionReferences, type ConditionValues, evaluateCondition } from './condition.js';
 import { findReferences, substitute, substituteText } from './substitution.js';
 import { coerceVariableValue } from './variable-values.js';
@@ -78,6 +81,22 @@ export interface SavedReferences {
 }
 export type VariablePrompter = (request: VariablePromptRequest) => Promise<unknown>;
 
+/**
+ * The rules (pattern, length, range) of a resource parameter, from the resource's schema. Undefined when the resource
+ * or the parameter is unknown, or has none. Lets the form reject an answer the resource would reject.
+ */
+export type ParameterRulesLookup = (type: string, path: ParameterPath) => Promise<undefined | ValueRules>;
+
+/** A parameter of a resource that uses a variable of the form, with the rules its value has to follow */
+type RuleCheck = {
+  resource: ResourceConfig;
+  path: ParameterPath;
+  // The parameter as written, with its ${{ }} references
+  raw: string;
+  names: Set<string>;
+  rules: ValueRules;
+};
+
 /** A variable shown in a {@link VariableForm} */
 export type VariableFormField = Omit<VariablePromptRequest, 'error' | 'remembered'> & {
   // The answer of a previous run (see RememberedAnswers). The form starts with it filled in, so it can be edited or
@@ -137,6 +156,7 @@ export class VariableResolver {
     private readonly formPrompter?: VariableFormPrompter,
     private readonly saved: SavedReferences = { hints: new Map(), sensitiveKeys: new Set() },
     private readonly memory?: AnswerMemory,
+    private readonly parameterRules?: ParameterRulesLookup,
   ) {
     this.presets = new Map(presets.map((p) => [VariableResolver.qualifiedName(p.scope, p.name), p.value]));
   }
@@ -324,6 +344,11 @@ export class VariableResolver {
 
     const fields = (answers: Record<string, unknown>) => this.formFields(ordered, others, scope, answers);
     const variableOf = (name: string) => ordered.find((v) => v.name === name) ?? this.implicitVariable(name);
+    // The resource parameters the answers go into: an answer they would reject isn't accepted. Looked up once the form
+    // is known to have fields (it can start the plugins).
+    let checks: RuleCheck[] = [];
+    const breaksRule = (name: string, answer: unknown, answers: Record<string, unknown>) =>
+      this.breaksRule(checks, name, ordered, others, scope, { ...answers, [name]: answer });
     const form: VariableForm = {
       scope: scope.labels,
       location: scope.location,
@@ -337,10 +362,11 @@ export class VariableResolver {
 
         try {
           coerceVariableValue(variableOf(name), answer);
-          return undefined;
         } catch (error) {
           return (error as Error).message;
         }
+
+        return breaksRule(name, answer, answers);
       },
     };
 
@@ -348,6 +374,7 @@ export class VariableResolver {
       return undefined;
     }
 
+    checks = await this.ruleChecks(others);
     return this.formPrompter(form);
   }
 
@@ -362,6 +389,93 @@ export class VariableResolver {
     scope: VariableScope,
     answers: Record<string, unknown>,
   ): Array<{ field: VariableFormField }> {
+    return this.evaluateForm(ordered, others, scope, answers).fields;
+  }
+
+  /**
+   * The parameters of the resources that reference variables (${{ name }}) and have rules in their schema. Looked up
+   * before the form is shown, so the answers can be checked while they are typed.
+   */
+  private async ruleChecks(others: Other[]): Promise<RuleCheck[]> {
+    if (!this.parameterRules) {
+      return [];
+    }
+
+    const candidates: Array<Omit<RuleCheck, 'rules'>> = [];
+    const walk = (resource: ResourceConfig, value: unknown, path: ParameterPath) => {
+      if (typeof value === 'string') {
+        const names = findReferences(value);
+        if (names.size > 0) candidates.push({ resource, path, raw: value, names });
+      } else if (Array.isArray(value)) {
+        for (const [idx, item] of value.entries()) walk(resource, item, [...path, idx]);
+      } else if (value !== null && typeof value === 'object') {
+        for (const [key, item] of Object.entries(value)) walk(resource, item, [...path, key]);
+      }
+    };
+
+    for (const declaration of others) {
+      if (declaration instanceof ResourceConfig) {
+        walk(declaration, declaration.parameters, []);
+      }
+    }
+
+    const checks = await Promise.all(candidates.map(async (candidate) => {
+      const rules = await this.parameterRules!(candidate.resource.type, candidate.path).catch(() => undefined);
+      return rules ? { ...candidate, rules } : undefined;
+    }));
+    return checks.filter((check) => check !== undefined);
+  }
+
+  /**
+   * Why the answer can't be used: a resource that is kept with these answers puts it in a parameter whose rules it
+   * breaks (ex: a site name with a dot, used as a Cloudflare Worker name). Undefined when it can be used.
+   */
+  private breaksRule(
+    checks: RuleCheck[],
+    name: string,
+    ordered: VariableConfig[],
+    others: Other[],
+    scope: VariableScope,
+    answers: Record<string, unknown>,
+  ): string | undefined {
+    const relevant = checks.filter((check) => check.names.has(name));
+    if (relevant.length === 0) {
+      return undefined;
+    }
+
+    const { included, values } = this.evaluateForm(ordered, others, scope, answers);
+    const lookup = (variable: string) => {
+      const value = values.get(variable)?.value;
+      if (value === undefined) throw new Error(`No value for ${variable}`);
+      return value;
+    };
+
+    for (const check of relevant.filter((c) => included.includes(c.resource))) {
+      let value: unknown;
+      try {
+        value = substitute(check.raw, lookup);
+      } catch {
+        // Another variable it uses has no value yet: checked once it has one
+        continue;
+      }
+
+      const problem = checkValue(value, check.rules);
+      if (problem) {
+        const key = [...check.path].reverse().find((part) => typeof part === 'string') ?? check.resource.type;
+        return `Used as the ${parameterLabel(key).toLowerCase()} of ${check.resource.type}: ${problem}`;
+      }
+    }
+
+    return undefined;
+  }
+
+  /** The fields of the form, the values of the variables and the declarations kept, for the answers */
+  private evaluateForm(
+    ordered: VariableConfig[],
+    others: Other[],
+    scope: VariableScope,
+    answers: Record<string, unknown>,
+  ): { fields: Array<{ field: VariableFormField }>; included: Other[]; values: ConditionValues } {
     const values: ConditionValues = new Map();
     const fields: Array<{ field: VariableFormField }> = [];
     // Values that can't be computed yet (invalid answers, defaults using variables without a value) are left empty
@@ -424,7 +538,7 @@ export class VariableResolver {
       }
     }
 
-    return fields;
+    return { fields, included, values };
   }
 
   /**

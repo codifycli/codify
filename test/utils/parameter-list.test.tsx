@@ -181,6 +181,30 @@ describe('ParameterList', () => {
     expect(lastFrame()).toContain('Must be a number');
   });
 
+  it('Checks the pattern, length and range of the schema before the value is accepted', async () => {
+    const { stdin, lastFrame, onSubmit } = await setup({
+      resources: [{
+        id: 'cloudflare-worker',
+        config: { type: 'cloudflare-worker' },
+        fields: [
+          { path: ['workerName'], type: 'string', rules: { pattern: '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$', hint: 'Lowercase letters, numbers and dashes.' } },
+          { path: ['port'], type: 'integer', rules: { minimum: 1, maximum: 65_535 } },
+        ],
+      }],
+    });
+
+    await type(stdin, 'my-site.com', KEYS.enter);
+    expect(lastFrame()).toContain('Lowercase letters, numbers and dashes.');
+    expect(lineContaining(lastFrame()!, 'Worker name')).toMatch(/❯/);
+
+    await type(stdin, ...Array.from({ length: 4 }, () => KEYS.backspace), KEYS.enter, '70000', KEYS.enter);
+    expect(lastFrame()).not.toContain('Lowercase letters, numbers and dashes.');
+    expect(lastFrame()).toContain('At most 65535');
+
+    await type(stdin, ...Array.from({ length: 5 }, () => KEYS.backspace), '8080', KEYS.enter, KEYS.enter);
+    expect(onSubmit).toHaveBeenCalledWith(['my-site', '8080']);
+  });
+
   it('Cancels with Ctrl+C, not with Esc', async () => {
     const { stdin, lastFrame, onCancel, onSubmit } = await setup();
     expect(lastFrame()).toContain('ctrl+c cancel');

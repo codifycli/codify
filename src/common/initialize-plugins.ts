@@ -17,7 +17,11 @@ import { ShellUtils } from '../utils/shell.js';
 import { SavedValuesLoader } from '../variables/saved-values.js';
 import { Settings } from '../settings/settings.js';
 import { RememberedAnswers } from '../variables/remembered-answers.js';
-import { ResolvedVariable, VariableResolver } from '../variables/variable-resolver.js';
+import { type ParameterRulesLookup, ResolvedVariable, VariableResolver } from '../variables/variable-resolver.js';
+import { schemaAtPath } from '../utils/missing-parameters.js';
+import { valueRules } from '../utils/value-rules.js';
+
+type SchemaLookup = (project: Project, type: string) => Promise<Record<string, unknown> | undefined>;
 import { TemplateOsCheck } from '../templates/template-os-check.js';
 
 export interface InitializeArgs {
@@ -93,24 +97,42 @@ export class PluginInitOrchestrator {
     let resourceDefinitions: ResourceDefinitionMap | null = null;
     // Started for the default project (no file yet): resource type targets and the browser
     let startedWithoutProject = false;
+    // Shared while it runs: callers that ask at the same time (the variable form looks up several schemas at once)
+    // wait for the same start instead of each starting the plugins
+    let initializing: Promise<ResourceDefinitionMap> | null = null;
     const initializePlugins = async (project: Project | null): Promise<ResourceDefinitionMap> => {
-      if (!resourceDefinitions) {
-        if (!args.noProgress) ctx.subprocessStarted(SubProcessName.INITIALIZE_PLUGINS)
-        startedWithoutProject = project === null;
-        resourceDefinitions = await pluginManager.initialize(project, args.secure, args.verbosityLevel);
-        checkStartupOutput();
-        if (!args.noProgress) ctx.subprocessFinished(SubProcessName.INITIALIZE_PLUGINS)
+      if (resourceDefinitions) {
+        return resourceDefinitions;
       }
 
-      return resourceDefinitions;
+      initializing ??= (async () => {
+        if (!args.noProgress) ctx.subprocessStarted(SubProcessName.INITIALIZE_PLUGINS)
+        startedWithoutProject = project === null;
+        const definitions = await pluginManager.initialize(project, args.secure, args.verbosityLevel);
+        checkStartupOutput();
+        if (!args.noProgress) ctx.subprocessFinished(SubProcessName.INITIALIZE_PLUGINS)
+        resourceDefinitions = definitions;
+        return definitions;
+      })().finally(() => {
+        initializing = null;
+      });
+
+      return initializing;
     };
 
     // Targets that can be resource types need the plugins before the project exists. The plugins don't depend on the
     // project in that case: only a codify file can declare plugins (templates can't) and files never need them.
+    // The schema of a resource type, for the variable form to check answers against the parameters they go into
+    const schemaOf = async (project: Project, type: string) => {
+      await initializePlugins(project);
+      return (await pluginManager.getResourceInfo(type)).schema;
+    };
+
     const { project, resolvedVariables } = await PluginInitOrchestrator.parseProject(
       args,
       reporter,
       initializePlugins,
+      schemaOf,
     );
 
     // The browser started the default plugins before the user picked a setup: a setup that declares its own plugins
@@ -138,6 +160,7 @@ export class PluginInitOrchestrator {
     args: InitializeArgs,
     reporter: Reporter,
     getResourceDefinitions: (project: Project | null) => Promise<ResourceDefinitionMap>,
+    schemaOf?: SchemaLookup,
   ): Promise<{ project: Project; resolvedVariables: ResolvedVariable[] }> {
     const getResourceTypes = async (project: Project | null) => [...(await getResourceDefinitions(project)).keys()];
     if (args.forceEmptyProject) {
@@ -146,7 +169,7 @@ export class PluginInitOrchestrator {
 
     if (args.codifyConfigs) {
       const project = await CodifyParser.parseJson(args.codifyConfigs);
-      const resolvedVariables = await PluginInitOrchestrator.resolveVariables(project, args, reporter);
+      const resolvedVariables = await PluginInitOrchestrator.resolveVariables(project, args, reporter, schemaOf);
       return { project, resolvedVariables };
     }
 
@@ -178,7 +201,7 @@ export class PluginInitOrchestrator {
       project.source = templates;
     }
 
-    const resolvedVariables = await PluginInitOrchestrator.resolveVariables(project, args, reporter);
+    const resolvedVariables = await PluginInitOrchestrator.resolveVariables(project, args, reporter, schemaOf);
 
     return {
       project: args.transformProject ? await args.transformProject(project) : project,
@@ -221,7 +244,24 @@ export class PluginInitOrchestrator {
    * Loads the saved variables and secrets of the project file, asks for the values of the variables (while nothing
    * else is shown) and expands the templates. Returns the values that were used.
    */
-  private static async resolveVariables(project: Project, args: InitializeArgs, reporter: Reporter): Promise<ResolvedVariable[]> {
+  /** The rules of a resource parameter, from its type's schema (fetched once per type). Unknown types have none. */
+  private static rulesLookup(schemaOf: (type: string) => Promise<Record<string, unknown> | undefined>): ParameterRulesLookup {
+    const schemas = new Map<string, Promise<Record<string, unknown> | undefined>>();
+    return async (type, path) => {
+      if (!schemas.has(type)) {
+        schemas.set(type, schemaOf(type).catch(() => undefined));
+      }
+
+      return valueRules(schemaAtPath(await schemas.get(type), path));
+    };
+  }
+
+  private static async resolveVariables(
+    project: Project,
+    args: InitializeArgs,
+    reporter: Reporter,
+    schemaOf?: SchemaLookup,
+  ): Promise<ResolvedVariable[]> {
     if (!args.expandTemplates && !args.resolveVariables) {
       return [];
     }
@@ -249,6 +289,7 @@ export class PluginInitOrchestrator {
       reporter.promptVariableForm ? (form) => reporter.promptVariableForm!(form) : undefined,
       { sensitiveKeys: saved.sensitiveKeys, hints: saved.hints },
       memory,
+      schemaOf ? PluginInitOrchestrator.rulesLookup((type) => schemaOf(project, type)) : undefined,
     );
 
     await (args.expandTemplates

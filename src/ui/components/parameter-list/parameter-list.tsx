@@ -20,6 +20,7 @@ import {
   withoutTrailingSlash,
 } from '../suggestions/suggestions.js';
 import { withEnter } from '../widgets/enter-key.js';
+import { checkValue, type ValueRules } from '../../../utils/value-rules.js';
 
 export { pageSuggestions } from '../suggestions/suggestions.js';
 
@@ -44,6 +45,8 @@ export type ParameterListField = {
   completions?: ParameterCompletions;
   /** The allowed values. Offered as suggestions and checked. */
   enum?: string[];
+  /** The schema's pattern, length and range: the value can't be submitted until it follows them */
+  rules?: ValueRules;
   /**
    * Objects and lists of objects are asked as groups of fields (see {@link ParameterForm}). The field's value is then
    * returned as JSON, or empty when nothing was filled in.
@@ -103,6 +106,7 @@ type Input = {
   sensitive?: boolean;
   optional?: boolean;
   enum?: string[];
+  rules?: ValueRules;
   keyValue?: boolean;
   placeholder?: string;
   /** A folder or file path (see {@link ParameterListField.isPath}) */
@@ -885,6 +889,7 @@ function subInput(fieldIdx: number, item: number, sub: SubParameter, optional: b
     description: sub.description,
     optional,
     enum: sub.enum ?? (sub.type === 'boolean' ? ['yes', 'no'] : undefined),
+    rules: sub.rules,
     item: item === OBJECT_ITEM ? undefined : { fieldIdx, id: item },
   };
 }
@@ -899,6 +904,7 @@ function fieldInput(field: ParameterListField, fieldIdx: number): Input {
     sensitive: field.sensitive,
     optional: field.optional,
     enum: field.enum ?? (field.type === 'boolean' ? ['yes', 'no'] : undefined),
+    rules: field.rules,
     keyValue: field.form?.kind === 'keyValue',
     placeholder: field.placeholder,
     isPath: field.isPath,
@@ -1010,7 +1016,17 @@ function validateInput(input: Input, value: string): string | undefined {
     }
   }
 
-  return undefined;
+  return checkValue(typedValue(input, trimmed), input.rules);
+}
+
+/** The value as the schema's rules see it: a number, a list (typed as items), or the text. JSON is left to the plugin. */
+function typedValue(input: Input, trimmed: string): unknown {
+  const asItem = (text: string, type?: string) => (type === 'number' || type === 'integer' ? Number(text) : text);
+  if (input.type === 'array') {
+    return trimmed.startsWith('[') ? undefined : splitListInput(trimmed).map((item) => asItem(item, input.itemsType));
+  }
+
+  return asItem(trimmed, input.type);
 }
 
 /** A path field's value as it is saved: without a trailing / (on each item for lists) */

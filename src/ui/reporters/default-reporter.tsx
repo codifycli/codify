@@ -475,6 +475,7 @@ export class DefaultReporter implements Reporter {
           optional: parameter.reason === 'optional',
           completions: parameter.completions,
           enum: parameter.enum,
+          rules: parameter.rules,
           form: parameter.form,
           more: parameter.more,
           placeholder: parameter.default === undefined ? undefined : readableValue(parameter.default),
