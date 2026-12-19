@@ -4,7 +4,7 @@
     "codify": "./bin/run.js"
   },
   "dependencies": {
-    "@assistant-ui/ai-sdk": "^0.0.18",
+    "@assistant-ui/ai-sdk": "^0.0.21",
     "@assistant-ui/react-ink": "^0.0.56",
     "@codifycli/schemas": "^2.4.0",
     "@mischnic/json-sourcemap": "^0.1.1",
