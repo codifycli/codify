@@ -352,3 +352,38 @@ describe('VariableResolver', () => {
     expect(() => VariableResolver.parseVarFlags(['novalue'])).toThrow('Invalid --var');
   })
 })
+
+describe('Variable form: answers are checked against the resources that use them', () => {
+  const siteName = variable({ name: 'siteName', label: 'Site name' });
+  const deployTarget = variable({ name: 'deployTarget', valueType: 'enum', options: ['Cloudflare', 'None'], default: 'Cloudflare' });
+  const worker = new ResourceConfig({ type: 'cloudflare-worker', workerName: '${{ siteName }}', directory: '~/site', when: { deployTarget: 'Cloudflare' } } as never);
+  const pattern = '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$';
+  const rules = async (type: string, path: Array<number | string>) =>
+    (type === 'cloudflare-worker' && path.join('.') === 'workerName' ? { pattern, hint: 'Lowercase letters, numbers and dashes.' } : undefined);
+
+  async function formFor(lookup = rules) {
+    let form: import('./variable-resolver.js').VariableForm | undefined;
+    await new VariableResolver(VariableResolver['noPrompt'], [], async (f) => {
+      form = f;
+      return { siteName: 'my-site' };
+    }, undefined, undefined, lookup).resolveScope([deployTarget, siteName, worker], scope);
+    return form!;
+  }
+
+  it('rejects an answer the resource would reject, naming the parameter it goes into', async () => {
+    const form = await formFor();
+    expect(form.validate('siteName', 'my-site', {})).toBeUndefined();
+    expect(form.validate('siteName', 'my-site.com', {})).toBe('Used as the worker name of cloudflare-worker: Lowercase letters, numbers and dashes.');
+    expect(form.validate('siteName', '-site', {})).toMatch(/^Used as the worker name/);
+  });
+
+  it('only checks resources that are kept with the answers', async () => {
+    const form = await formFor();
+    expect(form.validate('siteName', 'my-site.com', { deployTarget: 'None' })).toBeUndefined();
+  });
+
+  it('accepts anything without a rules lookup or when the resource has no rules', async () => {
+    expect((await formFor(async () => undefined)).validate('siteName', 'my-site.com', {})).toBeUndefined();
+  });
+});
+

@@ -8,6 +8,7 @@ import {
   SubParameter,
 } from '../entities/missing-parameter.js';
 import { parameterLabel } from '../ui/parameter-label.js';
+import { valueRules } from './value-rules.js';
 
 type Schema = Record<string, any>;
 
@@ -440,13 +441,14 @@ function subParameters(schema: Schema): SubParameter[] {
     .map(([key, property]) => ({ key, property, ...describeSchema(property) }))
     .filter(({ type, itemsType }) => (type !== undefined && SIMPLE_TYPES.has(type))
       || (type === 'array' && (itemsType === undefined || SIMPLE_TYPES.has(itemsType))))
-    .map(({ key, property, type, itemsType, description, title }) => ({
+    .map(({ key, property, type, itemsType, description, title, rules }) => ({
       key,
       label: parameterLabel(key, title),
       type,
       itemsType,
       description,
       enum: enumValues(property),
+      rules,
       required: required.has(key),
     }));
 }
@@ -496,7 +498,7 @@ export function describeForm(schema: Schema | undefined, path: ParameterPath): {
 }
 
 /** Best effort lookup of the schema at a path. Compositions are searched for the first branch declaring the key. */
-function schemaAtPath(schema: Schema | undefined, path: ParameterPath): Schema | undefined {
+export function schemaAtPath(schema: Schema | undefined, path: ParameterPath): Schema | undefined {
   let current = schema;
   for (const key of path) {
     if (!current) {
@@ -517,7 +519,7 @@ function schemaAtPath(schema: Schema | undefined, path: ParameterPath): Schema |
  * Array items rarely have a description of their own (ex: `repositories: { type: 'array', items: { type: 'string' } }`).
  * Fall back to the description of the array they belong to.
  */
-export function describePath(schema: Schema | undefined, path: ParameterPath): Pick<MissingParameter, 'description' | 'itemsType' | 'title' | 'type'> {
+export function describePath(schema: Schema | undefined, path: ParameterPath): Pick<MissingParameter, 'description' | 'itemsType' | 'rules' | 'title' | 'type'> {
   const described = describeSchema(schemaAtPath(schema, path));
   if (described.description === undefined && typeof path.at(-1) === 'number') {
     return { ...described, description: schemaAtPath(schema, path.slice(0, -1))?.description };
@@ -526,7 +528,7 @@ export function describePath(schema: Schema | undefined, path: ParameterPath): P
   return described;
 }
 
-function describeSchema(schema: Schema | undefined): Pick<MissingParameter, 'description' | 'itemsType' | 'title' | 'type'> {
+function describeSchema(schema: Schema | undefined): Pick<MissingParameter, 'description' | 'itemsType' | 'rules' | 'title' | 'type'> {
   if (!schema) {
     return {};
   }
@@ -537,6 +539,7 @@ function describeSchema(schema: Schema | undefined): Pick<MissingParameter, 'des
     itemsType: type === 'array' && isObject(schema.items) ? firstType(schema.items) : undefined,
     description: schema.description,
     title: typeof schema.title === 'string' ? schema.title : undefined,
+    rules: valueRules(schema),
   };
 }
 
