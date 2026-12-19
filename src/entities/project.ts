@@ -23,6 +23,18 @@ import { ResourceConfig, ResourceOrigin } from './resource-config.js';
 import { TemplateConfig } from './template-config.js';
 import { VariableConfig } from './variable-config.js';
 
+/** A virtual resource (ex: node) after it was resolved. See VirtualResourceResolver. */
+export interface VirtualResolution {
+  id: string;
+  type: string;
+  // Ids of the resources it resolved to (added or merged into a declared one). Empty when it was satisfied.
+  resourceIds: string[];
+  // The ones that were added for it (not declared). A destroy only removes items from them.
+  addedIds: string[];
+  // What is already installed (ex: { item: 'node', by: '24.1.0 (~/.local/share/mise/...)' })
+  satisfied: Array<{ item: string; by: string }>;
+}
+
 export class Project {
   projectConfig: ProjectConfig | null;
   resourceConfigs: ResourceConfig[];
@@ -44,6 +56,9 @@ export class Project {
   templateIds = new Set<string>();
   stateConfigs: ResourceConfig[] | null = null;
   evaluationOrder: null | string[] = null;
+  // Virtual resources (ex: node) that were resolved to other resources and removed from resourceConfigs. References to
+  // them (dependsOn, requires) point to the resources they resolved to.
+  virtualResolutions: VirtualResolution[] = [];
 
   codifyFiles: string[];
   // Where this project was loaded from. Null for projects built in memory (empty projects, json configs, etc.)
@@ -211,6 +226,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     )
 
     uninstallProject.source = this.source;
+    uninstallProject.virtualResolutions = this.virtualResolutions;
     uninstallProject.stateConfigs = uninstallProject.resourceConfigs;
     uninstallProject.resourceConfigs = [];
     uninstallProject.isDestroyProject = true;
@@ -237,6 +253,18 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       ...this.resourceConfigs.filter((r) => r.id !== id),
       new ResourceConfig({ ...core, ...desired }),
     ];
+    this.planRequestsCache = undefined;
+  }
+
+  /** Replaces a virtual resource by the resources it resolved to, at its position (VirtualResourceResolver). */
+  replaceVirtualResource(virtual: ResourceConfig, resources: ResourceConfig[], resolution: VirtualResolution): void {
+    const index = this.resourceConfigs.indexOf(virtual);
+    if (index === -1) {
+      throw new Error(`Internal error: ${virtual.id} is not a resource of the project`);
+    }
+
+    this.resourceConfigs.splice(index, 1, ...resources);
+    this.virtualResolutions.push(resolution);
     this.planRequestsCache = undefined;
   }
 
@@ -275,7 +303,8 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
    * them. Returns the added resources.
    */
   addRequiredResources(resourceDefinitions: ResourceDefinitionMap): ResourceConfig[] {
-    const presentTypes = new Set(this.resourceConfigs.map((r) => r.type));
+    // A virtual resource that was resolved (ex: node) is present: the resources it resolved to stand for it
+    const presentTypes = new Set([...this.resourceConfigs.map((r) => r.type), ...this.virtualResolutions.map((v) => v.type)]);
     const added = new Map<string, ResourceConfig>();
     const queue = [...this.resourceConfigs];
 
@@ -469,10 +498,16 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
         ...resourceDefinitions?.get(r.type)?.dependencies ?? [],
         ...(resourceDefinitions ? requiredTypes(r.type, resourceDefinitions) : []),
       ]);
-      r.addDependencies([...resourceMap.values()]
-        .filter((other) => other.id !== r.id && dependencyTypes.has(other.type))
-        .map((other) => other.id)
-      );
+      r.addDependencies([
+        ...[...resourceMap.values()]
+          .filter((other) => other.id !== r.id && dependencyTypes.has(other.type))
+          .map((other) => other.id),
+        // A required virtual resource (ex: node for pnpm) is the resources it resolved to
+        ...this.virtualResolutions
+          .filter((v) => dependencyTypes.has(v.type))
+          .flatMap((v) => v.resourceIds)
+          .filter((id) => id !== r.id && resourceMap.has(id)),
+      ]);
     }
   }
 
@@ -553,6 +588,12 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       }
 
       return templateResourceIds;
+    }
+
+    // A virtual resource that was resolved (ex: node): the resources it resolved to, nothing when it was satisfied
+    const virtual = this.virtualResolutions.filter((v) => v.id === idOrType || v.type === idOrType);
+    if (virtual.length > 0 && !resourceMap.has(idOrType)) {
+      return [...new Set(virtual.flatMap((v) => v.resourceIds).filter((id) => resourceMap.has(id)))];
     }
 
     // Fully qualified ID (type.name): must match exactly or throw

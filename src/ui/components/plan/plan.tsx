@@ -4,7 +4,15 @@ import React from 'react';
 
 import { Plan } from '../../../entities/plan.js';
 import { prettyFormatResourcePlan } from '../../plan-pretty-printer.js';
-import { AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from '../../required-by.js';
+import {
+  AUTO_ADDED_COLOR,
+  AUTO_ADDED_HINT,
+  alreadyInstalledOf,
+  formatRequiredBy,
+  formatResolvedFor,
+  requiredByOf,
+  resolvedForOf,
+} from '../../required-by.js';
 import { MUTED, STEP_GUTTER_WIDTH, SUCCESS, Step, WARNING } from '../../theme.js';
 import { NoticeList } from '../widgets/NoticeList.js';
 import { AutoAddedBadge } from './auto-added-badge.js';
@@ -50,10 +58,21 @@ export function PlanComponent(props: {
               <Text color={AUTO_ADDED_COLOR}>{'  ↳ '}</Text>
               <Text {...MUTED}>{formatRequiredBy(requiredByOf(props.plan, p))}</Text>
             </Text>}
+            {resolvedForOf(props.plan, p).length > 0 && <Text>
+              <Text color={AUTO_ADDED_COLOR}>{'  ↳ '}</Text>
+              <Text {...MUTED}>{formatResolvedFor(resolvedForOf(props.plan, p))}</Text>
+            </Text>}
             {!(requiredByOf(props.plan, p).length > 0 && p.parameters.length === 0) && <Text>{prettyFormatResourcePlan(p, columns)}</Text>}
           </Box>
         )
     }</Box>
+    {alreadyInstalledOf(props.plan).length > 0 && <Box flexDirection="column" marginBottom={1}>
+      <Text bold>Already installed</Text>
+      {alreadyInstalledOf(props.plan).map((s, idx) => <Text key={idx}>
+        <Text>{`  ${s.item}`}</Text>
+        <Text {...MUTED}>{`  ${s.by}`}</Text>
+      </Text>)}
+    </Box>}
     {hasAutoAdded && <Box marginBottom={1}>
       <Text><Text color={AUTO_ADDED_COLOR}>*</Text><Text {...MUTED}> {AUTO_ADDED_HINT}</Text></Text>
     </Box>}

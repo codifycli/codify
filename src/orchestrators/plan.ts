@@ -2,11 +2,12 @@ import { Config } from '@codifycli/schemas';
 
 import { PluginInitOrchestrator } from '../common/initialize-plugins.js';
 import { MissingParametersResolver, ResolvedParameter } from '../common/resolve-missing-parameters.js';
+import { VirtualResourceResolver } from '../common/virtual-resource-resolver.js';
 import { Plan } from '../entities/plan.js';
 import { Project } from '../entities/project.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { NoticeEvaluator } from '../notices/notice-evaluator.js';
-import { PluginManager } from '../plugins/plugin-manager.js';
+import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
 import { MergeWarning } from '../templates/template-resource-merger.js';
 import { Reporter } from '../ui/reporters/reporter.js';
@@ -71,6 +72,10 @@ export class PlanOrchestrator {
 
     // Prompt for missing required values and dashboard placeholders. Must happen before validation.
     await MissingParametersResolver.run(initializationResult, reporter, args.presetParameterValues);
+
+    // Ex: node becomes nvm with Node 22 added, or nothing when Node 22 is installed. Adds the required resources of
+    // what they resolve to.
+    const virtualWarnings = await PlanOrchestrator.resolveVirtualResources(project, pluginManager, resourceDefinitions, args.noProgress);
     await ValidateOrchestrator.run({ existing: initializationResult, noProgress: args.noProgress }, reporter);
     project.resolveDependenciesAndCalculateEvalOrder(resourceDefinitions);
 
@@ -85,6 +90,7 @@ export class PlanOrchestrator {
       ...PlanOrchestrator.templateNameClashWarnings(project),
       ...PlanOrchestrator.implicitVariablesWarning(project),
       ...templateMergeWarnings.map((w) => PlanOrchestrator.formatMergeWarning(w)),
+      ...virtualWarnings,
     ];
     plan.notices = planNotices;
     PlanOrchestrator.markSensitiveVariables(plan, project);
@@ -142,6 +148,23 @@ export class PlanOrchestrator {
   static formatMergeWarning(warning: MergeWarning): string {
     const format = (value: unknown) => JSON.stringify(value);
     return `${warning.resourceId}: "${warning.parameter}" is declared with different values. Using ${format(warning.keptValue)} and ignoring ${format(warning.droppedValue)} (from a template).`;
+  }
+
+  static async resolveVirtualResources(
+    project: Project,
+    pluginManager: PluginManager,
+    resourceDefinitions: ResourceDefinitionMap,
+    silent?: boolean,
+  ): Promise<string[]> {
+    if (!project.resourceConfigs.some((r) => VirtualResourceResolver.isVirtual(r.type, resourceDefinitions))) {
+      return [];
+    }
+
+    if (!silent) ctx.subprocessStarted(SubProcessName.RESOLVE_VIRTUAL_RESOURCES)
+    const warnings = await VirtualResourceResolver.resolve(project, pluginManager, resourceDefinitions, 'apply');
+    if (!silent) ctx.subprocessFinished(SubProcessName.RESOLVE_VIRTUAL_RESOURCES)
+
+    return warnings;
   }
 
   private static async plan(project: Project, pluginManager: PluginManager, silent?: boolean): Promise<Plan> {

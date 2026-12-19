@@ -282,6 +282,31 @@ clock in its first updates after it starts (`makestep 1 3`) and otherwise slews 
 from the server's time (`date -u -s @<time>`). With `-y`, on macOS or with the JSON reporter it only warns. It never changes anything without asking, and an unreachable server skips it. Tests that
 run the orchestrators mock it (it calls the network).
 
+## Virtual resources (`src/common/virtual-resource-resolver.ts`)
+
+A virtual resource (`ResourceDefinition.virtual`, plugin-core `VirtualResource`, ex: `node`) states a need (Node 22 or
+newer) instead of an installer. It is never planned: `PlanOrchestrator` calls `VirtualResourceResolver.resolve` right
+after `MissingParametersResolver`, which sends each one a `resolve` request (`@codifycli/schemas` 2.5) with the
+project's resources of its `providers` types. The plugin answers what is already `satisfied` (nothing to do), the
+`resources` to plan instead (ex: fnm with Node 22 added) and `notes` (plan warnings).
+
+- A returned resource that matches a resource of the project (`TemplateResourceMerger.findMatch`, or the name it
+  returns) is merged into it (`mergeInto`, the project's values win, conflicts become warnings). Otherwise it is added
+  where the virtual resource was, with its `dependsOn`, `os`, `distro`, origins and `requiredBy`, and named after it if
+  its id is taken (`mise-tool.node`).
+- The virtual resource leaves the project; `Project.virtualResolutions` keeps what it resolved to. `dependsOn: ["node"]`
+  and `requires: ['node']` (pnpm) point to those resources (`getMatchingResourceIds`, `resolveResourceDependencies`),
+  to nothing when it was satisfied, and `addRequiredResources` doesn't add it again.
+- Required resources are added after each round, so only the chosen installer's prerequisites come in (fnm's homebrew),
+  and a virtual resource another one requires is resolved in the next round.
+- Plan output: `ResourceConfig.resolvedFor` is shown as `↳ for node: fnm is installed` (`ui/required-by.ts`), satisfied
+  ones under "Already installed". `-o json` adds `resolvedFor` to the resources, `codify_plan` adds `resolvedFor` and
+  `alreadyInstalled`.
+- Destroy (`DestroyOrchestrator`) resolves with `intent: 'destroy'`: the plugin answers the resources holding what it
+  matches (Node 22 in nvm and in mise). Resources added that way only lose those items (`toItemRemovals`, an item
+  removal with `destroy.itemParameters` emptied); the installers are never removed. The uninstall scan skips virtual
+  types, and they can't be imported (plugin-core sets `import.disabled`).
+
 ## Template Resource Architecture
 
 `{ "type": "template", "source": "nvm" | "@profile/name" | "<dashboard document uuid>" }` is a core config block (like `project`). It lives in the CLI, is never sent to a plugin, and is replaced by the resources of the template.

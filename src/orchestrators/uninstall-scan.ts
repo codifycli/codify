@@ -44,6 +44,8 @@ export const UninstallScan = {
     return removeSupersededTypes(
       [...resourceDefinitions.keys()]
         .filter((type) => resourceDefinitions.get(type)?.destroy?.mode !== 'never')
+        // Virtual resources (node) stand for other resources, which the scan finds itself
+        .filter((type) => !resourceDefinitions.get(type)?.virtual)
         .filter((type) => InitializeOrchestrator.filterByOperatingSystemAndDistro(type, resourceDefinitions, distro)),
       resourceDefinitions,
     );

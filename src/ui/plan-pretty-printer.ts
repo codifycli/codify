@@ -5,7 +5,16 @@ import { Plan, ResourcePlan } from '../entities/plan.js';
 import { formatNotices } from './notice-formatter.js';
 import { parameterLabel } from './parameter-label.js';
 import { readableValue } from './readable-value.js';
-import { AUTO_ADDED_BADGE, AUTO_ADDED_COLOR, AUTO_ADDED_HINT, formatRequiredBy, requiredByOf } from './required-by.js';
+import {
+  AUTO_ADDED_BADGE,
+  AUTO_ADDED_COLOR,
+  AUTO_ADDED_HINT,
+  alreadyInstalledOf,
+  formatRequiredBy,
+  formatResolvedFor,
+  requiredByOf,
+  resolvedForOf,
+} from './required-by.js';
 
 export function prettyFormatPlan(plan: Plan) {
   const builder = [
@@ -22,12 +31,17 @@ export function prettyFormatPlan(plan: Plan) {
     const formattedPlan = prettyFormatResourcePlan(resourcePlan);
 
     const header = `${operationPrefix(resourcePlan.operation)}${resourcePlan.id} will ${resourceOperationText(resourcePlan.operation)}`;
+    const resolvedFor = resolvedForOf(plan, resourcePlan);
+    const resolvedForLine = resolvedFor.length > 0
+      ? [`${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatResolvedFor(resolvedFor))}`]
+      : [];
     const requiredBy = requiredByOf(plan, resourcePlan);
     if (requiredBy.length > 0) {
       hasAutoAdded = true;
       builder.push(
         `${chalk.bold(header)} ${chalk.bgHex(AUTO_ADDED_COLOR).hex('#FFFFFF').bold(` ${AUTO_ADDED_BADGE} `)}`,
         `${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatRequiredBy(requiredBy))}`,
+        ...resolvedForLine,
         ...(formattedPlan ? [formattedPlan] : []),
         '',
       );
@@ -36,9 +50,15 @@ export function prettyFormatPlan(plan: Plan) {
 
     builder.push(
       chalk.bold(header),
+      ...resolvedForLine,
       ...(formattedPlan ? [formattedPlan] : []),
       '',
     );
+  }
+
+  const alreadyInstalled = alreadyInstalledOf(plan);
+  if (alreadyInstalled.length > 0) {
+    builder.push(chalk.bold('Already installed'), ...alreadyInstalled.map((s) => `  ${s.item}  ${chalk.dim(s.by)}`), '');
   }
 
   if (hasAutoAdded) {
