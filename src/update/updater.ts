@@ -311,8 +311,10 @@ async function ensureClientDir(clientRoot: string): Promise<void> {
 }
 
 function notUpdatable(config: Interfaces.Config): boolean {
-  if (!config.binPath) {
-    const instructions = config.scopedEnvVar('UPDATE_INSTRUCTIONS');
+  // Package managers (the Homebrew formula) set CODIFY_UPDATE_INSTRUCTIONS: they update the CLI, not `codify update`.
+  // The tarball's launcher sets the bin path for them too, so the instructions alone mean not updatable.
+  const instructions = config.scopedEnvVar('UPDATE_INSTRUCTIONS');
+  if (!config.binPath || instructions) {
     if (instructions) {
       ux.warn(instructions);
       // Once the spinner stops, it'll eat this blank line (https://github.com/oclif/core/issues/799)

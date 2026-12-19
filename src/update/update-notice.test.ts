@@ -60,8 +60,10 @@ describe('update notice', () => {
   });
 
   it('formats the notice', () => {
-    expect(stripVTControlCharacters(formatUpdateNotice('codify', '2.0.0-abc1234', '2.1.0')))
+    expect(stripVTControlCharacters(formatUpdateNotice('codify update', '2.0.0-abc1234', '2.1.0')))
       .toBe('\nUpdate available: 2.0.0 → 2.1.0. Run codify update to upgrade.\n');
+    expect(stripVTControlCharacters(formatUpdateNotice('brew upgrade codify', '2.0.0', '2.1.0')))
+      .toBe('\nUpdate available: 2.0.0 → 2.1.0. Run brew upgrade codify to upgrade.\n');
   });
 
   it('detects JSON output', () => {

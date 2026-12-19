@@ -84,6 +84,20 @@ describe('Updater', () => {
 
   const runBin = () => execFileSync(path.join(clientRoot, 'bin', 'codify')).toString().trim();
 
+  it('leaves installs managed by a package manager (CODIFY_UPDATE_INSTRUCTIONS) alone', async () => {
+    const { manifest } = release('9.0.0', 'abc1234');
+    files.set(`/channels/stable/codify-${config.platform}-${config.arch}-buildmanifest`, Buffer.from(manifest));
+    process.env.CODIFY_UPDATE_INSTRUCTIONS = 'Run brew upgrade codify';
+    try {
+      await new Updater(config).runUpdate({});
+    } finally {
+      delete process.env.CODIFY_UPDATE_INSTRUCTIONS;
+    }
+
+    expect(requests).toEqual([]);
+    expect(existsSync(path.join(clientRoot, 'current'))).toBe(false);
+  });
+
   it('installs the latest version of the channel', async () => {
     const { manifest } = release('9.0.0', 'abc1234');
     files.set(`/channels/stable/codify-${config.platform}-${config.arch}-buildmanifest`, Buffer.from(manifest));

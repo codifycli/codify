@@ -150,7 +150,9 @@ async function setUpUpdateNotice(config: Interfaces.Config, argv: string[]): Pro
 
   // Commands end with process.exit(), which skips oclif's postrun hook. Writes to a terminal are synchronous.
   onFinalExit(() => {
-    process.stderr.write(formatUpdateNotice(config.bin, config.version, latest));
+    // Homebrew installs set CODIFY_UPDATE_COMMAND (brew upgrade codify): `codify update` doesn't update them
+    const command = config.scopedEnvVar('UPDATE_COMMAND') ?? `${config.bin} update`;
+    process.stderr.write(formatUpdateNotice(command, config.version, latest));
     updateVersionCheckSync(config.cacheDir, { notifiedAt: Date.now() });
   });
 }

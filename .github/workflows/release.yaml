@@ -6,6 +6,9 @@
 # Promoting also publishes the package to npm (npm input): stable under the dist-tag latest, beta under beta. npm auth is
 # trusted publishing (npmjs.com > codify > Settings > Trusted publishing: this repository, workflow release.yaml,
 # environment npm), with the optional NPM_TOKEN deploy secret as a fallback (and to move a dist-tag, see the npm job).
+# Promoting to stable also updates the Homebrew formula in codifycli/homebrew-tap (homebrew input, scripts/homebrew-formula.ts),
+# with the HOMEBREW_TAP_TOKEN deploy secret (a token that can push to that repository), and the apt repository at
+# releases.codifycli.com/apt (apt input, scripts/apt-repo.ts), signed with its own key (APT_GPG_* deploy secrets).
 #
 # Secrets come from the DEPLOY_SECRETS repository secret, set with codify-infrastructure/scripts/deploy-secrets/sync.mjs
 # (see its README).
@@ -39,6 +42,14 @@ on:
         description: 'Publish to npm when promoting (stable: dist-tag latest, beta: beta)'
         type: boolean
         default: true
+      homebrew:
+        description: 'Update the Homebrew formula (codifycli/homebrew-tap) when promoting to stable'
+        type: boolean
+        default: true
+      apt:
+        description: 'Update the apt repository (releases.codifycli.com/apt) when promoting to stable'
+        type: boolean
+        default: true
       core_resources:
         description: 'Also upload the core resources (project, template, variable, notice) to the registry'
         type: boolean
@@ -62,6 +73,7 @@ jobs:
       DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
       tag: ${{ steps.version.outputs.tag }}
       github_release: ${{ steps.version.outputs.github_release }}
       npm: ${{ steps.version.outputs.npm }}
@@ -300,6 +312,112 @@ jobs:
           fi
           npm dist-tag add "codify@$VERSION" "$NPM_TAG"
           echo "Moved the npm dist-tag \`$NPM_TAG\` to \`codify@$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+
+  homebrew:
+    name: Homebrew formula ${{ needs.release.outputs.version }}
+    needs: release
+    if: ${{ inputs.channel == 'stable' && inputs.homebrew }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA: ${{ needs.release.outputs.sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The script only uses Node built-ins: Node runs it without tsx, so no npm ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Load the tap token
+        run: node .github/scripts/deploy-secrets.mjs env HOMEBREW_TAP_TOKEN
+
+      - uses: actions/checkout@v4
+        with:
+          repository: codifycli/homebrew-tap
+          token: ${{ env.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update the formula
+        working-directory: homebrew-tap
+        run: |
+          mkdir -p Formula
+          # The versioned buildmanifests of this release (uploaded by the release job) give the tarballs' sha256
+          node ../scripts/homebrew-formula.ts --version "$VERSION" --sha "$SHA" --out Formula/codify.rb
+
+          if [ -z "$(git status --porcelain -- Formula/codify.rb)" ]; then
+            echo "The formula is already at \`$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/codify.rb
+          git commit -m "codify $VERSION"
+          git push
+          echo "Updated the Homebrew formula to \`$VERSION\`: brew upgrade codify" >> "$GITHUB_STEP_SUMMARY"
+
+  apt:
+    name: apt repository ${{ needs.release.outputs.version }}
+    needs: release
+    if: ${{ inputs.channel == 'stable' && inputs.apt }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA: ${{ needs.release.outputs.sha }}
+      # aws s3 against R2: only send and check the checksums the request needs
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The script only uses Node built-ins (and dpkg-deb, gpg, tar from the runner)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Load the signing key and bucket credentials
+        run: |
+          node .github/scripts/deploy-secrets.mjs env \
+            GPG_PRIVATE_KEY_BASE64=APT_GPG_PRIVATE_KEY_BASE64 GPG_KEY_ID=APT_GPG_KEY_ID 'GPG_PASSPHRASE=APT_GPG_PASSPHRASE?' \
+            AWS_ACCESS_KEY_ID=RELEASES_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=RELEASES_S3_SECRET_ACCESS_KEY \
+            'AWS_S3_ENDPOINT=RELEASES_S3_ENDPOINT?' 'AWS_REGION=RELEASES_S3_REGION?'
+
+      - name: Import the signing key
+        run: printf '%s' "$GPG_PRIVATE_KEY_BASE64" | base64 --decode | gpg --batch --import
+
+      # The .debs are made from the Linux tarballs the release job uploaded (checked against their buildmanifests)
+      - name: Build the repository
+        run: node scripts/apt-repo.ts --version "$VERSION" --sha "$SHA" --out .build/apt --gpg-key "$GPG_KEY_ID"
+
+      - name: Upload
+        working-directory: .build/apt
+        run: |
+          bucket="s3://$(node -p "require('../../package.json').oclif.update.s3.bucket")/apt"
+          endpoint=()
+          [ -n "${AWS_S3_ENDPOINT:-}" ] && endpoint=(--endpoint-url "$AWS_S3_ENDPOINT")
+          export AWS_REGION="${AWS_REGION:-$([ -n "${AWS_S3_ENDPOINT:-}" ] && echo auto || echo us-east-1)}"
+
+          # Packages first, then the indexes (by-hash names never change), then what names them, so apt never sees
+          # a Release that points to something not uploaded yet
+          aws s3 cp "${endpoint[@]}" --recursive --only-show-errors pool "$bucket/pool"
+          aws s3 cp "${endpoint[@]}" --recursive --only-show-errors dists "$bucket/dists" \
+            --exclude '*' --include '*/by-hash/*'
+          aws s3 cp "${endpoint[@]}" --recursive --only-show-errors dists "$bucket/dists" --cache-control no-cache \
+            --exclude '*' --include '*/Packages' --include '*/Packages.gz'
+          aws s3 cp "${endpoint[@]}" --only-show-errors --cache-control no-cache codify.gpg "$bucket/codify.gpg"
+          for file in Release Release.gpg InRelease; do
+            aws s3 cp "${endpoint[@]}" --only-show-errors --cache-control no-cache "dists/stable/$file" "$bucket/dists/stable/$file"
+          done
+          echo "Published \`$VERSION\` to the apt repository: https://releases.codifycli.com/apt" >> "$GITHUB_STEP_SUMMARY"
 
   core-resources:
     name: Upload core resources
