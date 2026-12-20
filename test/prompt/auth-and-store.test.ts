@@ -25,11 +25,13 @@ function sessionResponse(sub: string, exp: number, refresh = 'refresh-1') {
 describe('PromptAuth', () => {
   let home: string;
   const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
   const fetchMock = vi.fn();
 
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'codify-auth-'));
     process.env.HOME = home;
+    process.env.USERPROFILE = home; // os.homedir() on Windows
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     vi.mocked(LoginHelper.load).mockResolvedValue({ isLoggedIn: false } as any);
@@ -37,6 +39,7 @@ describe('PromptAuth', () => {
 
   afterEach(async () => {
     process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = originalUserProfile;
     vi.unstubAllGlobals();
     await fs.rm(home, { recursive: true, force: true });
   });
@@ -63,7 +66,7 @@ describe('PromptAuth', () => {
     expect(init.headers.apikey).toMatch(/^sb_publishable_/);
 
     const stat = await fs.stat(anonymousSessionPath());
-    expect(stat.mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(stat.mode & 0o777).toBe(0o600);
   });
 
   it('reuses a valid stored session without any request', async () => {
@@ -110,14 +113,17 @@ describe('PromptAuth', () => {
 describe('SessionStore', () => {
   let home: string;
   const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
 
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'codify-sessions-'));
     process.env.HOME = home;
+    process.env.USERPROFILE = home; // os.homedir() on Windows
   });
 
   afterEach(async () => {
     process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = originalUserProfile;
     await fs.rm(home, { recursive: true, force: true });
   });
 

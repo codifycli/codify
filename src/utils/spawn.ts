@@ -194,7 +194,8 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
         resolve({
           status: result.exitCode === 0 ? SpawnStatus.SUCCESS : SpawnStatus.ERROR,
           exitCode: result.exitCode,
-          data: stripAnsi(output.join('\n').trim()),
+          // ConPTY splits its escape sequences (the window title, cursor moves) between chunks: joined as they came
+          data: stripAnsi((windows ? output.join('') : output.join('\n')).trim()),
         })
       });
 

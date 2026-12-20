@@ -78,7 +78,9 @@ const DOWN = '\u001B[B';
 const UP = '\u001B[A';
 const CTRL_C = '\u0003';
 
-describe('codify prompt (end to end)', { timeout: 240_000 }, () => {
+// Windows: it starts the CLI through node_modules/.bin/tsx, a shell script there; the CLI's own Windows run is the
+// launcher smoke test (windows/launcher/smoke-test.ps1)
+describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { timeout: 240_000 }, () => {
   let home: string;
   let terminal: Terminal | undefined;
   let agent: Awaited<ReturnType<typeof startFakeAgent>> | undefined;

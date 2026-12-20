@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSafe } from '../../src/utils/spawn.js';
 
 // The CLI runs the sudo and stdin commands of plugins itself: what the shell prints on startup must not get into them
-describe('spawn with a shell that prints on startup', () => {
+// Unix shells only: on Windows commands run in PowerShell without a profile
+describe.skipIf(process.platform === 'win32')('spawn with a shell that prints on startup', () => {
   let home: string;
   const env = { HOME: process.env.HOME, SHELL: process.env.SHELL };
 
