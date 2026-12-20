@@ -304,8 +304,10 @@ project's resources of its `providers` types. The plugin answers what is already
   `alreadyInstalled`.
 - Destroy (`DestroyOrchestrator`) resolves with `intent: 'destroy'`: the plugin answers the resources holding what it
   matches (Node 22 in nvm and in mise). Resources added that way only lose those items (`toItemRemovals`, an item
-  removal with `destroy.itemParameters` emptied); the installers are never removed. The uninstall scan skips virtual
-  types, and they can't be imported (plugin-core sets `import.disabled`).
+  removal with `destroy.itemParameters` emptied); the installers are never removed.
+- `codify refresh` and `codify import node` report what is on the machine (plugin-core's `VirtualResource.current`: for
+  node the version on PATH, `20` becomes `24`). Automatic imports (init, import all, `codify_inspect`) and the uninstall
+  scan skip virtual types (`removeSupersededTypes`): their providers already import that state.
 
 ## Template Resource Architecture
 

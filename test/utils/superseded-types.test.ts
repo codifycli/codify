@@ -8,6 +8,7 @@ const definitions = new Map<string, ResourceDefinition>([
   ['aliases', { type: 'aliases', dependencies: [] }],
   ['git-repository', { type: 'git-repository', dependencies: [], import: { supersededBy: 'git-repositories' } }],
   ['homebrew', { type: 'homebrew', dependencies: [] }],
+  ['node', { type: 'node', dependencies: [], virtual: true, providers: ['nvm'] }],
 ]);
 
 describe('removeSupersededTypes', () => {
@@ -18,6 +19,10 @@ describe('removeSupersededTypes', () => {
   it('Keeps a superseded type if the type that supersedes it is not in the list', () => {
     // ex: git-repositories was filtered out for the current OS or isn't installed
     expect(removeSupersededTypes(['git-repository', 'homebrew'], definitions)).toEqual(['git-repository', 'homebrew']);
+  });
+
+  it('Removes virtual resources: their providers import that state', () => {
+    expect(removeSupersededTypes(['node', 'homebrew'], definitions)).toEqual(['homebrew']);
   });
 
   it('Keeps types that are not in the resource definitions', () => {
