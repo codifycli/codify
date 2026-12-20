@@ -41,7 +41,8 @@ describe('withBlock', () => {
 });
 
 describe('rcBlock', () => {
-  it('zsh gets fpath and either compdef or compinit, bash only without bash-completion, fish nothing', () => {
+  // zsh, bash and fish complete inside WSL, not on the Windows host (paths there use backslashes)
+  it.skipIf(process.platform === 'win32')('zsh gets fpath and either compdef or compinit, bash only without bash-completion, fish nothing', () => {
     const zsh = rcBlock('zsh', path.join(os.homedir(), '.codify/completions/_codify'), true)!;
     expect(zsh[0]).toBe('fpath=(~/.codify/completions $fpath)');
     expect(zsh[1]).toContain('compdef _codify codify');
@@ -69,7 +70,7 @@ describe('install and uninstall', () => {
     rmSync(home, { force: true, recursive: true });
   });
 
-  it('zsh: writes the script and the ~/.zshrc block, then removes both and the lists', async () => {
+  it.skipIf(process.platform === 'win32')('zsh: writes the script and the ~/.zshrc block, then removes both and the lists', async () => {
     writeFileSync(path.join(home, '.zshrc'), 'source $ZSH/oh-my-zsh.sh\n');
     const result = await installCompletion('zsh', [], '2.2.0');
 
@@ -88,7 +89,7 @@ describe('install and uninstall', () => {
     expect(isInstalled('zsh')).toBe(false);
   });
 
-  it('fish: only a file in its completions folder', async () => {
+  it.skipIf(process.platform === 'win32')('fish: only a file in its completions folder', async () => {
     const result = await installCompletion('fish', [], '2.2.0');
     expect(result.changes).toEqual(['Wrote ~/.config/fish/completions/codify.fish']);
     expect(result.rcLines).toBeUndefined();

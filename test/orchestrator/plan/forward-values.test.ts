@@ -85,8 +85,11 @@ describe('Forwarding resolved values (codify test)', () => {
     const { dir, file } = await MissingParametersResolver.writeValuesToTempDir(values);
 
     try {
-      expect((await fs.stat(dir)).mode & 0o777).to.eq(0o700);
-      expect((await fs.stat(file)).mode & 0o777).to.eq(0o600);
+      // Windows has no Unix permissions (the user's temp folder is already private)
+      if (process.platform !== 'win32') {
+        expect((await fs.stat(dir)).mode & 0o777).to.eq(0o700);
+        expect((await fs.stat(file)).mode & 0o777).to.eq(0o600);
+      }
 
       process.env[PARAMETER_VALUES_FILE_ENV] = file;
       expect(await MissingParametersResolver.loadPresetValues()).toEqual(values);

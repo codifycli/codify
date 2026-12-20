@@ -12,7 +12,8 @@ describe('ShellUtils.validateShell', () => {
     await expect(ShellUtils.validateShell()).resolves.toBeUndefined();
   });
 
-  describe('dirty output', () => {
+  // The fake shells are sh scripts; Windows runs PowerShell without a profile, so it never prints on startup
+  describe.skipIf(process.platform === 'win32')('dirty output', () => {
     let originalShell: string | undefined;
     let tmpScript: string;
 
@@ -97,7 +98,8 @@ describe('ShellValidationError', () => {
   });
 });
 
-describe('shell detection', () => {
+// $SHELL and Unix rc files: on Windows the shell is always PowerShell (windows.test.ts)
+describe.skipIf(process.platform === 'win32')('shell detection', () => {
   let originalShell: string | undefined;
 
   beforeEach(() => {

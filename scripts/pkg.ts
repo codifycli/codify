@@ -12,6 +12,9 @@ const unixTargets = targets.filter((t) => !t.startsWith('win32-'))
 const windowsTargets = targets.filter((t) => t.startsWith('win32-'))
 // bash everywhere: the release runners (macOS, Ubuntu) have it, zsh isn't on Ubuntu
 const shell = '/bin/bash'
+// bin/dev.js's shebang passes tsx an argument, which only macOS splits: Linux's env would look for a program named
+// "tsx --no-warnings=..."
+const devCli = 'tsx --no-warnings=ExperimentalWarning ./bin/dev.js'
 
 // Create .build folder if it does not exist
 try {
@@ -57,11 +60,11 @@ await fs.writeFile('./.build/package.json', JSON.stringify(buildPackageJson, nul
 
 console.log(chalk.magenta('Generating static help/version files'))
 await fs.mkdir('./.build/dist/static', { recursive: true });
-const helpOutput = execSync('./bin/dev.js --help', {
+const helpOutput = execSync(`${devCli} --help`, {
   shell,
   env: { ...process.env, FORCE_COLOR: '1' },
 }).toString();
-const versionOutput = execSync('./bin/dev.js --version', { shell }).toString().trim();
+const versionOutput = execSync(`${devCli} --version`, { shell }).toString().trim();
 await fs.writeFile('./.build/dist/static/help.txt', helpOutput, 'utf8');
 await fs.writeFile('./.build/dist/static/version.txt', versionOutput + '\n', 'utf8');
 
@@ -70,7 +73,7 @@ const commands = commandFiles
   .filter(f => f.endsWith('.ts') && !f.startsWith('index'))
   .map(f => f.replace(/\.ts$/, ''));
 for (const cmd of commands) {
-  const cmdHelp = execSync(`./bin/dev.js ${cmd} --help`, {
+  const cmdHelp = execSync(`${devCli} ${cmd} --help`, {
     shell,
     env: { ...process.env, FORCE_COLOR: '1' },
   }).toString();

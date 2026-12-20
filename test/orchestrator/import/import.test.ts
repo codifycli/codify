@@ -166,7 +166,9 @@ vi.mock('node:fs/promises', async () => {
   return fs.promises;
 })
 
-describe('Import orchestrator tests', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('Import orchestrator tests', () => {
   it('Can import a resource (no project) and can save to a new file', async () => {
     const processSpy = vi.spyOn(process, 'cwd');
     processSpy.mockReturnValue('/')

@@ -7,7 +7,7 @@ import { codifyCommand } from '../connect/codify-command.js';
 import { ConnectOrchestrator } from '../orchestrators/connect.js';
 import { clockFix } from './clock-check.js';
 import { parseNetstatListeners } from './kill-port.js';
-import { powerShellProfiles, windowsVersion } from './os-utils.js';
+import { OsUtils, powerShellProfiles, Shell, windowsVersion } from './os-utils.js';
 import { killProcessTree } from './register-kill-listeners.js';
 import { encodePowerShell } from './shell.js';
 import { windowsKeepAwakeScript } from './sleep-inhibitor.js';
@@ -114,6 +114,11 @@ describe('killProcessTree', () => {
 });
 
 describe.runIf(process.platform === 'win32')('on Windows', () => {
+  it('uses PowerShell, whatever SHELL says', () => {
+    expect(OsUtils.getShell()).toBe(Shell.POWERSHELL);
+    expect(OsUtils.getShellRcFiles()[0]).toMatch(/WindowsPowerShell\\Microsoft\.PowerShell_profile\.ps1$/);
+  });
+
   it('runs commands in Windows PowerShell', async () => {
     const result = await spawnSafe('Write-Output "$($PSVersionTable.PSVersion.Major) $([Environment]::Is64BitProcess)"');
     expect(result.status).toBe('success');
