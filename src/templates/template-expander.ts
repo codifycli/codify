@@ -314,6 +314,7 @@ export class TemplateExpander {
       dependsOn: template.dependsOn,
       os: template.os,
       distro: template.distro,
+      target: template.target,
     };
   }
 }

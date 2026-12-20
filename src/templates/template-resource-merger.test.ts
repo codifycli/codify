@@ -1,6 +1,6 @@
 import { Plugin as PluginLibrary } from '@codifycli/plugin-core';
-import { ResourceDefinition } from '@codifycli/schemas';
-import { describe, expect, it } from 'vitest';
+import { ResourceDefinition, ResourceOs } from '@codifycli/schemas';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { getMockResources } from '../../test/orchestrator/mocks/get-mock-resources.js';
 import { Project } from '../entities/project.js';
@@ -8,6 +8,7 @@ import { ResourceConfig } from '../entities/resource-config.js';
 import { FileType, InMemoryFile } from '../parser/entities.js';
 import { CodifyParser } from '../parser/index.js';
 import { PluginManager } from '../plugins/plugin-manager.js';
+import { Host } from '../targets/host.js';
 import { TemplateExpander } from './template-expander.js';
 import { TemplateResourceMerger } from './template-resource-merger.js';
 
@@ -130,5 +131,33 @@ describe('TemplateResourceMerger', () => {
   it('does nothing without templates', async () => {
     const project = await CodifyParser.parseJson([{ type: 'mock', propA: 'a', propB: 1 }] as never);
     expect(await TemplateResourceMerger.merge(project, pluginManager(), resourceDefinitions)).toEqual([]);
+  });
+});
+
+describe('TemplateResourceMerger with targets (Windows host)', () => {
+  afterEach(() => {
+    Host.use(null);
+  });
+
+  it('only merges resources of the same target', async () => {
+    Host.simulate(ResourceOs.WINDOWS);
+    const project = await CodifyParser.parseJson([
+      { type: 'xcode-tools', target: 'windows' },
+      { type: 'template', source: 't1' },
+      { type: 'template', source: 't2', target: 'windows' },
+    ] as never);
+    await new TemplateExpander({
+      async load(template): Promise<InMemoryFile> {
+        const contents = { t1: '[{ "type": "xcode-tools" }]', t2: '[{ "type": "xcode-tools" }]' }[template.source as 't1' | 't2'];
+        return { contents, filePath: `template:${template.source}`, fileType: FileType.JSONC };
+      }
+    }).expand(project);
+    project.resolveTargets(resourceDefinitions);
+
+    await TemplateResourceMerger.merge(project, pluginManager(), resourceDefinitions);
+
+    // t2 (windows) merges into the declared resource; t1's goes to WSL and stays separate
+    expect(project.resourceConfigs.map((r) => r.key)).toEqual(['windows:xcode-tools', 'wsl:xcode-tools']);
+    expect(project.resourceConfigs[0].origins.map((o) => o.templates.map((t) => t.source))).toEqual([[], ['t2']]);
   });
 });

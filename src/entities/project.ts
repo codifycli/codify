@@ -1,4 +1,4 @@
-import { LinuxDistro, OS, PlanRequestData, ResourceOperation, ValidateResponseData } from '@codifycli/schemas';
+import { LinuxDistro, OS, PlanRequestData, type ResourceDefinition, ResourceOperation, ResourceOs, type ResourceTarget, ValidateResponseData } from '@codifycli/schemas';
 import * as os from 'node:os'
 
 import {
@@ -12,9 +12,21 @@ import { ctx } from '../events/context.js';
 import { type CodifySource, CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { SourceMapCache } from '../parser/source-maps.js';
 import { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import { Host } from '../targets/host.js';
+import { resolveTarget, templateTarget } from '../targets/target-resolver.js';
+import {
+  isTargetMatchingQualifier,
+  isWslTarget,
+  parseQualifiedReference,
+  resourceKey,
+  targetNodeOs,
+  targetOs,
+  WINDOWS_TARGET,
+  WSL_RESOURCE_TYPE,
+} from '../targets/target.js';
 import { DependencyGraphResolver } from '../utils/dependency-graph-resolver.js';
 import { groupBy } from '../utils/index.js';
-import { OsUtils } from '../utils/os-utils.js';
+import { type OsRelease, OsUtils } from '../utils/os-utils.js';
 import { ConfigBlock, ConfigType } from './config.js';
 import { NoticeConfig } from './notice-config.js';
 import { type Plan } from './plan.js';
@@ -27,7 +39,9 @@ import { VariableConfig } from './variable-config.js';
 export interface VirtualResolution {
   id: string;
   type: string;
-  // Ids of the resources it resolved to (added or merged into a declared one). Empty when it was satisfied.
+  // The virtual resource's target (Windows hosts only)
+  target?: ResourceTarget;
+  // Keys of the resources it resolved to (added or merged into a declared one). Empty when it was satisfied.
   resourceIds: string[];
   // The ones that were added for it (not declared). A destroy only removes items from them.
   addedIds: string[];
@@ -182,26 +196,27 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     return this;
   }
 
+  /** @param id the key of the resource (ResourceConfig.key: the id off Windows) */
   getPlanRequest(id: string): PlanRequestData | undefined {
     // One time build a cache for plan requests to make it more efficient
     if (!this.planRequestsCache) {
       const { resourceConfigs, stateConfigs } = this
       const stateOnlyConfigs = stateConfigs?.filter((s) =>
-        !resourceConfigs.some((r) => r.id === s.id)
+        !resourceConfigs.some((r) => r.key === s.key)
       )
 
       const inputRequests = [
         ...resourceConfigs.map((r) => [
-            r.id,
+            r.key,
             <PlanRequestData>{
               isStateful: this.isStateful(),
               core: r.toJson().core,
               desired: r.toJson().parameters,
-              state: stateConfigs?.find((s) => s.id === r.id)?.toJson().parameters,
+              state: stateConfigs?.find((s) => s.key === r.key)?.toJson().parameters,
             }
           ] as const),
         ...(stateOnlyConfigs?.map((s) => [
-            s.id,
+            s.key,
             <PlanRequestData>{
               isStateful: this.isStateful(),
               core: s.toJson().core,
@@ -215,6 +230,11 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     }
 
     return this.planRequestsCache.get(id);
+  }
+
+  /** The resource (or, for a destroy, the state) with this key */
+  findByKey(key: string): ResourceConfig | undefined {
+    return this.resourceConfigs.find((r) => r.key === key) ?? this.stateConfigs?.find((s) => s.key === key);
   }
 
   toDestroyProject(): Project {
@@ -240,7 +260,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
    * the plugin plans a modify that removes only those items. Parameters that aren't in `state` aren't managed.
    */
   setItemRemoval(id: string, state: Record<string, unknown>, desired: Record<string, unknown>): void {
-    const stateConfig = this.stateConfigs?.find((s) => s.id === id);
+    const stateConfig = this.stateConfigs?.find((s) => s.key === id);
     if (!this.isDestroyProject || !stateConfig) {
       throw new Error(`Internal error: ${id} is not a resource being destroyed`);
     }
@@ -249,9 +269,12 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     stateConfig.parameters = { ...state };
     stateConfig.raw = { ...core, ...state };
 
+    const desiredConfig = new ResourceConfig({ ...core, ...desired });
+    desiredConfig.declaredTarget = stateConfig.declaredTarget;
+    desiredConfig.target = stateConfig.target;
     this.resourceConfigs = [
-      ...this.resourceConfigs.filter((r) => r.id !== id),
-      new ResourceConfig({ ...core, ...desired }),
+      ...this.resourceConfigs.filter((r) => r.key !== id),
+      desiredConfig,
     ];
     this.planRequestsCache = undefined;
   }
@@ -270,8 +293,8 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
 
   /** Destroy projects only: leave a resource out of the destroy (the user chose to remove nothing). */
   removeFromDestroy(id: string): void {
-    this.stateConfigs = this.stateConfigs?.filter((s) => s.id !== id) ?? null;
-    this.resourceConfigs = this.resourceConfigs.filter((r) => r.id !== id);
+    this.stateConfigs = this.stateConfigs?.filter((s) => s.key !== id) ?? null;
+    this.resourceConfigs = this.resourceConfigs.filter((r) => r.key !== id);
     this.evaluationOrder = this.evaluationOrder?.filter((e) => e !== id) ?? null;
     this.planRequestsCache = undefined;
   }
@@ -301,37 +324,120 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
    * declare, transitively (cursor requires homebrew, which requires xcode-tools). Must run before
    * {@link resolveDependenciesAndCalculateEvalOrder}: required resources become dependencies of the resources that need
    * them. Returns the added resources.
+   *
+   * Targets (Windows hosts): a required resource goes to the target of the resource that requires it, and is only
+   * present when that target has it. Resources going to WSL use what their definition requires on Linux. When a
+   * resource goes to WSL and the project has no `wsl` resource, one is added (required by those resources).
    */
   addRequiredResources(resourceDefinitions: ResourceDefinitionMap): ResourceConfig[] {
+    const typeIn = (type: string, target?: ResourceTarget) => `${target ?? ''}|${type}`;
     // A virtual resource that was resolved (ex: node) is present: the resources it resolved to stand for it
-    const presentTypes = new Set([...this.resourceConfigs.map((r) => r.type), ...this.virtualResolutions.map((v) => v.type)]);
+    const presentTypes = new Set([
+      ...this.resourceConfigs.map((r) => typeIn(r.type, r.target)),
+      ...this.virtualResolutions.map((v) => typeIn(v.type, v.target)),
+    ]);
     const added = new Map<string, ResourceConfig>();
     const queue = [...this.resourceConfigs];
+
+    const requireType = (type: string, target: ResourceTarget | undefined, requiredBy: string) => {
+      const key = typeIn(type, target);
+      if (presentTypes.has(key) && !added.has(key)) {
+        return; // Declared in the config
+      }
+
+      let required = added.get(key);
+      if (!required) {
+        required = new ResourceConfig({ type });
+        required.target = target;
+        presentTypes.add(key);
+        added.set(key, required);
+        queue.push(required);
+      }
+
+      required.requiredBy.push(requiredBy);
+      ctx.debug(`Adding "${resourceKey(type, target)}" because it is required by "${requiredBy}"`);
+    };
+
+    // WSL itself, for the resources that go to WSL (Windows hosts). Skipped while no plugin defines it.
+    if (Host.isWindows() && resourceDefinitions.has(WSL_RESOURCE_TYPE)) {
+      for (const resource of this.resourceConfigs) {
+        if (isWslTarget(resource.target)) {
+          requireType(WSL_RESOURCE_TYPE, WINDOWS_TARGET, resource.id);
+        }
+      }
+    }
 
     while (queue.length > 0) {
       const resource = queue.shift()!;
 
-      for (const type of requiredTypes(resource.type, resourceDefinitions)) {
-        if (presentTypes.has(type) && !added.has(type)) {
-          continue; // Declared in the config
-        }
-
-        let required = added.get(type);
-        if (!required) {
-          required = new ResourceConfig({ type });
-          presentTypes.add(type);
-          added.set(type, required);
-          queue.push(required);
-        }
-
-        required.requiredBy.push(resource.id);
-        ctx.debug(`Adding "${type}" because it is required by "${resource.id}"`);
+      for (const type of requiredTypes(resource.type, resourceDefinitions, resource.target)) {
+        requireType(type, resource.target, resource.id);
       }
     }
 
     // Prerequisites of prerequisites go first (xcode-tools before homebrew) so the stable sort keeps them in that order.
     this.resourceConfigs.unshift(...[...added.values()].reverse());
     return [...added.values()];
+  }
+
+  /**
+   * Decides where each resource goes (src/targets/target-resolver.ts) once the definitions are known, before the os and
+   * distro filters. On macOS and Linux `target: windows` resources (and `wsl` ones on macOS) are left out like a
+   * resource whose `os` doesn't match, and nothing gets a target. On Windows every resource gets one.
+   */
+  resolveTargets(resourceDefinitions: ResourceDefinitionMap): void {
+    const hostOs = Host.os();
+    const before = new Set(this.resourceConfigs.map((r) => r.id));
+
+    if (Host.isWindows()) {
+      for (const r of this.resourceConfigs) {
+        r.target = resolveTarget({
+          declared: r.declaredTarget,
+          inherited: templateTarget(r.origins[0]?.templates ?? []),
+          operatingSystems: resourceDefinitions.get(r.type)?.operatingSystems,
+          hostOs,
+        }).target;
+      }
+
+      // The same type declared once per target is two resources. Same target: numeric names, like today. With
+      // templates, the TemplateResourceMerger names them once duplicates are merged.
+      if (this.resourceConfigs.every((r) => !r.isFromTemplate)) {
+        this.addUniqueNamesForDuplicateResources();
+      }
+      this.planRequestsCache = undefined;
+      return;
+    }
+
+    const isIncluded = (declared: ResourceTarget | undefined, inherited?: ResourceTarget) =>
+      resolveTarget({ declared, inherited, hostOs }).include;
+
+    this.resourceConfigs = this.resourceConfigs.filter((r) => {
+      if (r.declaredTarget) {
+        return isIncluded(r.declaredTarget);
+      }
+
+      // A template's target applies to every resource inside it: keep the ways it was included that still apply
+      return this.filterOrigins(r, (template) => isIncluded(template.target));
+    });
+    this.noticeConfigs = this.noticeConfigs.filter((n) => this.filterOrigins(n, (template) => isIncluded(template.target)));
+
+    // Qualified references point to this machine (wsl: on Linux) or to nothing (windows:)
+    const unqualify = (refs: string[]) => refs.flatMap((reference) => {
+      const { ref, target } = parseQualifiedReference(reference);
+      if (!target) return [reference];
+      return isIncluded(target) ? [ref] : [];
+    });
+    for (const r of this.resourceConfigs) {
+      r.dependsOn = unqualify(r.dependsOn);
+      r.inheritedDependsOn = unqualify(r.inheritedDependsOn);
+    }
+
+    for (const n of this.noticeConfigs) {
+      n.dependsOn = unqualify(n.dependsOn);
+    }
+
+    this.pruneDependsOnForRemovedResources(before);
+    this.planRequestsCache = undefined;
   }
 
   validateTypeIds(resourceDefinitions: ResourceDefinitionMap) {
@@ -343,17 +449,27 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
   }
 
   async validateOsAndDistro(resourceDefinitions: ResourceDefinitionMap) {
+    // Resources with a target (Windows hosts) are checked against the OS of their target: a WSL resource runs on Linux
     const invalidConfigs = this.resourceConfigs.filter((c) => {
       const operatingSystems = resourceDefinitions.get(c.type)?.operatingSystems;
       if (!operatingSystems) {
         return false;
       }
 
-      return !operatingSystems.includes(os.type() as OS);
+      return !operatingSystems.includes(c.target ? targetNodeOs(c.target) : os.type() as OS);
     });
 
     if (invalidConfigs.length > 0) {
       throw new OperatingSystemNotSupportedError(invalidConfigs, this.sourceMaps);
+    }
+
+    if (Host.isWindows()) {
+      const distroInvalidConfigs = await this.unsupportedInTargetDistro(resourceDefinitions);
+      if (distroInvalidConfigs.length > 0) {
+        throw new LinuxDistroNotSupportedError(distroInvalidConfigs, this.sourceMaps);
+      }
+
+      return;
     }
 
     if (os.type() === OS.Linux) {
@@ -373,24 +489,33 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
 
   removeResourcesUsingOsFilter() {
     const before = new Set(this.resourceConfigs.map((r) => r.id));
-    const currentOs = OsUtils.getOs();
+    const hostOs = Host.os();
+    // A resource with a target sees the OS of its target (a WSL resource sees linux)
+    const isOsMatching = (osFilter: ResourceOs[] | undefined, oses: ResourceOs[]) => !osFilter || osFilter.some((o) => oses.includes(o));
 
     this.resourceConfigs = this.resourceConfigs.filter((r) => {
-      if (r.os && !r.os.includes(currentOs)) {
+      const currentOs = [r.target ? targetOs(r.target) : hostOs];
+      if (!isOsMatching(r.os, currentOs)) {
         return false;
       }
 
       // os declared on a template applies to every resource inside it. Keep the resource if any of the ways it was
       // included still applies.
-      return this.filterOrigins(r, (template) => !template.os || template.os.includes(currentOs));
+      return this.filterOrigins(r, (template) => isOsMatching(template.os, currentOs));
     });
-    this.noticeConfigs = this.noticeConfigs.filter((n) =>
-      (!n.os || n.os.includes(currentOs)) && this.filterOrigins(n, (template) => !template.os || template.os.includes(currentOs))
-    );
+    this.noticeConfigs = this.noticeConfigs.filter((n) => {
+      const oses = this.noticeOses(n);
+      return isOsMatching(n.os, oses) && this.filterOrigins(n, (template) => isOsMatching(template.os, oses));
+    });
     this.pruneDependsOnForRemovedResources(before);
   }
 
   async removeResourcesUsingDistroFilter() {
+    if (Host.isWindows()) {
+      await this.removeResourcesUsingTargetDistroFilter();
+      return;
+    }
+
     if (!OsUtils.isLinux()) {
       return;
     }
@@ -416,7 +541,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
 
   /**
    * Resolves which resources were included through a template declaration. Matches the template id
-   * (template.<name>), the template type (template) or the template name.
+   * (template.<name>), the template type (template) or the template name. Returns their keys.
    */
   getTemplateResourceIds(idOrTypeOrName: string): string[] {
     const matches = (o: ResourceOrigin) => o.templates.some((t) =>
@@ -425,7 +550,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
 
     return this.resourceConfigs
       .filter((r) => r.origins.some((o) => matches(o)))
-      .map((r) => r.id);
+      .map((r) => r.key);
   }
 
   /**
@@ -434,7 +559,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
    * that id, type or name was declared.
    */
   resolveNoticeReference(ref: string): null | string[] {
-    const resourceMap = new Map(this.resourceConfigs.map((r) => [r.id, r] as const));
+    const resourceMap = new Map(this.resourceConfigs.map((r) => [r.key, r] as const));
     try {
       const ids = this.getMatchingResourceIds(resourceMap, ref);
       if (ids !== null) {
@@ -444,7 +569,8 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       // Not found among the remaining resources
     }
 
-    const removed = [...this.removedResourceIds].some((id) => id === ref || id.startsWith(`${ref}.`) || id.endsWith(`.${ref}`));
+    const unqualified = parseQualifiedReference(ref).ref;
+    const removed = [...this.removedResourceIds].some((id) => id === unqualified || id.startsWith(`${unqualified}.`) || id.endsWith(`.${unqualified}`));
     return removed ? [] : null;
   }
 
@@ -485,28 +611,32 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
 
   private resolveResourceDependencies(resourceDefinitions?: ResourceDefinitionMap) {
     const configs = this.dependencyConfigs;
-    const resourceMap = new Map(configs.map((r) => [r.id, r] as const));
+    const resourceMap = new Map(configs.map((r) => [r.key, r] as const));
+    // Every resource going to WSL waits for the wsl resource that creates its distro (Windows hosts)
+    const wslResources = configs.filter((r) => r.type === WSL_RESOURCE_TYPE && r.target === WINDOWS_TARGET);
 
     for (const r of configs) {
       // User specified dependencies are hard dependencies. They must be present.
-      r.addDependenciesFromDependsOn((idOrType) => this.getMatchingResourceIds(resourceMap, idOrType));
-      r.addDependenciesBasedOnParameters((id) => resourceMap.has(id));
+      r.addDependenciesFromDependsOn((idOrType) => this.getMatchingResourceIds(resourceMap, idOrType, r));
+      r.addDependenciesBasedOnParameters((id) => this.findReferencedKey(resourceMap, id, r));
 
       // Plugin dependencies are soft dependencies. They only activate if the dependent resource is present.
       // Required types are added by addRequiredResources(), so they are present here unless their plugin isn't loaded.
+      // Both only order resources of the same target.
       const dependencyTypes = new Set([
         ...resourceDefinitions?.get(r.type)?.dependencies ?? [],
-        ...(resourceDefinitions ? requiredTypes(r.type, resourceDefinitions) : []),
+        ...(resourceDefinitions ? requiredTypes(r.type, resourceDefinitions, r.target) : []),
       ]);
       r.addDependencies([
         ...[...resourceMap.values()]
-          .filter((other) => other.id !== r.id && dependencyTypes.has(other.type))
-          .map((other) => other.id),
+          .filter((other) => other.key !== r.key && other.target === r.target && dependencyTypes.has(other.type))
+          .map((other) => other.key),
         // A required virtual resource (ex: node for pnpm) is the resources it resolved to
         ...this.virtualResolutions
-          .filter((v) => dependencyTypes.has(v.type))
+          .filter((v) => dependencyTypes.has(v.type) && v.target === r.target)
           .flatMap((v) => v.resourceIds)
-          .filter((id) => id !== r.id && resourceMap.has(id)),
+          .filter((id) => id !== r.key && resourceMap.has(id)),
+        ...(isWslTarget(r.target) ? wslResources.map((w) => w.key) : []),
       ]);
     }
   }
@@ -516,7 +646,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     if (this.isDestroyProject) {
       this.evaluationOrder = DependencyGraphResolver.calculateDependencyList(
         this.dependencyConfigs,
-        (r) => r.id,
+        (r) => r.key,
         (r) => r.dependencyIds
       ).reverse();
 
@@ -526,7 +656,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
 
     const resourceOrder = DependencyGraphResolver.calculateDependencyList(
       this.resourceConfigs,
-      (r) => r.id,
+      (r) => r.key,
       (r) => r.dependencyIds
     );
 
@@ -539,7 +669,7 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
 
     const stateOrder = DependencyGraphResolver.calculateDependencyList(
       this.stateConfigs!,
-      (r) => r.id,
+      (r) => r.key,
       (r) => r.dependencyIds
     );
 
@@ -555,8 +685,10 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     return r.origins.length > 0;
   }
 
+  // Resources are told apart by id, and on Windows by target too (git on Windows and git in WSL are two resources)
   private addUniqueNamesForDuplicateResources() {
-    const groups = groupBy(this.resourceConfigs, (i) => i.id)
+    const isWindowsHost = Host.isWindows();
+    const groups = groupBy(this.resourceConfigs, (i) => isWindowsHost ? resourceKey(i.id, i.target ?? i.declaredTarget) : i.id)
     const duplicates = Object.entries(groups).filter(([, arr]) => arr.length > 1);
 
     for (const [id, resourceConfigs] of duplicates) {
@@ -575,50 +707,123 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     }
   }
 
-  // Returns null if the reference doesn't exist. Returns an empty array if it exists but there is nothing to depend on.
+  /**
+   * The keys of the resources a dependsOn reference points to. Returns null if the reference doesn't exist, an empty
+   * array if it exists but there is nothing to depend on.
+   *
+   * A reference can name a target (`windows:git`, `wsl:git`, `wsl:Ubuntu:git`). Without one, the resources in the same
+   * target as `from` are preferred, then any target.
+   */
   private getMatchingResourceIds(
     resourceMap: Map<string, ResourceConfig>,
-    idOrType: string
+    reference: string,
+    from?: ResourceConfig,
   ): null | string[] {
+    const { ref: idOrType, target: qualifier } = parseQualifiedReference(reference);
+    const isInQualifiedTarget = (key: string) => qualifier === undefined || isTargetMatchingQualifier(resourceMap.get(key)?.target, qualifier);
+    const preferSameTarget = (keys: string[]) => {
+      if (qualifier !== undefined || !from) return keys;
+      const same = keys.filter((k) => resourceMap.get(k)?.target === from.target);
+      return same.length > 0 ? same : keys;
+    };
+
     // References to a template declaration resolve to all of the resources included through it
     if (idOrType === ConfigType.TEMPLATE || idOrType.startsWith(`${ConfigType.TEMPLATE}.`)) {
-      const templateResourceIds = this.getTemplateResourceIds(idOrType);
+      const templateResourceIds = this.getTemplateResourceIds(idOrType).filter((k) => isInQualifiedTarget(k));
       if (templateResourceIds.length === 0 && !this.isTemplateDeclared(idOrType)) {
-        throw new Error(`dependsOn reference "${idOrType}" was not found`);
+        throw new Error(`dependsOn reference "${reference}" was not found`);
       }
 
       return templateResourceIds;
     }
 
+    const resources = [...resourceMap.values()].filter((r) => isInQualifiedTarget(r.key));
+
     // A virtual resource that was resolved (ex: node): the resources it resolved to, nothing when it was satisfied
     const virtual = this.virtualResolutions.filter((v) => v.id === idOrType || v.type === idOrType);
-    if (virtual.length > 0 && !resourceMap.has(idOrType)) {
-      return [...new Set(virtual.flatMap((v) => v.resourceIds).filter((id) => resourceMap.has(id)))];
+    if (virtual.length > 0 && resources.every((r) => r.id !== idOrType)) {
+      return preferSameTarget([...new Set(virtual.flatMap((v) => v.resourceIds).filter((id) => resourceMap.has(id) && isInQualifiedTarget(id)))]);
     }
 
     // Fully qualified ID (type.name): must match exactly or throw
     if (idOrType.includes('.')) {
-      if (!resourceMap.has(idOrType)) {
-        throw new Error(`dependsOn reference "${idOrType}" was not found`);
+      const byId = resources.filter((r) => r.id === idOrType).map((r) => r.key);
+      if (byId.length === 0) {
+        throw new Error(`dependsOn reference "${reference}" was not found`);
       }
-      return [idOrType];
+
+      return preferSameTarget(byId);
     }
 
     // Type match: all resources of that type
-    const byType = [...resourceMap.values()].filter((r) => r.type === idOrType);
+    const byType = resources.filter((r) => r.type === idOrType).map((r) => r.key);
     if (byType.length > 0) {
-      return byType.map((r) => r.id);
+      return preferSameTarget(byType);
     }
 
     // Name match: all resources with that name, plus the resources of templates with that name
-    const byName = [...resourceMap.values()].filter((r) => r.name === idOrType).map((r) => r.id);
-    const byTemplateName = this.getTemplateResourceIds(idOrType).filter((id) => !byName.includes(id));
+    const byName = resources.filter((r) => r.name === idOrType).map((r) => r.key);
+    const byTemplateName = this.getTemplateResourceIds(idOrType).filter((k) => !byName.includes(k) && isInQualifiedTarget(k));
     if (byName.length === 0 && byTemplateName.length === 0) {
       // A template with that name exists but none of its resources apply (e.g. filtered out by os)
       return this.isTemplateDeclared(`${ConfigType.TEMPLATE}.${idOrType}`) ? [] : null;
     }
 
-    return [...byName, ...byTemplateName];
+    return preferSameTarget([...byName, ...byTemplateName]);
+  }
+
+  /** The key of the resource a `${type.name}` parameter reference points to: the same target first, then any */
+  private findReferencedKey(resourceMap: Map<string, ResourceConfig>, id: string, from: ResourceConfig): null | string {
+    const matches = [...resourceMap.values()].filter((r) => r.id === id);
+    return (matches.find((r) => r.target === from.target) ?? matches[0])?.key ?? null;
+  }
+
+  /** The OSes a notice is about: its template's target, else every target of a Windows host, else the host's OS */
+  private noticeOses(notice: NoticeConfig): ResourceOs[] {
+    if (!Host.isWindows()) {
+      return [Host.os()];
+    }
+
+    const target = notice.origins.map((o) => templateTarget(o.templates)).find(Boolean);
+    return target ? [targetOs(target)] : [ResourceOs.WINDOWS, ResourceOs.LINUX];
+  }
+
+  /**
+   * Windows hosts: distro filters for the resources going to WSL, against the os-release of their distro. Until the
+   * distro can be read (the WSL relay), Host.osReleaseOf gives nothing and the filters are not applied. `distro` means
+   * nothing for Windows resources.
+   */
+  private async removeResourcesUsingTargetDistroFilter(): Promise<void> {
+    const releases = await this.targetOsReleases();
+    const before = new Set(this.resourceConfigs.map((r) => r.id));
+    const isDistroMatching = (release: OsRelease | undefined, distro?: string[]) => !release?.id
+      || !distro
+      || distro.length === 0
+      || distro.some((d) => OsUtils.distroMatches(d as LinuxDistro, release));
+
+    this.resourceConfigs = this.resourceConfigs.filter((r) => {
+      if (!isWslTarget(r.target)) {
+        return true;
+      }
+
+      const release = releases.get(r.target!);
+      return isDistroMatching(release, r.distro) && this.filterOrigins(r, (template) => isDistroMatching(release, template.distro));
+    });
+    this.pruneDependsOnForRemovedResources(before);
+  }
+
+  /** Windows hosts: resources whose definition doesn't support the distro of their WSL target (when it is known) */
+  private async unsupportedInTargetDistro(resourceDefinitions: ResourceDefinitionMap): Promise<ResourceConfig[]> {
+    const releases = await this.targetOsReleases();
+    return this.resourceConfigs.filter((c) => {
+      const release = isWslTarget(c.target) ? releases.get(c.target!) : undefined;
+      return release !== undefined && !OsUtils.supportsDistro(resourceDefinitions.get(c.type)?.linuxDistros, release);
+    });
+  }
+
+  private async targetOsReleases(): Promise<Map<ResourceTarget, OsRelease | undefined>> {
+    const targets = [...new Set(this.resourceConfigs.map((r) => r.target).filter((t) => isWslTarget(t)))] as ResourceTarget[];
+    return new Map(await Promise.all(targets.map(async (t) => [t, await Host.osReleaseOf(t)] as const)));
   }
 
   private isTemplateDeclared(id: string): boolean {
@@ -646,7 +851,9 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     const removedSet = new Set(removedIds);
     const remaining = this.resourceConfigs;
 
-    const keepReference = (ref: string) => {
+    const keepReference = (reference: string) => {
+      // A qualified reference (windows:git) is pruned like the reference without its qualifier
+      const { ref } = parseQualifiedReference(reference);
       // Template references resolve to whatever is left of the template, nothing to prune
       if (ref === ConfigType.TEMPLATE || ref.startsWith(`${ConfigType.TEMPLATE}.`)) {
         return true;
@@ -680,15 +887,23 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
  * Types that must exist for a resource of this type to work (ResourceSettings.requires in plugin-core). Plugins built
  * before plugin-core 2.1 don't send requires: on macOS their resources keep the previous behaviour of always requiring
  * xcode-tools.
+ *
+ * On a Windows host a resource going to WSL needs what its definition requires on Linux (requiresByOs, `@codifycli/schemas`
+ * 2.7), and a Windows resource what it requires on Windows. Definitions without requiresByOs fall back to requires.
  */
-function requiredTypes(type: string, resourceDefinitions: ResourceDefinitionMap): string[] {
+function requiredTypes(type: string, resourceDefinitions: ResourceDefinitionMap, target?: ResourceTarget): string[] {
   const definition = resourceDefinitions.get(type);
   if (!definition) {
     return [];
   }
 
-  const requires = definition.requires
+  const requires = (target ? requiredTypesIn(definition, target) : undefined)
+    ?? definition.requires
     ?? (OsUtils.isMacOS() ? ['xcode-tools'] : []);
 
   return [...new Set(requires)].filter((t) => t !== type && resourceDefinitions.has(t));
+}
+
+function requiredTypesIn(definition: ResourceDefinition, target: ResourceTarget): string[] | undefined {
+  return definition.requiresByOs?.[targetOs(target)];
 }

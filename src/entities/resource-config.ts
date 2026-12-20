@@ -1,5 +1,13 @@
-import { Condition, LinuxDistro, ResourceJson, ResourceOs, ResourceConfig as SchemaResourceConfig } from '@codifycli/schemas';
+import {
+  Condition,
+  LinuxDistro,
+  ResourceJson,
+  ResourceOs,
+  type ResourceTarget,
+  ResourceConfig as SchemaResourceConfig,
+} from '@codifycli/schemas';
 
+import { resourceKey } from '../targets/target.js';
 import { deepEqual } from '../utils/index.js';
 import { ConfigBlock, ConfigType } from './config.js';
 import { ResourceInfo } from './resource-info.js';
@@ -34,6 +42,8 @@ export interface TemplateRef {
   dependsOn: string[];
   os?: ResourceOs[];
   distro?: LinuxDistro[];
+  // Applies to every resource inside the template unless the resource declares its own
+  target?: ResourceTarget;
 }
 
 /**
@@ -55,12 +65,16 @@ export class ResourceConfig implements ConfigBlock {
   distro?: LinuxDistro[];
   // Only include the resource if the condition matches. Evaluated by the VariableResolver, never sent to plugins.
   when?: Condition;
+  // `target` as declared (windows, wsl or wsl:<distro>). A core property like os: never sent to plugins.
+  declaredTarget?: ResourceTarget;
+  // Where the resource is applied, resolved by Project.resolveTargets. Only set when the CLI runs on Windows.
+  target?: ResourceTarget;
   sourceMapKey?: string;
   // Top level parameters whose value comes from a sensitive variable. Shown as [Sensitive] in the plan.
   sensitiveParameterKeys = new Set<string>();
 
   // Calculated
-  dependencyIds: string[] = []; // id of other nodes
+  dependencyIds: string[] = []; // keys of other nodes (ResourceConfig.key)
   parameters: Record<string, unknown>;
 
   resourceInfo?: ResourceInfo;
@@ -82,7 +96,7 @@ export class ResourceConfig implements ConfigBlock {
   namedOnCommandLine = false;
 
   constructor(config: SchemaResourceConfig, sourceMapKey?: string) {
-    const { dependsOn, name, type, os, distro, when, ...parameters } = config;
+    const { dependsOn, name, type, os, distro, when, target, ...parameters } = config;
 
     this.raw = config;
     this.type = type;
@@ -90,6 +104,7 @@ export class ResourceConfig implements ConfigBlock {
     this.os = os;
     this.distro = distro;
     this.when = when;
+    this.declaredTarget = target;
     this.parameters = parameters ?? {};
     this.dependsOn = dependsOn ?? []
     this.sourceMapKey = sourceMapKey;
@@ -111,6 +126,14 @@ export class ResourceConfig implements ConfigBlock {
 
   get id() {
     return this.name ? `${this.type}.${this.name}` : this.type;
+  }
+
+  /**
+   * Identifies the resource in the project: the id, prefixed with the target when there is one (`windows:git`), so the
+   * same type can be declared once per target. Off Windows resources have no target and the key is the id.
+   */
+  get key(): string {
+    return resourceKey(this.id, this.target);
   }
 
   /** True if the resource was only included through templates (the user did not declare it themselves). */
@@ -189,11 +212,14 @@ export class ResourceConfig implements ConfigBlock {
         throw new Error(`Reference ${idOrType} (declared on a template) is not a valid resource`);
       }
 
-      this.dependencyIds.push(...matchingIds.filter((id) => id !== this.id));
+      this.dependencyIds.push(...matchingIds.filter((id) => id !== this.key));
     }
   }
 
-  addDependenciesBasedOnParameters(resourceExists: (id: string) => boolean) {
+  /**
+   * @param resolveReference the key of the resource a `${type.name}` reference points to, null if there is none
+   */
+  addDependenciesBasedOnParameters(resolveReference: (id: string) => null | string) {
     // TODO: Only string dependencies are supported currently
     const parametersWithDependencies = Object.entries(this.parameters)
       .filter(([, v]) => typeof v === 'string')
@@ -210,12 +236,13 @@ export class ResourceConfig implements ConfigBlock {
 
       // Validate that each id exists
       for (const id of ids) {
-        if (!resourceExists(id)) {
+        const key = resolveReference(id);
+        if (!key) {
           throw new Error(`Reference ${id} is not a valid resource`)
         }
-      }
 
-      this.dependencyIds.push(...ids);
+        this.dependencyIds.push(key);
+      }
     }
   }
 

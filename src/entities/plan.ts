@@ -1,8 +1,14 @@
-import { ParameterOperation, PlanResponseData, ResourceConfig, ResourceOperation } from '@codifycli/schemas';
+import { ParameterOperation, PlanResponseData, ResourceConfig, ResourceOperation, type ResourceTarget } from '@codifycli/schemas';
 
 import { type Notice } from '../notices/notice-evaluator.js';
-import { getId } from '../utils/index.js';
+import { compareTargets, resourceKey } from '../targets/target.js';
 import { Project } from './project.js';
+
+/** The resources of one target (Windows hosts), for showing the plan by environment */
+export type TargetGroup = {
+  target?: ResourceTarget;
+  resources: ResourcePlan[];
+};
 
 export class Plan {
   raw: PlanResponseData[];
@@ -25,29 +31,37 @@ export class Plan {
       return;
     }
 
-    this.raw.sort((a, b) => {
-      const aId = getId(a.resourceType, a.resourceName);
-      const bId = getId(b.resourceType, b.resourceName);
-
-      const indexA = evalOrder.indexOf(aId);
-      const indexB = evalOrder.indexOf(bId);
-
-      return indexA > indexB ? 1 : -1;
-    });
-
     this.resources.sort((a, b) => {
-      const aId = getId(a.resourceType, a.resourceName);
-      const bId = getId(b.resourceType, b.resourceName);
-
-      const indexA = evalOrder.indexOf(aId);
-      const indexB = evalOrder.indexOf(bId);
+      const indexA = evalOrder.indexOf(a.key);
+      const indexB = evalOrder.indexOf(b.key);
 
       return indexA > indexB ? 1 : -1;
     })
+    this.raw = this.resources.map((r) => r.raw);
   }
-  
+
+  /** True when the resources go to more than one target (a Windows host with Windows and WSL resources) */
+  get hasMultipleTargets(): boolean {
+    return new Set(this.resources.map((r) => r.target)).size > 1;
+  }
+
+  /**
+   * The resources grouped by target: Windows first, then each WSL distro. Keeps the order of the resources inside each
+   * group. One group (with no target off Windows) when every resource goes to the same place.
+   */
+  groupByTarget(): TargetGroup[] {
+    const groups = new Map<ResourceTarget | undefined, ResourcePlan[]>();
+    for (const resource of this.resources) {
+      groups.set(resource.target, [...(groups.get(resource.target) ?? []), resource]);
+    }
+
+    return Array.from(groups, ([target, resources]) => ({ target, resources }))
+      .sort((a, b) => compareTargets(a.target, b.target));
+  }
+
+  /** By key (ResourceConfig.key: windows:git on Windows hosts), else by id */
   getResourcePlan(id: string): ResourcePlan | null {
-    return this.resources.find((r) => r.id === id) ?? null;
+    return this.resources.find((r) => r.key === id) ?? this.resources.find((r) => r.id === id) ?? null;
   }
 
   filterNoopResources(): Plan {
@@ -70,7 +84,7 @@ export class Plan {
     const reverseDeps = new Map<string, Set<string>>();
     for (const r of this.project.dependencyConfigs) {
       for (const depId of r.dependencyIds) {
-        const [from, to] = this.project.isDestroyProject ? [r.id, depId] : [depId, r.id];
+        const [from, to] = this.project.isDestroyProject ? [r.key, depId] : [depId, r.key];
         if (!reverseDeps.has(from)) reverseDeps.set(from, new Set());
         reverseDeps.get(from)!.add(to);
       }
@@ -104,6 +118,8 @@ export class ResourcePlan {
   operation: ResourceOperation;
   resourceName?: string;
   resourceType: string;
+  // Where the resource is applied (Windows hosts only). Set by the PluginManager from the resource's config.
+  target?: ResourceTarget;
   isStateful: boolean;
   parameters: Array<{
     name: string;
@@ -125,6 +141,11 @@ export class ResourcePlan {
   
   get id(): string {
     return (this.resourceName) ? `${this.resourceType}.${this.resourceName}` : this.resourceType;
+  }
+
+  /** The id, prefixed with the target when there is one. Matches ResourceConfig.key and Project.evaluationOrder. */
+  get key(): string {
+    return resourceKey(this.id, this.target);
   }
   
   get desiredConfig(): ResourceConfig {

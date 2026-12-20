@@ -137,7 +137,7 @@ export class PlanOrchestrator {
         continue;
       }
 
-      for (const parameter of plan.getResourcePlan(resource.id)?.parameters ?? []) {
+      for (const parameter of plan.getResourcePlan(resource.key)?.parameters ?? []) {
         if (resource.sensitiveParameterKeys.has(parameter.name)) {
           parameter.isSensitive = true;
         }

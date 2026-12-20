@@ -16,6 +16,7 @@ import { ctx, Event, ProcessName, SubProcessName, SubprocessFinishStatus } from 
 import { commandOutputMonitor } from '../../plugins/command-output-monitor.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
+import { parseQualifiedReference, targetLabel } from '../../targets/target.js';
 import { sleep } from '../../utils/index.js';
 import { coerceParameterValue } from '../../utils/missing-parameters.js';
 import { SudoUtils } from '../../utils/sudo.js';
@@ -558,6 +559,8 @@ export class DefaultReporter implements Reporter {
 
   async displayPlan(plan: Plan): Promise<void> {
     store.set(store.planChanges, plan.filterNoopResources().resources.length);
+    // The progress view groups the resource rows by environment like the plan (Windows hosts)
+    this.groupsProgressByTarget = plan.filterNoopResources().hasMultipleTargets;
     await this.updateRenderState(RenderStatus.DISPLAY_PLAN, plan);
   }
 
@@ -780,12 +783,20 @@ export class DefaultReporter implements Reporter {
     store.set(store.progressState, structuredClone(this.progressState));
   }
 
+  private groupsProgressByTarget = false;
+
   private onSubprocessStartEvent(name: SubProcessName, additionalName?: string): void {
     const label = ProgressLabelMapping[name] + (additionalName ? ' ' + additionalName : '');
     this.logStep(`${label} started`)
 
+    // Windows hosts: resources are keyed with their target (wsl:git). The row shows the id under its environment.
+    const { ref, target } = name === SubProcessName.APPLYING_RESOURCE && additionalName
+      ? parseQualifiedReference(additionalName)
+      : { ref: additionalName, target: undefined };
+
     this.progressState?.subProgresses?.push({
-      label,
+      label: target ? `${ProgressLabelMapping[name]} ${ref}` : label,
+      ...(target && this.groupsProgressByTarget && { group: targetLabel(target) }),
       name: name + (additionalName ?? ''),
       // Resource applies show how long they take
       startedAt: name === SubProcessName.APPLYING_RESOURCE ? Date.now() : undefined,

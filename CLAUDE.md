@@ -313,6 +313,47 @@ project's resources of its `providers` types. The plugin answers what is already
   node the version on PATH, `20` becomes `24`). Automatic imports (init, import all, `codify_inspect`) and the uninstall
   scan skip virtual types (`removeSupersededTypes`): their providers already import that state.
 
+## Targets (Windows)
+
+`target` (`windows`, `wsl`, `wsl:<distro>`) on resource and template declarations says where a resource is applied
+when the CLI runs on Windows (`docs/windows-support.md`, sections 1 and 5); `windows.distro` on the project block is
+kept in `ProjectConfig.windows` for the distro selection. Like `os` it is a core property: never in `core()` (never sent
+to plugins), kept by import/refresh write-back (`CORE_PROPERTY_KEYS`) and carried by templates through
+`TemplateRef.target` in `origins`. The CLI doesn't run on Windows yet: `Host` (`src/targets/host.ts`) is the
+injectable host (`Host.simulate(ResourceOs.WINDOWS)` in tests).
+
+- **Resolution** (`src/targets/target-resolver.ts`, pure): `Project.resolveTargets(definitions)` runs in
+  `PluginInitOrchestrator` before the os/distro filters. On Windows: the resource's `target`, else the innermost
+  template target of its first origin, else `windows` for definitions whose `operatingSystems` is Windows only, else
+  `wsl` (the default distro, unresolved: a later step names it `wsl:<distro>`). Required resources take the target of
+  what requires them. Off Windows nothing gets a target: `windows` resources (and template origins, notices) are left
+  out like an `os` mismatch, `wsl` means this machine on Linux and is left out on macOS, qualified `dependsOn` entries
+  are unqualified or dropped.
+- **Identity**: `ResourceConfig.declaredTarget` (as written) and `target` (resolved). `ResourceConfig.key` /
+  `ResourcePlan.key` are the id prefixed with the target (`windows:git`, `wsl:Ubuntu:git`), so the same type can be
+  declared once per target; off Windows the key is the id. The dependency graph, `evaluationOrder`, plan requests,
+  `Plan.getResourcePlan`, apply result entries, notices and `VirtualResolution.resourceIds` use keys. Duplicates are
+  named within a target. `dependsOn` takes `windows:<ref>`, `wsl:<ref>` (any WSL target) and `wsl:<distro>:<ref>`; a
+  plain reference prefers the same target, then any. Plugin `dependencies` and `requires` only order resources of the
+  same target. Every WSL resource depends on the `wsl` resources of the project. `TemplateResourceMerger` and the
+  virtual resource resolver only merge within a target.
+- **Required resources** on Windows use `ResourceDefinition.requiresByOs[linux|windows]` (`@codifycli/schemas` 2.7,
+  falls back to `requires`). When a resource goes to WSL and no `wsl` resource is declared, one is added on `windows`
+  (`requiredBy` those resources, AUTO-ADDED), only when a plugin defines the `wsl` type.
+- **Filters per target** (Windows): `os` filters see `linux` for WSL resources and `windows` for Windows ones (notices:
+  their template's target, else both); `validateOsAndDistro` checks a definition's `operatingSystems` against the
+  target. Distro filters and `linuxDistros` for WSL resources use `Host.osReleaseOf(target)`, undefined until the relay
+  can read the distro, so they are skipped.
+- **Plugins per target**: `PluginManager.pluginFor(type, target)` routes validate, match, plan and apply. No target or
+  `windows` (on Windows) uses the local plugins; other targets go through `TargetPlugins` (`src/plugins/target-plugins.ts`,
+  `setTargetPluginsFactory`), which the WSL relay implements. Without a factory a WSL resource throws
+  `TargetNotAvailableError`. Import, suggest, findInstances, resolve and getResourceInfo are local only for now.
+- **Output**: `ResourcePlan.target` (set by the PluginManager). With more than one target (`Plan.hasMultipleTargets`)
+  the plan screen, the plain plan and the progress view group resources by environment (`Plan.groupByTarget`,
+  `src/ui/target-groups.ts`: Windows, then "WSL" / "Ubuntu (WSL)", each with its counts; the title counts everything).
+  Single target plans look like before. `-o json`, apply results and `codify_plan` / `codify_apply` include `target`.
+  `targets` isn't in `AGENT_FEATURES` yet: WSL resources can't be applied until the relay exists.
+
 ## Template Resource Architecture
 
 `{ "type": "template", "source": "nvm" | "@profile/name" | "<dashboard document uuid>" }` is a core config block (like `project`). It lives in the CLI, is never sent to a plugin, and is replaced by the resources of the template.
