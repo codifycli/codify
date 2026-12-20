@@ -59,7 +59,7 @@ describe('chooseVirtualDestroy', () => {
 
     expect(await chooseVirtualDestroy(reporter, true)(node, response)).toEqual(response.resources);
     expect(promptDestroyItems).not.toHaveBeenCalled();
-    await expect(chooseVirtualDestroy(reporter, true)(node, { ...response, resources: [] })).rejects.toThrow(/without -y/);
+    await expect(chooseVirtualDestroy(reporter, true)(node, { ...response, resources: [] })).rejects.toThrow(/in a terminal without -y/);
   });
 
   it('falls back to the matches when the reporter can\'t ask', async () => {

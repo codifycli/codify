@@ -30,7 +30,7 @@ export function chooseVirtualDestroy(reporter: Reporter, autoApprove: boolean): 
     }
 
     if (response.resources.length === 0) {
-      throw new Error(`Nothing matches ${virtual.id} to remove. Run without -y to choose what to remove, or give ${virtual.id} a version in the codify file.`);
+      throw new Error(`Nothing in the config says which ${virtual.id} to remove. Run it in a terminal without -y to choose from what is installed, or give ${virtual.id} a version in the codify file.`);
     }
 
     return response.resources;
