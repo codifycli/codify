@@ -74,6 +74,9 @@ export class ResourceConfig implements ConfigBlock {
   // Set when the CLI added this resource because other resources require its type (ex: homebrew for cursor). Ids of
   // those resources, in the order they were found. Empty for resources declared in a file or a template.
   requiredBy: string[] = [];
+  // Set when a virtual resource (ex: node) resolved to this resource: which one and why this resource was chosen (ex:
+  // fnm is installed). A declared resource that a virtual resource was merged into has it too.
+  resolvedFor: Array<{ id: string; reason?: string }> = [];
   // Set for resources named on the command line (`codify install homebrew`). Only they are asked for the optional
   // parameters of ResourceDefinition.primaryParameters.
   namedOnCommandLine = false;

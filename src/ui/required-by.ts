@@ -19,3 +19,20 @@ export function formatRequiredBy(ids: string[]): string {
   const rest = ids.length - MAX_LISTED;
   return `required by ${listed}${rest > 0 ? ` and ${rest} more` : ''}`;
 }
+
+/** The virtual resources (ex: node) this resource was resolved for, with why it was chosen. Empty for most resources. */
+export function resolvedForOf(plan: Plan, resourcePlan: ResourcePlan): Array<{ id: string; reason?: string }> {
+  const resource = plan.project.resourceConfigs.find((r) => r.id === resourcePlan.id)
+    ?? plan.project.stateConfigs?.find((r) => r.id === resourcePlan.id);
+  return resource?.resolvedFor ?? [];
+}
+
+/** Ex: "for node: fnm is installed" */
+export function formatResolvedFor(entries: Array<{ id: string; reason?: string }>): string {
+  return entries.map((e) => `for ${e.id}${e.reason ? `: ${e.reason}` : ''}`).join(' · ');
+}
+
+/** Virtual resources that need nothing: what is already installed (ex: node 24.1.0 (~/.local/share/mise/...)) */
+export function alreadyInstalledOf(plan: Plan): Array<{ id: string; item: string; by: string }> {
+  return plan.project.virtualResolutions.flatMap((v) => v.satisfied.map((s) => ({ id: v.id, ...s })));
+}

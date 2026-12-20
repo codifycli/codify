@@ -7,7 +7,9 @@ import { ResourceInfo } from '../entities/resource-info.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import { type ChooseFromResolution, VirtualResourceResolver } from '../common/virtual-resource-resolver.js';
 import { DestroyItemSelector, keepNeverDestroyed } from './destroy-items.js';
+import { chooseVirtualDestroy } from './virtual-destroy-choices.js';
 import { UninstallScan } from './uninstall-scan.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
@@ -94,12 +96,14 @@ export class DestroyOrchestrator {
       throw new Error('The codify file declares no resources. To remove a tool or a template without a codify file, use codify uninstall (ex: codify uninstall nvm).')
     }
 
+    // Virtual resources (node): which of the installs that have it to remove
+    const choose = chooseVirtualDestroy(reporter, Boolean(args.autoApprove || args.autoApproveAll));
     const { plan: fullPlan, destroyProject } = (typeIds.length === 0)
-      ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, args.autoApproveAll)
+      ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, choose, args.autoApproveAll)
       : (templateNames.size > 0
-        ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, args.autoApproveAll,
+        ? await DestroyOrchestrator.destroyExistingProject(reporter, initializationResult, choose, args.autoApproveAll,
           await DestroyOrchestrator.specificResources(typeIds, reporter, initializationResult))
-        : await DestroyOrchestrator.destroySpecificResources(typeIds, reporter, initializationResult))
+        : await DestroyOrchestrator.destroySpecificResources(typeIds, reporter, initializationResult, choose))
 
     // Resources Codify never removes (curl, cloned repositories) are kept, with a warning
     const destroyablePlan = keepNeverDestroyed(fullPlan, destroyProject, initializationResult.resourceDefinitions);
@@ -204,21 +208,26 @@ export class DestroyOrchestrator {
   private static async destroySpecificResources(
     typeIds: string[],
     reporter: Reporter,
-    initializeResult: InitializationResult
+    initializeResult: InitializationResult,
+    choose: ChooseFromResolution,
   ): Promise<{ plan: Plan, destroyProject: Project }> {
     const { project, pluginManager, resourceDefinitions } = initializeResult;
     const resourcesToDestroy = await DestroyOrchestrator.specificResources(typeIds, reporter, initializeResult);
 
-    const destroyProject = new Project(
+    const toDestroy = new Project(
       null,
       resourcesToDestroy,
       project.codifyFiles
-    ).toDestroyProject();
+    );
+    const resolveWarnings = await VirtualResourceResolver.resolve(toDestroy, pluginManager, resourceDefinitions, 'destroy', { choose });
+    const destroyProject = toDestroy.toDestroyProject();
+    const itemWarnings = VirtualResourceResolver.toItemRemovals(destroyProject, resourceDefinitions);
 
     destroyProject.resolveDependenciesAndCalculateEvalOrder(resourceDefinitions);
     const plan = await ctx.subprocess(ProcessName.PLAN, () =>
       pluginManager.plan(destroyProject)
     )
+    plan.warnings.push(...resolveWarnings, ...itemWarnings);
 
     return { plan, destroyProject };
   }
@@ -246,6 +255,7 @@ export class DestroyOrchestrator {
   private static async destroyExistingProject(
     reporter: Reporter,
     initializeResult: InitializationResult,
+    choose: ChooseFromResolution,
     autoApproveAll?: boolean,
     additionalResources: ResourceConfig[] = [],
   ): Promise<{ plan: Plan, destroyProject: Project }> {
@@ -263,12 +273,16 @@ export class DestroyOrchestrator {
     const toDestroy = additionalResources.length > 0
       ? Object.assign(new Project(project.projectConfig, [...project.resourceConfigs, ...additionalResources], project.codifyFiles, project.sourceMaps), { source: project.source })
       : project;
+    // Ex: node becomes the Node versions it matches in nvm, fnm or mise (never the version managers themselves)
+    const resolveWarnings = await VirtualResourceResolver.resolve(toDestroy, pluginManager, resourceDefinitions, 'destroy', { choose });
     const destroyProject = toDestroy.toDestroyProject();
+    const itemWarnings = VirtualResourceResolver.toItemRemovals(destroyProject, resourceDefinitions);
     destroyProject.resolveDependenciesAndCalculateEvalOrder(resourceDefinitions);
 
     const plan = await ctx.subprocess(ProcessName.PLAN, () =>
       pluginManager.plan(destroyProject)
     )
+    plan.warnings.push(...resolveWarnings, ...itemWarnings);
 
     return { plan, destroyProject };
   }

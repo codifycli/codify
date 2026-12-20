@@ -2,6 +2,7 @@ import {
   ApplyNoteRequestData,
   FindInstancesResponseData,
   ImportResponseData, ResourceDefinition,
+  ResolveResponseData,
   ResourceJson,
   ValidateResponseData,
 } from '@codifycli/schemas';
@@ -170,6 +171,23 @@ export class PluginManager {
   async suggest(type: string, parameter: string, query: string, parameters: Record<string, unknown>): Promise<string[]> {
     const plugin = this.plugins.get(this.resourceToPluginMapping.get(type) ?? '');
     return plugin ? plugin.suggest(type, parameter, query, parameters) : [];
+  }
+
+  /**
+   * Asks the plugin that owns a virtual resource (ResourceDefinition.virtual) which resources to plan in its place.
+   * `declared`: the project's resources of its provider types.
+   */
+  async resolve(resource: ResourceConfig, intent: 'apply' | 'destroy', declared: ResourceConfig[]): Promise<ResolveResponseData> {
+    const plugin = this.plugins.get(this.resourceToPluginMapping.get(resource.type) ?? '');
+    if (!plugin) {
+      throw new Error(`Unable to find plugin for resource: ${resource.type}`);
+    }
+
+    return plugin.resolve({
+      resource: resource.toJson(),
+      intent,
+      declared: declared.map((d) => d.toJson()),
+    });
   }
 
   async findInstances(type: string): Promise<FindInstancesResponseData> {

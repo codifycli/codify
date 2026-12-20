@@ -8,7 +8,7 @@ import { ApplyOrchestrator } from '../../orchestrators/apply.js';
 import { PlanOrchestrator } from '../../orchestrators/plan.js';
 import { applyEntryLabel } from '../../ui/apply-result-formatter.js';
 import { prettyFormatResourcePlan } from '../../ui/plan-pretty-printer.js';
-import { formatRequiredBy, requiredByOf } from '../../ui/required-by.js';
+import { alreadyInstalledOf, formatRequiredBy, requiredByOf, resolvedForOf } from '../../ui/required-by.js';
 import { Reporter } from '../../ui/reporters/reporter.js';
 import { StubReporter } from '../../ui/reporters/stub-reporter.js';
 import { formatDuration } from '../../utils/duration.js';
@@ -20,6 +20,8 @@ export interface PlannedResource {
   details: string;
   // Set when the CLI added the resource because these resources require it (ex: homebrew for cursor)
   requiredBy?: string[];
+  // Set when a virtual resource (ex: node) resolved to this resource, with why (ex: fnm is installed)
+  resolvedFor?: Array<{ id: string; reason?: string }>;
 }
 
 export interface CodifyPlanResult {
@@ -28,6 +30,8 @@ export interface CodifyPlanResult {
   resources?: PlannedResource[];
   // Notices of the config shown with the plan (warnings about what to do or not to do)
   notices?: Notice[];
+  // Virtual resources (ex: node) that need nothing: what is already installed
+  alreadyInstalled?: Array<{ by: string; id: string; item: string }>;
   error?: string;
 }
 
@@ -61,9 +65,11 @@ export async function codifyPlanTool(args: { config: string }, options: { thread
 
     const resources = summarizePlan(result.plan);
     const notices = result.plan.notices.length > 0 ? { notices: result.plan.notices } : {};
+    const installed = alreadyInstalledOf(result.plan);
+    const alreadyInstalled = installed.length > 0 ? { alreadyInstalled: installed } : {};
     return resources.length === 0
-      ? { status: 'no-changes', configPath, ...notices }
-      : { status: 'changes', configPath, resources, ...notices };
+      ? { status: 'no-changes', configPath, ...notices, ...alreadyInstalled }
+      : { status: 'changes', configPath, resources, ...notices, ...alreadyInstalled };
   } catch (error) {
     return { status: 'error', configPath, error: errorMessage(error) };
   } finally {
@@ -117,11 +123,13 @@ function summarizePlan(plan: Plan): PlannedResource[] {
     .filter((r) => r.operation !== ResourceOperation.NOOP)
     .map((r) => {
       const requiredBy = requiredByOf(plan, r);
+      const resolvedFor = resolvedForOf(plan, r);
       return {
         id: r.id,
         operation: r.operation,
         details: stripAnsi(prettyFormatResourcePlan(r)),
         ...(requiredBy.length > 0 ? { requiredBy } : {}),
+        ...(resolvedFor.length > 0 ? { resolvedFor } : {}),
       };
     });
 }

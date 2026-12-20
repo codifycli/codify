@@ -15,6 +15,8 @@ export interface DestroyItem {
   label: string;
   /** In the config being destroyed. Selected by default. */
   declared: boolean;
+  /** Shown next to the label (ex: the version manager a Node.js version is in). Defaults to the parameter, when several */
+  description?: string;
 }
 
 export interface DestroyItemsRequest {
@@ -28,6 +30,8 @@ export interface DestroyItemsRequest {
    * the resource itself is destroyed. Null when unknown.
    */
   otherItemCount: null | number;
+  /** Shown above the list (ex: a Node.js that isn't in a version manager and stays) */
+  notes?: string[];
 }
 
 export interface DestroyItemsSelection {

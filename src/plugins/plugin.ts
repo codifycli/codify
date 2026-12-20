@@ -21,6 +21,9 @@ import {
   ValidateResponseDataSchema,
   SuggestRequestData,
   SuggestResponseData,
+  ResolveRequestData,
+  ResolveResponseData,
+  ResolveResponseDataSchema,
 } from '@codifycli/schemas';
 
 import { ResourcePlan } from '../entities/plan.js';
@@ -37,6 +40,7 @@ const matchResponseValidator = ajv.compile(MatchResponseDataSchema);
 const importResponseValidator = ajv.compile(ImportResponseDataSchema);
 const findInstancesResponseValidator = ajv.compile(FindInstancesResponseDataSchema);
 const planResponseValidator = ajv.compile(PlanResponseDataSchema);
+const resolveResponseValidator = ajv.compile(ResolveResponseDataSchema);
 
 export interface IPlugin {
   initialize(secureMode: boolean, verbosityLevel: number): Promise<InitializeResponseData>;
@@ -149,6 +153,21 @@ export class Plugin implements IPlugin {
     } catch {
       return [];
     }
+  }
+
+  /** The resources to plan in place of a virtual resource (ex: node → nvm with Node 22 added). */
+  async resolve(request: ResolveRequestData): Promise<ResolveResponseData> {
+    const result = await this.process!.sendMessageForResult('resolve', request);
+
+    if (!result.isSuccessful()) {
+      throw new PluginError(this.name, request.resource.core.type, this.toErrorData(result.data));
+    }
+
+    if (!resolveResponseValidator(result.data)) {
+      throw new Error(`Plugin error: plugin ${this.name} returned an invalid resolve response: ${JSON.stringify(resolveResponseValidator.errors, null, 2)}`);
+    }
+
+    return result.data as ResolveResponseData;
   }
 
   async findInstances(type: string): Promise<FindInstancesResponseData> {
