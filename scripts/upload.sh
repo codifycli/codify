@@ -10,5 +10,10 @@ fi
 
 cd .build
 
-oclif upload macos
-oclif upload tarballs -t darwin-arm64,darwin-x64,linux-x64,linux-arm64
+# The targets scripts/pkg.ts built (PKG_TARGETS), macOS and Linux by default
+TARGETS="${PKG_TARGETS:-darwin-arm64,darwin-x64,linux-x64,linux-arm64}"
+
+if [[ ",$TARGETS," == *",darwin-"* ]]; then
+  oclif upload macos
+fi
+oclif upload tarballs -t "$TARGETS"

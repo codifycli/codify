@@ -4,6 +4,15 @@ import fs from 'node:fs/promises'
 
 import { RUNTIME_DEPENDENCIES } from './bundle-config.js'
 
+// The tarballs to build: PKG_TARGETS (comma separated) or macOS and Linux. Windows targets (win32-x64, win32-arm64) need
+// 7z (oclif unpacks Node's Windows build with it) and the launcher in windows/launcher/dist (windows/launcher/build.sh).
+const DEFAULT_TARGETS = 'darwin-arm64,darwin-x64,linux-x64,linux-arm64'
+const targets = (process.env.PKG_TARGETS || DEFAULT_TARGETS).split(',').map((t) => t.trim()).filter(Boolean)
+const unixTargets = targets.filter((t) => !t.startsWith('win32-'))
+const windowsTargets = targets.filter((t) => t.startsWith('win32-'))
+// bash everywhere: the release runners (macOS, Ubuntu) have it, zsh isn't on Ubuntu
+const shell = '/bin/bash'
+
 // Create .build folder if it does not exist
 try {
   await fs.mkdir('./.build')
@@ -30,7 +39,7 @@ await Promise.all([
 ]);
 
 console.log(chalk.magenta('Esbuild src'))
-execSync('tsx esbuild.ts', { shell: 'zsh' })
+execSync('tsx esbuild.ts', { shell })
 
 // Everything else is bundled into dist/ by esbuild.ts
 console.log(chalk.magenta(`Keeping only the runtime dependencies: ${RUNTIME_DEPENDENCIES.join(', ')}`))
@@ -49,10 +58,10 @@ await fs.writeFile('./.build/package.json', JSON.stringify(buildPackageJson, nul
 console.log(chalk.magenta('Generating static help/version files'))
 await fs.mkdir('./.build/dist/static', { recursive: true });
 const helpOutput = execSync('./bin/dev.js --help', {
-  shell: 'zsh',
+  shell,
   env: { ...process.env, FORCE_COLOR: '1' },
 }).toString();
-const versionOutput = execSync('./bin/dev.js --version', { shell: 'zsh' }).toString().trim();
+const versionOutput = execSync('./bin/dev.js --version', { shell }).toString().trim();
 await fs.writeFile('./.build/dist/static/help.txt', helpOutput, 'utf8');
 await fs.writeFile('./.build/dist/static/version.txt', versionOutput + '\n', 'utf8');
 
@@ -62,7 +71,7 @@ const commands = commandFiles
   .map(f => f.replace(/\.ts$/, ''));
 for (const cmd of commands) {
   const cmdHelp = execSync(`./bin/dev.js ${cmd} --help`, {
-    shell: 'zsh',
+    shell,
     env: { ...process.env, FORCE_COLOR: '1' },
   }).toString();
   await fs.writeFile(`./.build/dist/static/${cmd}-help.txt`, cmdHelp, 'utf8');
@@ -70,16 +79,30 @@ for (const cmd of commands) {
 console.log(chalk.magenta(`Generated help files for: ${commands.join(', ')}`))
 
 console.log(chalk.magenta('Install production dependencies'))
-execSync('npm install --production', { cwd: './.build', shell: 'zsh' })
+execSync('npm install --production', { cwd: './.build', shell })
 
-// node-pty's Windows-only files are removed by scripts/pretarball.sh, in oclif's packing workspace (oclif installs the
-// dependencies again there, so changes to ./.build/node_modules never reach the tarballs)
+// node-pty's files for other platforms are removed by scripts/pretarball.sh, in oclif's packing workspace (oclif installs
+// the dependencies again there, so changes to ./.build/node_modules never reach the tarballs). oclif runs it once per
+// `pack tarballs`, so each Windows target is packed on its own (CODIFY_PACK_TARGET tells pretarball.sh which).
 
-console.log(chalk.magenta('Running oclif pkg macos'))
-execSync('oclif pack macos -r .', { cwd: './.build', shell: 'zsh' });
+if (unixTargets.some((t) => t.startsWith('darwin-'))) {
+  console.log(chalk.magenta('Running oclif pkg macos'))
+  execSync('oclif pack macos -r .', { cwd: './.build', shell });
+}
 
-console.log(chalk.magenta('Running oclif pkg tarballs'))
-execSync('oclif pack tarballs -r . -t darwin-arm64,darwin-x64,linux-x64,linux-arm64', { cwd: './.build', shell: 'zsh' })
+if (unixTargets.length > 0) {
+  console.log(chalk.magenta(`Running oclif pkg tarballs (${unixTargets.join(', ')})`))
+  execSync(`oclif pack tarballs -r . -t ${unixTargets.join(',')}`, { cwd: './.build', shell })
+}
+
+for (const target of windowsTargets) {
+  console.log(chalk.magenta(`Running oclif pkg tarballs (${target})`))
+  execSync(`oclif pack tarballs -r . -t ${target}`, {
+    cwd: './.build',
+    env: { ...process.env, CODIFY_PACK_TARGET: target },
+    shell,
+  })
+}
 
 console.log(chalk.magenta('Copying files back'))
 await Promise.all([

@@ -103,7 +103,7 @@
     "url": "git+https://github.com/codifycli/codify.git"
   },
   "scripts": {
-    "postinstall": "[ -f node_modules/oclif/lib/tarballs/bin.js ] && tsx scripts/patch-oclif.ts || true",
+    "postinstall": "node -e \"fs.existsSync('node_modules/oclif/lib/tarballs/bin.js') && child_process.execSync('tsx scripts/patch-oclif.ts', { stdio: 'inherit' })\" || node -e \"\"",
     "build": "rm -rf dist && tsc -b",
     "build:release": "npm run pkg && ./scripts/notarize.sh",
     "lint": "tsc",

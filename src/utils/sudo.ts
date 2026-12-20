@@ -34,6 +34,11 @@ export const SudoUtils = {
    * cached credentials so a recent `sudo` in the user's terminal doesn't count. Checked once per process.
    */
   isPasswordless(): Promise<boolean> {
+    // Windows has no sudo (Windows 11's own `sudo` opens a UAC prompt): root commands go to the elevated helper
+    if (OsUtils.isWindows()) {
+      return Promise.resolve(false);
+    }
+
     passwordless ??= SudoUtils.isRoot()
       ? Promise.resolve(true)
       : execFileAsync('sudo', ['-n', '-k', 'true'], { timeout: 10_000 }).then(() => true, () => false);
@@ -41,6 +46,10 @@ export const SudoUtils = {
   },
 
   async validate(password?: string): Promise<boolean> {
+    if (OsUtils.isWindows()) {
+      return false;
+    }
+
     try {
       if (OsUtils.isMacOS()) {
         // Sudo with -SNv will not prompt if within sudo cache timeout. Mac OS uses -SNv instead of -Snv
@@ -56,6 +65,10 @@ export const SudoUtils = {
   },
 
   async invalidate(): Promise<void> {
+    if (OsUtils.isWindows()) {
+      return;
+    }
+
     try {
       await execFileAsync('sudo', ['-k']);
     } catch { /* sudo -k never fails meaningfully */ }

@@ -10,8 +10,9 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
       - uses: actions/checkout@v4
@@ -22,3 +23,30 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run test
+
+  # The Windows launcher (windows/launcher): its unit tests, then the real CLI started through it
+  windows-launcher:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: windows/launcher/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+      - name: Test the launcher
+        working-directory: windows/launcher
+        run: go test ./...
+      - name: Build the launcher
+        shell: bash
+        run: windows/launcher/build.sh
+      - run: npm ci
+      - name: Compile the CLI
+        run: npx tsc -b
+      - name: Run the CLI through the launcher
+        shell: pwsh
+        run: ./windows/launcher/smoke-test.ps1

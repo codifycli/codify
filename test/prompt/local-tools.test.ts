@@ -3,9 +3,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { classifyCommand } from '../../src/prompt/tools/command-policy.js';
+import { classifyCommand as classifyUnixOrWindows } from '../../src/prompt/tools/command-policy.js';
 import { listDirectoryTool, readFileTool, searchFilesTool } from '../../src/prompt/tools/fs-tools.js';
 import { BlockedPathError, isBlockedPath } from '../../src/prompt/tools/path-guard.js';
+
+// The shell rules (macOS and Linux); Windows' PowerShell rules are tested below
+const classifyCommand = (command: string) => classifyUnixOrWindows(command, { platform: 'linux' });
 
 describe('classifyCommand', () => {
   it.each([
@@ -89,7 +92,8 @@ describe('classifyCommand', () => {
 describe('path guard', () => {
   it.each([
     '~/.ssh/id_rsa', '~/.ssh/config', '~/.aws/credentials', '~/.codify/credentials.json',
-    '~/.codify/anonymous-session.json', '~/project/.env', '~/project/.env.local', '/etc/shadow',
+    '~/.codify/anonymous-session.json', '~/project/.env', '~/project/.env.local',
+    ...(process.platform === 'win32' ? [] : ['/etc/shadow']),
     '~/certs/server.key', '~/Library/Keychains/login.keychain-db', '~/.netrc',
   ])('blocks %s', (p) => {
     expect(isBlockedPath(p.replace('~', os.homedir()))).toBe(true);
@@ -97,6 +101,88 @@ describe('path guard', () => {
 
   it.each(['~/.zshrc', '~/.gitconfig', '~/project/package.json', '/etc/hosts', '~/.nvmrc'])('allows %s', (p) => {
     expect(isBlockedPath(p.replace('~', os.homedir()))).toBe(false);
+  });
+
+  describe('on Windows', () => {
+    const windows = { env: { SystemRoot: 'C:\\Windows' }, home: 'C:\\Users\\Me', platform: 'win32' as const };
+
+    it.each([
+      'C:\\Users\\Me\\.ssh\\id_ed25519',
+      'c:\\users\\me\\.SSH\\config',
+      'C:/Users/Me/.aws/credentials',
+      'C:\\Users\\Me\\AppData\\Roaming\\GitHub CLI\\hosts.yml',
+      'C:\\Users\\Me\\AppData\\Roaming\\Microsoft\\Credentials\\ABCDEF',
+      'C:\\Users\\Me\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cookies',
+      'D:\\backup\\credentials.crd',
+      'C:\\Users\\Me\\NTUSER.DAT',
+      'C:\\Windows\\System32\\config\\SAM',
+      'C:\\projects\\app\\.env',
+    ])('blocks %s', (p) => {
+      expect(isBlockedPath(p, windows)).toBe(true);
+    });
+
+    it.each([
+      'C:\\Users\\Me\\.gitconfig',
+      'C:\\Users\\Me\\Documents\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1',
+      'C:\\Windows\\System32\\drivers\\etc\\hosts',
+    ])('allows %s', (p) => {
+      expect(isBlockedPath(p, windows)).toBe(false);
+    });
+  });
+});
+
+describe('classifyCommand on Windows (PowerShell)', () => {
+  const classify = (command: string) => classifyUnixOrWindows(command, { platform: 'win32' });
+
+  it.each([
+    'Get-ChildItem C:\\Users',
+    'gci -Recurse -Filter package.json',
+    'dir',
+    'Get-Content C:\\projects\\app\\package.json',
+    'cat .\\README.md',
+    'type package.json',
+    'where.exe node',
+    'node --version',
+    'git status',
+    'winget list',
+    'wsl --list --verbose',
+    'wsl -l -v',
+    'Get-Command code | Select-Object Source',
+    'Get-Process | Sort-Object CPU | Select-Object -First 5',
+    'Get-ItemProperty HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion',
+    "Test-Path 'C:\\Program Files\\nodejs'",
+    'Get-ChildItem $env:USERPROFILE\\projects',
+    'reg query HKCU\\Environment',
+    'Get-Content missing.txt 2>$null',
+  ])('runs %s automatically', (command) => {
+    expect(classify(command)).toEqual({ kind: 'auto' });
+  });
+
+  it.each([
+    ['Remove-Item C:\\temp -Recurse', 'not on the list'],
+    ['winget install Git.Git', 'may change'],
+    ['Get-Content $env:GITHUB_TOKEN', 'secret'],
+    ['echo %NPM_TOKEN%', 'secret'],
+    ['Get-ChildItem env:', 'environment variables'],
+    ['Get-Content C:\\Users\\Me\\.ssh\\id_rsa', 'secrets'],
+    ['Get-Content $HOME\\.ssh\\config', 'secrets'],
+    ['Get-ChildItem | ForEach-Object { Remove-Item $_ }', 'script block'],
+    ['Get-Content `', 'escapes'],
+    ['Get-Content $(Get-Location)', 'substitution'],
+    ['Get-Content file.txt > out.txt', 'writes output'],
+    ['& C:\\tools\\setup.exe', 'call operator'],
+    ['Get-Content -Wait log.txt', 'may change'],
+    ['Get-ChildItem $someVariable', 'variable'],
+    ['cmd /c del file', 'not on the list'],
+  ])('asks before %s', (command, reason) => {
+    const decision = classify(command);
+    expect(decision.kind).toBe('approval');
+    expect((decision as { reason: string }).reason).toMatch(new RegExp(reason, 'i'));
+  });
+
+  it('refuses to run commands as administrator', () => {
+    expect(classify('sudo Get-ChildItem').kind).toBe('denied');
+    expect(classify('Start-Process powershell -Verb RunAs').kind).toBe('denied');
   });
 });
 

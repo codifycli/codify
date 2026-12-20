@@ -9,12 +9,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { Updater } from './updater.js';
+import { isLockedError, Updater } from './updater.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** End to end: a fake S3 bucket with real tarballs, the same layout as the codify release bucket */
-describe('Updater', () => {
+/**
+ * End to end: a fake S3 bucket with real tarballs, the same layout as the codify release bucket. Unix only: the fake
+ * releases are shell scripts. The Windows layout (launcher + `current` file) is tested here too, with config.platform
+ * set to win32.
+ */
+describe.skipIf(process.platform === 'win32')('Updater', () => {
   let tmp: string;
   let server: Server;
   let host: string;
@@ -30,6 +34,7 @@ describe('Updater', () => {
     mkdirSync(path.join(dir, 'codify', 'bin'), { recursive: true });
     const wait = waitForFile ? `while [ ! -f "${waitForFile}" ]; do sleep 0.05; done\n` : '';
     writeFileSync(path.join(dir, 'codify', 'bin', 'codify'), `#!/bin/sh\n${wait}echo "codify ${version}"\n`, { mode: 0o755 });
+    writeFileSync(path.join(dir, 'codify', 'bin', 'codify.exe'), `launcher of ${version}`);
     writeFileSync(path.join(dir, 'codify', 'package.json'), JSON.stringify({ name: 'codify', oclif: { bin: 'codify' }, version }));
     const tarball = execFileSync('tar', ['-czf', '-', '-C', dir, 'codify']);
 
@@ -231,5 +236,48 @@ describe('Updater', () => {
     await new Updater(config).pruneLeftovers();
 
     expect(readdirSync(clientRoot).sort()).toEqual(['2.1.0-beta.4-219e8d2', '2.1.0-beta.5-85e40ab', 'bin']);
+  });
+
+  it('Windows: replaces the current file and installs the launcher once', async () => {
+    (config as { platform: string }).platform = 'win32';
+    const channel = `/channels/stable/codify-win32-${config.arch}-buildmanifest`;
+    files.set(channel, Buffer.from(release('9.1.0', 'aaa1111').manifest));
+    await new Updater(config).runUpdate({});
+
+    expect(readFileSync(path.join(clientRoot, 'current'), 'utf8')).toBe('9.1.0-aaa1111');
+    expect(readFileSync(path.join(clientRoot, 'bin', 'codify.exe'), 'utf8')).toBe('launcher of 9.1.0');
+    expect(existsSync(path.join(clientRoot, 'bin', 'codify'))).toBe(false);
+
+    files.set(channel, Buffer.from(release('9.2.0', 'fed4321').manifest));
+    await new Updater(config).runUpdate({});
+
+    expect(readFileSync(path.join(clientRoot, 'current'), 'utf8')).toBe('9.2.0-fed4321');
+    // The launcher never changes
+    expect(readFileSync(path.join(clientRoot, 'bin', 'codify.exe'), 'utf8')).toBe('launcher of 9.1.0');
+    expect(readdirSync(clientRoot).sort()).toEqual(['9.1.0-aaa1111', '9.2.0-fed4321', 'bin', 'current']);
+  });
+
+  it('Windows: removes the versions left behind and what an earlier prune moved aside', async () => {
+    (config as { platform: string }).platform = 'win32';
+    const dirs = ['2.0.0-17ec39d', '2.1.0-beta.4-219e8d2', '2.1.0-beta.5-85e40ab', '1.9.0-0000000.removing.12345'];
+    for (const dir of dirs) mkdirSync(path.join(clientRoot, dir, 'bin'), { recursive: true });
+    mkdirSync(path.join(clientRoot, 'bin'), { recursive: true });
+    writeFileSync(path.join(clientRoot, 'bin', 'codify.exe'), 'launcher');
+    writeFileSync(path.join(clientRoot, 'current'), '2.1.0-beta.5-85e40ab\n');
+
+    await new Updater(config).pruneLeftovers();
+
+    expect(readdirSync(clientRoot).sort()).toEqual(['2.1.0-beta.4-219e8d2', '2.1.0-beta.5-85e40ab', 'bin', 'current']);
+  });
+});
+
+describe('isLockedError', () => {
+  it('is true for the errors Windows gives for files in use', () => {
+    for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+      expect(isLockedError(Object.assign(new Error(code), { code }))).toBe(true);
+    }
+
+    expect(isLockedError(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))).toBe(false);
+    expect(isLockedError(undefined)).toBe(false);
   });
 });
