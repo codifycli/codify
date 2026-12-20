@@ -12,8 +12,9 @@ list of changes per repository and the order to make them in.
   Windows (winget, WSL itself, GUI apps, Windows settings) are ported to Windows.
 - Each resource has an optional `target`: `windows`, `wsl` or `wsl:<distro>`. Config files stay flat (no nested blocks).
 - On a Windows machine, a resource without `target` goes to WSL unless it only runs on Windows.
-- The WSL side runs a relay: the Linux build of the CLI, started inside the distro, which forks the plugins there and
-  passes their messages to the CLI on Windows. Plugin-core and the Linux resources don't change for it.
+- Codify is installed inside the WSL distro too, as a regular Linux install the user can run there. The host starts it
+  as a relay (`codify relay`, a hidden command): it forks the plugins inside WSL and passes their messages to the CLI on
+  Windows. Plugin-core and the Linux resources don't change for it.
 - WSL uses the user's default distro when it is a full Linux distribution (not `docker-desktop`), else another one that
   is, else Codify installs Ubuntu LTS.
 - When the distro doesn't exist yet, its resources are planned as creates (an optimistic plan), because to the user
@@ -93,7 +94,7 @@ today.
 
 ```
 Windows                                         WSL distro
-codify (CLI, UI, plan, prompts)                 codify relay (Linux build, same version)
+codify (CLI, UI, plan, prompts)                 codify relay (the distro's own Codify install)
  ├─ host plugin   (fork + IPC, as today)   ◄──stdin/stdout via wsl.exe──►  ├─ default plugin (fork + IPC, as today)
  └─ elevated helper (one UAC prompt per run)                               └─ sudo commands (spawn.ts, as today)
 ```
@@ -107,17 +108,45 @@ connection, and from there it starts plugins the way the Linux CLI does today.
 
 ### What the relay is
 
-The Linux tarball of the same CLI version (linux-x64 or linux-arm64), downloaded into the distro on first use at
-`~/.codify/wsl-runtime/<version>/`, and started with a hidden command:
+A hidden command of the regular Linux CLI installed in the distro:
 
 ```
-wsl.exe -d <distro> --cd ~ -- ~/.codify/wsl-runtime/<version>/bin/codify relay
+wsl.exe -d <distro> --cd ~ -- codify relay
 ```
 
-It contains Node and the code the WSL side needs: starting plugins (`plugin-process.ts`), the plugin cache and download
-(`plugin-cache.ts`, `resolver.ts`), running commands as root with node-pty (`spawn.ts`, `sudo.ts`) and the startup
-output filter (`startup-output.ts`). Nothing is downloaded for configs without WSL resources. The version always matches
-the host's; older versions are pruned like plugin versions.
+The relay is a mode, not a separate build. The Linux CLI already has Node and the code the WSL side needs: starting
+plugins (`plugin-process.ts`), the plugin cache and download (`plugin-cache.ts`, `resolver.ts`), running commands as
+root with node-pty (`spawn.ts`, `sudo.ts`) and the startup output filter (`startup-output.ts`). `codify relay` reads
+the protocol below on stdin instead of drawing a UI. The same install is a normal `codify` the user can run inside WSL.
+
+A user who installs Codify on Windows and has WSL resources gets Codify in WSL as well. Running it there works like on
+any Linux machine: resources with `target: windows` are left out (section 1).
+
+### Installing Codify in the distro
+
+Installing Codify is part of starting the relay, not only of the `wsl` resource, because a user's distro can already
+exist (then the `wsl` resource never runs). When the host needs a relay:
+
+1. It looks for `codify` in the distro (`wsl -d <distro> -- sh -lc 'command -v codify && codify --version'`). An
+   install the user made themselves (apt, the install script) is used as it is.
+2. None found: the host downloads the Linux tarball (linux-x64 or linux-arm64, from the host's channel) itself and
+   unpacks it into the distro through `\\wsl.localhost\<distro>\`, at the same place the Linux install script uses, with
+   the same PATH line in the user's rc file. No sudo, and no curl needed in the distro.
+3. Older than the host: the host runs `codify update` inside the distro first. An install managed by apt or Homebrew
+   (`notUpdatable`) can't update itself: the host tells the user the command (`sudo apt upgrade codify`) and offers to
+   run it with the sudo password.
+
+The `wsl` resource runs the same install right after creating a distro. Nothing is installed in WSL for configs
+without WSL resources.
+
+### Versions
+
+The two installs update separately (the WSL one can update itself, or through apt), so their versions can differ. The
+relay protocol has its own version number (`protocol` in `ready`), separate from the CLI's:
+
+- The host requires the WSL install to be at least its own version, and updates it when it's older (above).
+- A newer WSL install is fine as long as it still speaks the host's protocol version. A change to the protocol is
+  backward compatible, or bumps the number; the host then asks to update itself.
 
 ### Protocol between the CLI and the relay
 
@@ -126,7 +155,7 @@ Newline delimited JSON on the relay's stdin and stdout. Its stderr is passed to 
 - Host to relay: `start { plugin, path|version }`, `send { plugin, message }` (any plugin IPC message), `run { id,
   command, options, password? }` (a command the CLI runs for a plugin: root or stdin commands), `input { id, data }`,
   `stop { id }`, `shutdown`.
-- Relay to host: `ready { version, os, distro, arch }`, `message { plugin, message }` (everything a plugin sends,
+- Relay to host: `ready { protocol, version, os, distro, arch }`, `message { plugin, message }` (everything a plugin sends,
   including `command_started`, `output` and `COMMAND_REQUEST`), `runOutput { id, data }`, `runExit { id, code }`,
   `error { message }`.
 
@@ -135,8 +164,8 @@ for the sudo password in its usual UI, and sends `run` back with it. The relay r
 `spawn.ts` code and streams the output back, so previews, `[i]` and `[x]` work as today. The password is held in the
 host's memory only, as today.
 
-The relay exits when its stdin closes, so it never outlives the CLI. This framing is internal to the CLI (both ends are
-the same version), so it doesn't go into `@codifycli/schemas`.
+The relay exits when its stdin closes, so it never outlives the CLI. Both ends are the CLI, so the protocol lives in the
+CLI's code with its version number, not in `@codifycli/schemas`.
 
 ### On the host
 
@@ -195,7 +224,8 @@ distro was picked and why when it isn't the default.
 
 Installs WSL (`wsl --install --no-distribution`, enables the optional features) and a distro (`wsl --install -d <distro>
 --no-launch`), creates the Linux user as root (`useradd`, `chpasswd`) with the username and password from the values
-form, and sets it as the distro's default user. Codify then knows the sudo password for the relay's first run.
+form, and sets it as the distro's default user. It then installs Codify in the distro (section 2). Codify knows the
+sudo password for the relay's first run.
 
 When WSL isn't installed and a config has resources going to WSL, the CLI adds a `wsl` resource itself, like it adds
 `xcode-tools` on macOS (AUTO-ADDED badge, "required by nvm, pyenv, ...").
@@ -327,8 +357,8 @@ Things in the CLI that assume macOS or Linux today:
 - `src/templates/template-resource-merger.ts`, `template-expander.ts`: merge only within a target, pass `target`
   through origins.
 - `src/plugins/plugin-manager.ts`: plugins per target, definitions per target, routing plan and apply by target.
-- New `src/plugins/relayed-plugin-process.ts` and `src/wsl/` (distro selection, relay download and start, the stdio
-  protocol).
+- New `src/plugins/relayed-plugin-process.ts` and `src/wsl/` (distro selection, finding, installing and updating Codify
+  in the distro, starting the relay, the stdio protocol and its version).
 - New `src/commands/relay.ts` (hidden) and `src/commands/elevated-helper.ts` (hidden).
 - `src/utils/spawn.ts`, `src/utils/sudo.ts`: route root commands to the relay or the elevated helper.
 - `src/orchestrators/plan.ts`, `apply.ts`: optimistic plan for missing distros, plan again after the `wsl` resource,
@@ -417,8 +447,8 @@ Also:
 - The syntax for references across targets in `dependsOn` (`windows:git` here). Same question for the plan's ids in
   JSON output.
 - How a resource asks for a reboot: a new IPC message, or a flag in the apply response.
-- Whether the relay's first download should come from releases.codifycli.com (the tarball) or the apt repository when
-  the distro is Debian based.
+- Whether a Debian based distro should get Codify from the apt repository instead of the tarball. apt keeps it updated
+  with the system, but installing needs sudo and updating needs the user's (or the host's) `apt upgrade`.
 - Whether `windows.distro` should allow several distros in one config (`wsl:<name>` already allows it per resource).
 - WSL 1: refuse (proposed) or support the resources that don't need systemd.
 - How the integration tests get a WSL 2 capable Windows runner.
