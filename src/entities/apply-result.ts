@@ -1,4 +1,4 @@
-import { ResourceOperation } from '@codifycli/schemas';
+import { ResourceOperation, type ResourceTarget } from '@codifycli/schemas';
 
 import { PluginError } from '../common/errors.js';
 import { type Notice } from '../notices/notice-evaluator.js';
@@ -6,7 +6,10 @@ import { ApplyNote } from './apply-note.js';
 import { ResourcePlan } from './plan.js';
 
 export interface ApplyResultEntry {
+  // The resource's key: its id, prefixed with its target on Windows (windows:git)
   id: string;
+  // Where it was applied (Windows hosts only)
+  target?: ResourceTarget;
   operation: ResourceOperation;
   status: 'success' | 'failed' | 'skipped';
   error?: PluginError;
@@ -36,10 +39,11 @@ export function createApplyResult(
   const { durations, totalMs } = timing;
   const entries: ApplyResultEntry[] = [
     ...succeededPlans.map((p) => ({
-      id: p.id,
+      id: p.key,
+      ...(p.target && { target: p.target }),
       operation: p.operation,
       status: 'success' as const,
-      durationMs: durations?.get(p.id),
+      durationMs: durations?.get(p.key),
     })),
     ...failedErrors.map((e) => ({
       id: e.resourceType,

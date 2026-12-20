@@ -76,7 +76,7 @@ export const DestroyItemSelector = {
 
     const requests = await ctx.subprocess(SubProcessName.FIND_EXISTING_RESOURCES, () => Promise.all(candidates.map((resourcePlan) => buildRequest(
       resourcePlan,
-      project.stateConfigs?.find((s) => s.id === resourcePlan.id),
+      project.stateConfigs?.find((s) => s.key === resourcePlan.key),
       resourceDefinitions.get(resourcePlan.resourceType)!,
       pluginManager,
     ))));
@@ -138,11 +138,11 @@ export function keepNeverDestroyed(plan: Plan, project: Project, resourceDefinit
   }
 
   for (const r of kept) {
-    project.removeFromDestroy(r.id);
+    project.removeFromDestroy(r.key);
   }
 
-  const keptIds = new Set(kept.map((r) => r.id));
-  const result = new Plan(plan.resources.filter((r) => !keptIds.has(r.id)), project);
+  const keptKeys = new Set(kept.map((r) => r.key));
+  const result = new Plan(plan.resources.filter((r) => !keptKeys.has(r.key)), project);
   result.warnings = [
     ...plan.warnings,
     ...kept.map((r) => `${r.id} is kept: Codify doesn't remove it. Delete it yourself if you no longer need it.`),

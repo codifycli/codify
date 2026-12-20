@@ -9,7 +9,7 @@ import { VerbosityLevel } from '../../../utils/verbosity-level.js';
 import { RenderEvent } from '../../reporters/reporter.js';
 import { store, useAtomValue } from '../../store/index.js';
 import { useTerminalSize } from '../../hooks/use-terminal-size.js';
-import { ACCENT, KeyHints, MUTED, MUTED_BORDER, STEP_QUESTION, SUCCESS, WARNING } from '../../theme.js';
+import { ACCENT, HEADING, KeyHints, MUTED, MUTED_BORDER, STEP_QUESTION, SUCCESS, WARNING } from '../../theme.js';
 import Spinner from './spinner.js';
 
 export enum ProgressStatus {
@@ -30,6 +30,8 @@ export interface ProgressState {
     /** Set for sub progresses that show how long they take (resource applies) */
     startedAt?: number;
     durationMs?: number;
+    /** The environment of a resource row when the resources go to several (Windows hosts): "Windows", "WSL" */
+    group?: string;
   }> | null;
 }
 
@@ -155,6 +157,15 @@ export function SubProgressDisplay(
       <Text><Text color={SUCCESS}>✔</Text><Text {...MUTED}> and {hiddenCount} other{hiddenCount !== 1 ? 's' : ''}...</Text></Text>
     )}
     {sorted.map((s, idx) => {
+      // A heading where the environment changes (Windows hosts: rows of Windows and WSL resources)
+      const heading = s.group && s.group !== sorted[idx - 1]?.group
+        ? <Text bold color={HEADING}>{s.group}</Text>
+        : null;
+      return <React.Fragment key={idx}>{heading}{subProgressRow(s, idx)}</React.Fragment>;
+    })}
+  </>
+
+  function subProgressRow(s: NonNullable<ProgressState['subProgresses']>[number], idx: number) {
       const duration = s.durationMs ?? (s.status === ProgressStatus.IN_PROGRESS && s.startedAt !== undefined ? Date.now() - s.startedAt : undefined);
       const label = duration === undefined ? s.label : s.label.padEnd(labelWidth + 2);
       const time = duration === undefined ? null : <Text {...MUTED}>{formatDuration(duration)}</Text>;
@@ -166,8 +177,7 @@ export function SubProgressDisplay(
       if (s.status === ProgressStatus.FAILED) return <Text key={idx}><Text color="red">✘</Text> {label}{time}</Text>;
       if (s.status === ProgressStatus.SKIPPED) return <Text key={idx} {...MUTED}>~ {s.label}</Text>;
       return <Text key={idx}><Text color={SUCCESS}>✔</Text> {label}{time}</Text>;
-    })}
-  </>
+  }
 }
 
 /**

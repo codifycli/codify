@@ -144,6 +144,8 @@ export class PluginInitOrchestrator {
 
     const definitions = await initializePlugins(project);
 
+    // Where each resource goes (Windows hosts), or whether it applies at all (target: windows off Windows)
+    project.resolveTargets(definitions);
     project.removeResourcesUsingOsFilter();
     await project.removeResourcesUsingDistroFilter();
 

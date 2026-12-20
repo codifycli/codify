@@ -10,7 +10,7 @@ const MAX_LISTED = 3;
 
 /** Ids of the resources that made the CLI add this resource. Empty if it was declared in a file or a template. */
 export function requiredByOf(plan: Plan, resourcePlan: ResourcePlan): string[] {
-  return plan.project.resourceConfigs.find((r) => r.id === resourcePlan.id)?.requiredBy ?? [];
+  return plan.project.resourceConfigs.find((r) => r.key === resourcePlan.key)?.requiredBy ?? [];
 }
 
 /** Ex: "required by cursor, git-lfs and 2 more" */
@@ -22,8 +22,7 @@ export function formatRequiredBy(ids: string[]): string {
 
 /** The virtual resources (ex: node) this resource was resolved for, with why it was chosen. Empty for most resources. */
 export function resolvedForOf(plan: Plan, resourcePlan: ResourcePlan): Array<{ id: string; reason?: string }> {
-  const resource = plan.project.resourceConfigs.find((r) => r.id === resourcePlan.id)
-    ?? plan.project.stateConfigs?.find((r) => r.id === resourcePlan.id);
+  const resource = plan.project.findByKey(resourcePlan.key);
   return resource?.resolvedFor ?? [];
 }
 

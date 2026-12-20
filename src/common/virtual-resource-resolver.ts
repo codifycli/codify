@@ -65,7 +65,7 @@ export const VirtualResourceResolver = {
     const warnings: string[] = [];
 
     for (const id of project.virtualResolutions.flatMap((v) => v.addedIds)) {
-      const resource = project.stateConfigs?.find((s) => s.id === id);
+      const resource = project.stateConfigs?.find((s) => s.key === id);
       if (!resource) {
         continue;
       }
@@ -122,14 +122,17 @@ async function resolveOne(
     resource.origins = virtual.origins.map((o) => ({ templates: [...o.templates] }));
     const resolvedFor = { id: virtual.id, ...(resolved.reason && { reason: resolved.reason }) };
 
-    const candidates = [...others(), ...added].filter((r) => r.type === resource.type);
+    // The resources it resolves to go to the virtual resource's target, and only merge with resources there
+    resource.declaredTarget = virtual.declaredTarget;
+    resource.target = virtual.target;
+    const candidates = [...others(), ...added].filter((r) => r.type === resource.type && r.target === resource.target);
     const named = resolved.core.name ? candidates.find((c) => c.name === resolved.core.name) : undefined;
     const match = named ?? (candidates.length > 0 ? await TemplateResourceMerger.findMatch(resource, candidates, pluginManager) : null);
 
     if (match) {
       warnings.push(...TemplateResourceMerger.mergeInto(match, resource).map((w) => formatMergeWarning(w, virtual.id)));
       match.resolvedFor.push(resolvedFor);
-      resourceIds.push(match.id);
+      resourceIds.push(match.key);
       ctx.debug(`Resolved ${virtual.id} into ${match.id}`);
       continue;
     }
@@ -141,12 +144,12 @@ async function resolveOne(
     resource.requiredBy = [...virtual.requiredBy];
     resource.resolvedFor.push(resolvedFor);
     // Unnamed resources of the same type are told apart by name (ex: a mise-tool for python and one for node)
-    if ([...others(), ...added].some((r) => r.id === resource.id)) {
+    if ([...others(), ...added].some((r) => r.key === resource.key)) {
       resource.setName(virtual.name ?? virtual.type);
     }
 
     added.push(resource);
-    resourceIds.push(resource.id);
+    resourceIds.push(resource.key);
     ctx.debug(`Resolved ${virtual.id} to ${resource.id}${resolved.reason ? ` (${resolved.reason})` : ''}`);
   }
 
@@ -154,7 +157,7 @@ async function resolveOne(
     id: virtual.id,
     type: virtual.type,
     resourceIds,
-    addedIds: added.map((r) => r.id),
+    addedIds: added.map((r) => r.key),
     satisfied: response.satisfied,
   });
 

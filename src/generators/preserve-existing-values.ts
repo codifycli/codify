@@ -1,7 +1,7 @@
 /**
  * Import and refresh write the state of the machine back into the config file. The plugin only knows about the
  * resolved values, so writing its output as is would lose things the user declared on purpose:
- *   - core properties (name, dependsOn, os, distro, when). Plugins never return these.
+ *   - core properties (name, dependsOn, os, distro, target, when). Plugins never return these.
  *   - values that contain a variable: `${{ var }}` (codify variables), `${{ secrets.user.NAME }}` (saved variables and
  *     secrets), `${type.name}` (resource references) and
  *     `$ENV_VAR` / `${ENV_VAR}` (environment variables). The plugin returns the resolved value instead.
@@ -10,7 +10,7 @@
  */
 
 // Keys of a resource declaration that belong to Codify and not to the plugin. Plugins never return them on import.
-export const CORE_PROPERTY_KEYS = ['name', 'dependsOn', 'os', 'distro', 'when'] as const;
+export const CORE_PROPERTY_KEYS = ['name', 'dependsOn', 'os', 'distro', 'target', 'when'] as const;
 
 const VARIABLE_PATTERNS = [
   /\$\{\{\s*[\w\-]+\s*\}\}/u, // ${{ variable }}
