@@ -303,8 +303,12 @@ project's resources of its `providers` types. The plugin answers what is already
   ones under "Already installed". `-o json` adds `resolvedFor` to the resources, `codify_plan` adds `resolvedFor` and
   `alreadyInstalled`.
 - Destroy (`DestroyOrchestrator`) resolves with `intent: 'destroy'`: the plugin answers the resources holding what it
-  matches (Node 22 in nvm and in mise). Resources added that way only lose those items (`toItemRemovals`, an item
-  removal with `destroy.itemParameters` emptied); the installers are never removed.
+  matches (Node 22 in nvm and in mise) and `choices` (every version installed in every provider, schemas 2.6) and
+  `unmanaged` (a Node on PATH no provider has). `chooseVirtualDestroy` (`src/orchestrators/virtual-destroy-choices.ts`)
+  lists the choices with `promptDestroyItems` (what the config matches selected, unmanaged ones as notes); `-y` and
+  reporters that can't ask take what the config matches and fail when that is nothing. Resources added that way only
+  lose those items (`toItemRemovals`, an item removal with `destroy.itemParameters` emptied); the installers are never
+  removed.
 - `codify refresh` and `codify import node` report what is on the machine (plugin-core's `VirtualResource.current`: for
   node the version on PATH, `20` becomes `24`). Automatic imports (init, import all, `codify_inspect`) and the uninstall
   scan skip virtual types (`removeSupersededTypes`): their providers already import that state.

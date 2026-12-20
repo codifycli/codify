@@ -178,6 +178,22 @@ describe('VirtualResourceResolver', () => {
     expect(destroyProject.resourceConfigs.map((r) => [r.id, r.parameters])).toEqual([['fnm', { nodeVersions: [] }]]);
   });
 
+  it('lets the user choose from what a destroy offers', async () => {
+    const p = project({ type: 'node' });
+    const choices = [{ resource: { core: { type: 'fnm' }, parameters: {} }, parameter: 'nodeVersions', items: [{ value: '20.1.0', selected: false }] }];
+    const seen: unknown[] = [];
+
+    await VirtualResourceResolver.resolve(p, pluginManager(() => ({ choices })), definitions, 'destroy', {
+      async choose(virtual, response) {
+        seen.push([virtual.id, response.choices]);
+        return [{ core: { type: 'fnm' }, parameters: { nodeVersions: ['20.1.0'] } }];
+      },
+    });
+
+    expect(seen).toEqual([['node', choices]]);
+    expect(p.resourceConfigs.map((r) => [r.id, r.parameters])).toEqual([['fnm', { nodeVersions: ['20.1.0'] }]]);
+  });
+
   it('does nothing without virtual resources', async () => {
     const calls: ResolveCall[] = [];
     const p = project({ type: 'curl' }, { type: 'nvm' });
