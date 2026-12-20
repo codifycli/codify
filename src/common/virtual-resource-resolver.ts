@@ -1,4 +1,6 @@
 import { type Project } from '../entities/project.js';
+import { type ResolveResponseData } from '@codifycli/schemas';
+
 import { ResourceConfig } from '../entities/resource-config.js';
 import { ctx } from '../events/context.js';
 import { type PluginManager, type ResourceDefinitionMap } from '../plugins/plugin-manager.js';
@@ -31,6 +33,7 @@ export const VirtualResourceResolver = {
     pluginManager: PluginManager,
     resourceDefinitions: ResourceDefinitionMap,
     intent: 'apply' | 'destroy',
+    options: { choose?: ChooseFromResolution } = {},
   ): Promise<string[]> {
     const warnings: string[] = [];
 
@@ -42,7 +45,7 @@ export const VirtualResourceResolver = {
 
       // One at a time: a resource added for one can be merged into by the next (two templates both needing node)
       for (const resource of virtual) {
-        warnings.push(...await resolveOne(project, pluginManager, resourceDefinitions, resource, intent));
+        warnings.push(...await resolveOne(project, pluginManager, resourceDefinitions, resource, intent, options.choose));
       }
 
       if (intent === 'apply') {
@@ -88,16 +91,26 @@ export const VirtualResourceResolver = {
   },
 };
 
+/**
+ * Destroy only: the user picks what to remove from the resolve response's `choices`. Returns the resources to remove
+ * (the response's `resources` are what the config matches). Throws to stop the destroy.
+ */
+export type ChooseFromResolution = (virtual: ResourceConfig, response: ResolveResponseData) => Promise<ResolveResponseData['resources']>;
+
 async function resolveOne(
   project: Project,
   pluginManager: PluginManager,
   resourceDefinitions: ResourceDefinitionMap,
   virtual: ResourceConfig,
   intent: 'apply' | 'destroy',
+  choose?: ChooseFromResolution,
 ): Promise<string[]> {
   const providers = resourceDefinitions.get(virtual.type)?.providers ?? [];
   const others = () => project.resourceConfigs.filter((r) => r !== virtual);
-  const response = await pluginManager.resolve(virtual, intent, others().filter((r) => providers.includes(r.type)));
+  const resolved = await pluginManager.resolve(virtual, intent, others().filter((r) => providers.includes(r.type)));
+  const response = intent === 'destroy' && choose && (resolved.choices?.length ?? 0) > 0
+    ? { ...resolved, resources: await choose(virtual, resolved) }
+    : resolved;
 
   const warnings = [...response.notes ?? []];
   const added: ResourceConfig[] = [];

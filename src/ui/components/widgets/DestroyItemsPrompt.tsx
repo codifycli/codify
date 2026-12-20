@@ -3,6 +3,7 @@ import React from 'react';
 
 import { type DestroyItemsRequest, type DestroyItemsSelection, destroyResourceLabel } from '../../../orchestrators/destroy-items.js';
 import { MultiSelect } from '../multi-select/MultiSelect.js';
+import { MUTED } from '../../theme.js';
 
 const RESOURCE_ITSELF = '__resource__';
 /** Title, help text, blank line, the reporter's top margin and a spare row (the list counts its own lines and hints) */
@@ -18,7 +19,7 @@ export function DestroyItemsPrompt(props: {
   // The parameter only tells items apart when there are several (formulae and casks)
   const showParameter = new Set(request.items.map((i) => i.parameter)).size > 1;
   const items = request.items.map((item, idx) => ({
-    description: showParameter ? item.parameter : undefined,
+    description: item.description ?? (showParameter ? item.parameter : undefined),
     label: item.label,
     value: String(idx),
   }));
@@ -33,11 +34,12 @@ export function DestroyItemsPrompt(props: {
           ? 'The items in your config are selected. Selecting nothing keeps everything.'
           : 'Selecting nothing keeps everything.'}
       </Text>
+      {(request.notes ?? []).map((note) => <Text key={note} {...MUTED}>{note}</Text>)}
       <Text> </Text>
       <MultiSelect
         defaultSelected={items.filter((_, idx) => request.items[idx].declared)}
         items={allItems}
-        reservedRows={CHROME_LINES}
+        reservedRows={CHROME_LINES + (request.notes?.length ?? 0)}
         onSubmit={(result) => {
           const values = new Set(result.map((r) => r.value));
           onSubmit({
