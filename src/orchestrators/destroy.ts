@@ -7,6 +7,7 @@ import { ResourceInfo } from '../entities/resource-info.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { CodifySourceType, sourceTemplates } from '../parser/entities.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import { VirtualResourceResolver } from '../common/virtual-resource-resolver.js';
 import { DestroyItemSelector, keepNeverDestroyed } from './destroy-items.js';
 import { UninstallScan } from './uninstall-scan.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
@@ -209,16 +210,20 @@ export class DestroyOrchestrator {
     const { project, pluginManager, resourceDefinitions } = initializeResult;
     const resourcesToDestroy = await DestroyOrchestrator.specificResources(typeIds, reporter, initializeResult);
 
-    const destroyProject = new Project(
+    const toDestroy = new Project(
       null,
       resourcesToDestroy,
       project.codifyFiles
-    ).toDestroyProject();
+    );
+    const resolveWarnings = await VirtualResourceResolver.resolve(toDestroy, pluginManager, resourceDefinitions, 'destroy');
+    const destroyProject = toDestroy.toDestroyProject();
+    const itemWarnings = VirtualResourceResolver.toItemRemovals(destroyProject, resourceDefinitions);
 
     destroyProject.resolveDependenciesAndCalculateEvalOrder(resourceDefinitions);
     const plan = await ctx.subprocess(ProcessName.PLAN, () =>
       pluginManager.plan(destroyProject)
     )
+    plan.warnings.push(...resolveWarnings, ...itemWarnings);
 
     return { plan, destroyProject };
   }
@@ -263,12 +268,16 @@ export class DestroyOrchestrator {
     const toDestroy = additionalResources.length > 0
       ? Object.assign(new Project(project.projectConfig, [...project.resourceConfigs, ...additionalResources], project.codifyFiles, project.sourceMaps), { source: project.source })
       : project;
+    // Ex: node becomes the Node versions it matches in nvm, fnm or mise (never the version managers themselves)
+    const resolveWarnings = await VirtualResourceResolver.resolve(toDestroy, pluginManager, resourceDefinitions, 'destroy');
     const destroyProject = toDestroy.toDestroyProject();
+    const itemWarnings = VirtualResourceResolver.toItemRemovals(destroyProject, resourceDefinitions);
     destroyProject.resolveDependenciesAndCalculateEvalOrder(resourceDefinitions);
 
     const plan = await ctx.subprocess(ProcessName.PLAN, () =>
       pluginManager.plan(destroyProject)
     )
+    plan.warnings.push(...resolveWarnings, ...itemWarnings);
 
     return { plan, destroyProject };
   }

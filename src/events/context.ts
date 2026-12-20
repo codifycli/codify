@@ -61,6 +61,7 @@ export enum SubProcessName {
   IMPORT_RESOURCE = 'import_resource',
   FIND_EXISTING_RESOURCES = 'find_existing_resources',
   SCAN_SYSTEM = 'scan_system',
+  RESOLVE_VIRTUAL_RESOURCES = 'resolve_virtual_resources',
   TEST_INITIALIZE_AND_VALIDATE = 'test_initialize_and_validate',
   TEST_CHECKING_VM_INSTALLED = 'test_checking_vm_installed',
   TEST_STARTING_VM = 'test_starting_vm',

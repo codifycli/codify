@@ -85,6 +85,7 @@ const ProgressLabelMapping = {
   [SubProcessName.IMPORT_RESOURCE]: 'Importing resource',
   [SubProcessName.FIND_EXISTING_RESOURCES]: 'Finding existing resources',
   [SubProcessName.SCAN_SYSTEM]: 'Scanning this machine',
+  [SubProcessName.RESOLVE_VIRTUAL_RESOURCES]: 'Checking what is already installed',
   [SubProcessName.TEST_INITIALIZE_AND_VALIDATE]: 'Initializing and validating your configs',
   [SubProcessName.TEST_CHECKING_VM_INSTALLED]: 'Checking if VM is installed',
   [SubProcessName.TEST_STARTING_VM]: 'Starting VM',

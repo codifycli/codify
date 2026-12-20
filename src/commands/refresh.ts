@@ -56,8 +56,8 @@ For more information, visit: https://codifycli.com/docs/commands/refresh`;
       ? (await fs.readdir(process.cwd())).filter((name) => !name.startsWith('.')).join(' ')
       : ''
 
-    return combinedArgs
-      .replaceAll(zshStarExpansion, '*')
+    // Only zsh expands *: replaceAll with an empty string would put a * between every character (bash, fish)
+    return (zshStarExpansion ? combinedArgs.replaceAll(zshStarExpansion, '*') : combinedArgs)
       .split(' ')
   }
 }
