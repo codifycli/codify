@@ -52,7 +52,14 @@ Needs dpkg-deb and gpg, so it runs on Linux:
 node scripts/apt-repo.ts --version 2.1.1 --sha abc1234 --out .build/apt --gpg-key <key id>
 ```
 
-Users add the key and the repository once:
+Users set it up with one line, `apt-setup.sh` (uploaded to `apt/setup.sh` by the same job, with every stable release):
+
+```bash
+wget -qO- https://releases.codifycli.com/apt/setup.sh | sudo bash
+```
+
+It adds the key and the source, updates only the Codify source (another broken repository doesn't stop it) and installs
+the package. Running it again is safe. The steps by hand:
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings

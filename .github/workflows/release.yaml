@@ -414,6 +414,9 @@ jobs:
           aws s3 cp "${endpoint[@]}" --recursive --only-show-errors dists "$bucket/dists" --cache-control no-cache \
             --exclude '*' --include '*/Packages' --include '*/Packages.gz'
           aws s3 cp "${endpoint[@]}" --only-show-errors --cache-control no-cache codify.gpg "$bucket/codify.gpg"
+          # The one-line setup (wget -qO- .../apt/setup.sh | sudo bash), kept in step with the repository
+          aws s3 cp "${endpoint[@]}" --only-show-errors --cache-control no-cache --content-type text/x-sh \
+            ../../scripts/apt-setup.sh "$bucket/setup.sh"
           for file in Release Release.gpg InRelease; do
             aws s3 cp "${endpoint[@]}" --only-show-errors --cache-control no-cache "dists/stable/$file" "$bucket/dists/stable/$file"
           done
