@@ -5,20 +5,22 @@ import path from 'node:path';
 
 import { OS } from '@codifycli/schemas';
 
+import { windowsVersion } from '../utils/os-utils.js';
+
 /**
  * What the agent knows about the machine without asking: sent in every chat request (`machine` in the body) and added
  * to the agent's instructions, so it doesn't ask which OS the user runs or look it up with a tool.
  */
 export interface MachineInfo {
-  /** 'macOS' or 'linux' (the values of a resource's `os` field) */
+  /** 'macOS', 'linux' or 'windows' (the values of a resource's `os` field) */
   os: string;
-  /** macOS version (15.1) or the Linux distribution's name and version (Ubuntu 24.04.1 LTS) */
+  /** macOS version (15.1), the Linux distribution's name and version (Ubuntu 24.04.1 LTS) or Windows 11 (10.0.22631) */
   version?: string;
   /** Linux distribution id from os-release (ubuntu, fedora, ...) */
   distro?: string;
   /** arm64 or x64 */
   arch: string;
-  /** The user's login shell (zsh, bash, fish, ...) */
+  /** The user's login shell (zsh, bash, fish, ...), powershell on Windows (where Codify runs commands) */
   shell?: string;
 }
 
@@ -38,6 +40,11 @@ export async function readMachineInfo(): Promise<MachineInfo> {
   if (type === OS.Darwin) {
     const version = await macOSVersion();
     return { os: 'macOS', ...(version ? { version } : {}), ...base };
+  }
+
+  if (type === OS.Windows) {
+    const { name, release } = windowsVersion();
+    return { os: 'windows', version: `${name} (${release})`, arch: os.arch(), shell: 'powershell' };
   }
 
   if (type === OS.Linux) {

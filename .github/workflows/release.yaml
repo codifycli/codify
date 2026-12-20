@@ -9,6 +9,10 @@
 # Promoting to stable also updates the Homebrew formula in codifycli/homebrew-tap (homebrew input, scripts/homebrew-formula.ts),
 # with the HOMEBREW_TAP_TOKEN deploy secret (a token that can push to that repository), and the apt repository at
 # releases.codifycli.com/apt (apt input, scripts/apt-repo.ts), signed with its own key (APT_GPG_* deploy secrets).
+# The windows input also builds the Windows CLI (off until the Azure Trusted Signing deploy secrets exist): the launcher
+# (windows/launcher) is built and signed on a Windows runner, the win32-x64 and win32-arm64 tarballs are packed with it,
+# uploaded and promoted next to the others, and promoting to stable updates the winget package (winget input,
+# scripts/winget-package.sh, WINGET_GITHUB_TOKEN deploy secret).
 #
 # Secrets come from the DEPLOY_SECRETS repository secret, set with codify-infrastructure/scripts/deploy-secrets/sync.mjs
 # (see its README).
@@ -54,6 +58,14 @@ on:
         description: 'Also upload the core resources (project, template, variable, notice) to the registry'
         type: boolean
         default: false
+      windows:
+        description: 'Also build, sign and release the Windows CLI (needs the AZURE_* deploy secrets)'
+        type: boolean
+        default: false
+      winget:
+        description: 'Update the winget package when promoting the Windows CLI to stable'
+        type: boolean
+        default: true
 
 concurrency:
   group: release
@@ -452,3 +464,180 @@ jobs:
           else
             npm run upload:core-resources
           fi
+
+  # The Windows launcher (windows/launcher), signed with Azure Trusted Signing. Only signing needs Windows.
+  windows-launcher:
+    name: Windows launcher
+    if: ${{ inputs.windows }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: windows/launcher/go.mod
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Test and build
+        shell: bash
+        run: |
+          (cd windows/launcher && go test ./...)
+          windows/launcher/build.sh
+
+      - name: Load the signing credentials
+        shell: bash
+        run: |
+          node .github/scripts/deploy-secrets.mjs env \
+            AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET \
+            AZURE_TRUSTED_SIGNING_ENDPOINT AZURE_TRUSTED_SIGNING_ACCOUNT AZURE_CERTIFICATE_PROFILE
+
+      - name: Sign
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
+          azure-client-id: ${{ env.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ env.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ env.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_CERTIFICATE_PROFILE }}
+          files-folder: ${{ github.workspace }}\windows\launcher\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Check the signatures
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem windows/launcher/dist/*.exe) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            if ($signature.Status -ne 'Valid') { throw "$($file.Name) isn't signed: $($signature.StatusMessage)" }
+            Write-Host "$($file.Name): $($signature.SignerCertificate.Subject)"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-launcher
+          path: windows/launcher/dist/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # Packs the Windows tarballs with the signed launcher (oclif cross-packs them: it downloads Node's Windows build and
+  # unpacks it with 7z), uploads and promotes them like the release job does for the others
+  windows:
+    name: Windows tarballs ${{ needs.release.outputs.version }}
+    needs: [release, windows-launcher]
+    if: ${{ inputs.windows }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA: ${{ needs.release.outputs.sha }}
+      PKG_TARGETS: win32-x64,win32-arm64
+      CODIFY_REQUIRE_LAUNCHER: '1'
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Install 7z
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full zip
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-launcher
+          path: windows/launcher/dist
+
+      - name: Set the version
+        run: |
+          npm version "$VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
+          if [ "$(git rev-parse --short HEAD)" != "$SHA" ]; then
+            echo "::error::This job checked out $(git rev-parse --short HEAD), the release job $SHA."
+            exit 1
+          fi
+
+      - name: Load the bucket credentials
+        run: |
+          node .github/scripts/deploy-secrets.mjs env \
+            AWS_ACCESS_KEY_ID=RELEASES_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=RELEASES_S3_SECRET_ACCESS_KEY \
+            'AWS_S3_ENDPOINT=RELEASES_S3_ENDPOINT?' 'AWS_REGION=RELEASES_S3_REGION?'
+
+      - name: Build
+        run: npm run pkg
+
+      - name: Upload
+        run: npm run upload
+
+      - name: Promote to ${{ inputs.channel }}
+        if: ${{ inputs.channel != 'none' }}
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          ./node_modules/.bin/oclif promote -r .build --version "$VERSION" --sha "$SHA" --channel "$CHANNEL" \
+            --targets "$PKG_TARGETS" --xz
+          echo "Promoted the Windows CLI to \`$CHANNEL\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the winget packages
+        if: ${{ inputs.channel == 'stable' && inputs.winget }}
+        run: |
+          scripts/winget-package.sh "$VERSION" "$SHA" .build/winget
+          bucket="s3://$(node -p "require('./package.json').oclif.update.s3.bucket")/winget/$VERSION"
+          endpoint=()
+          [ -n "${AWS_S3_ENDPOINT:-}" ] && endpoint=(--endpoint-url "$AWS_S3_ENDPOINT")
+          export AWS_REGION="${AWS_REGION:-$([ -n "${AWS_S3_ENDPOINT:-}" ] && echo auto || echo us-east-1)}"
+          aws s3 cp "${endpoint[@]}" --recursive --only-show-errors .build/winget "$bucket"
+
+  # Like the Homebrew job: a pull request to microsoft/winget-pkgs with the new version (wingetcreate). The package must
+  # exist there first: submit its first version by hand with `wingetcreate new`.
+  winget:
+    name: winget package ${{ needs.release.outputs.version }}
+    needs: [release, windows]
+    if: ${{ inputs.windows && inputs.winget && inputs.channel == 'stable' }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    env:
+      DEPLOY_SECRETS: ${{ secrets.DEPLOY_SECRETS }}
+      VERSION: ${{ needs.release.outputs.version }}
+      WINGET_PACKAGE_ID: CodifyCLI.Codify
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Load the winget token
+        shell: bash
+        run: node .github/scripts/deploy-secrets.mjs env WINGET_GITHUB_TOKEN
+
+      - name: Submit the new version
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -UseBasicParsing https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          $base = "https://releases.codifycli.com/winget/$env:VERSION"
+          .\wingetcreate.exe update $env:WINGET_PACKAGE_ID --version $env:VERSION `
+            --urls "$base/codify-v$env:VERSION-win32-x64.zip|x64" "$base/codify-v$env:VERSION-win32-arm64.zip|arm64" `
+            --submit --token $env:WINGET_GITHUB_TOKEN
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate exited with $LASTEXITCODE" }
+          "Submitted $env:WINGET_PACKAGE_ID $env:VERSION to microsoft/winget-pkgs" >> $env:GITHUB_STEP_SUMMARY

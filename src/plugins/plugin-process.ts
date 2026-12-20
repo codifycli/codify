@@ -18,6 +18,7 @@ import path from 'node:path';
 
 import { Event, ctx } from '../events/context.js';
 import { ajv } from '../utils/ajv.js';
+import { killProcessTree } from '../utils/register-kill-listeners.js';
 import { CODIFY_SHELL_ENV } from '../utils/shell-env.js';
 import {
   COMMAND_FINISHED_MESSAGE_CMD,
@@ -258,7 +259,8 @@ export class PluginProcess {
   }
 
   kill() {
-    this.process.kill(9)
+    // Windows: the plugin's shells and commands too (they don't end with it there)
+    killProcessTree(this.process, 9)
   }
 }
 

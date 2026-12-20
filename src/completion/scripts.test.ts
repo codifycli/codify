@@ -1,7 +1,12 @@
 import type { Command } from '@oclif/core';
 import { describe, expect, it } from 'vitest';
 
-import { bashScript, completionModel, fishScript, scriptVersion, zshScript } from './scripts.js';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { bashScript, completionModel, fishScript, powershellScript, scriptVersion, zshScript } from './scripts.js';
 
 const flag = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: 'boolean', summary: `The ${name} flag`, ...extra });
 
@@ -80,6 +85,32 @@ describe('scripts', () => {
     expect(script).toContain(`complete -c codify -n '__fish_seen_subcommand_from install' -s o -l output -x -a 'plain default json' -d 'The output flag'`);
     expect(script).toContain(`-a '(cat \\'${LISTS.resources}\\' \\'${LISTS.templates}\\' 2>/dev/null)'`);
     expect(script).toContain(`complete -c codify -n '__fish_seen_subcommand_from apply' -F`);
+  });
+
+  it('powershell: a native completer with the commands, flags, options and the lists', () => {
+    const script = powershellScript(model, LISTS, '2.0.0');
+    expect(scriptVersion(script)).toBe('2.0.0');
+    expect(script).toContain("Register-ArgumentCompleter -Native -CommandName 'codify', 'codify.exe'");
+    expect(script).toContain("@{ Name = 'install'; Description = 'Install tools, apps, settings and templates.'; Kind = 'targets'");
+    expect(script).toContain("@{ Names = @('--output', '-o'); Description = 'The output flag'; Options = @('plain', 'default', 'json'); TakesValue = $true }");
+    // Single quotes are doubled in PowerShell strings
+    expect(script).toContain("Description = 'Change how Codify asks, it''s handy'");
+    expect(script).toContain(`Resources = '${LISTS.resources}'`);
+  });
+
+  it.runIf(process.platform === 'win32')('powershell: Windows PowerShell completes commands, flags and options with it', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'codify-completion-'));
+    try {
+      const file = path.join(dir, 'codify.ps1');
+      writeFileSync(file, powershellScript(model, LISTS, '2.0.0'));
+      const complete = (input: string) => `(TabExpansion2 -inputScript '${input}' -cursorColumn ${input.length}).CompletionMatches | ForEach-Object { $_.CompletionText }`;
+      const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        `. '${file}'; ${complete('codify ins')}; '--'; ${complete('codify install --o')}; '--'; ${complete('codify install --output ')}; '--'; ${complete('codify settings ')}`,
+      ]).toString();
+      expect(output.split(/\r?\n/).filter(Boolean)).toEqual(['install', '--', '--output', '--', 'plain', 'default', 'json', '--', 'get', 'set']);
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
   });
 
   it('scriptVersion is undefined for a file Codify did not write', () => {

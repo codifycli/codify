@@ -11,9 +11,10 @@ import { ctx } from '../events/context.js';
 import { OsUtils } from './os-utils.js';
 import { CODIFY_SHELL_ENV } from './shell-env.js';
 import { StartupOutputFilter, startupMarker } from './startup-output.js';
-import { Shell, ShellUtils } from './shell.js';
+import { encodePowerShell, POWERSHELL, POWERSHELL_ARGS, Shell, ShellUtils } from './shell.js';
 import { SudoUtils } from './sudo.js';
 import { VerbosityLevel } from './verbosity-level.js';
+import { spawnElevated } from './windows-elevation.js';
 
 export interface SpawnResult {
   status: SpawnStatus;
@@ -45,6 +46,12 @@ export async function spawn(cmd: string, options?: SpawnOptions, pluginName?: st
 export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?: string, password?: string): Promise<SpawnResult> {
   // No password is needed when the CLI runs as root or sudo doesn't ask for one. An empty password is a password.
   const needsRoot = Boolean(options?.requiresRoot || options?.requiresSudoAskpass);
+  const windows = OsUtils.isWindows();
+  // Windows has no sudo: root commands go to the elevated helper (src/utils/windows-elevation.ts)
+  if (needsRoot && windows) {
+    return spawnElevated(cmd, options);
+  }
+
   if (needsRoot && password === undefined && !(await SudoUtils.isPasswordless())) {
     throw new Error('Password must be specified!');
   }
@@ -88,9 +95,10 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
       // zsh autocorrect prompts (e.g. "zsh: correct 'config' to '.config' [nyae]?") will hang
       // the pty waiting for interactive input. Can't be disabled via env var; must unset the options explicitly.
       const disableAutocorrect = ShellUtils.getShell() === Shell.ZSH ? 'unsetopt CORRECT CORRECT_ALL 2>/dev/null; ' : '';
-      // What the shells print before the marker (rc files, sudo's prompt) isn't the command's output: dropped below
-      const startup = startupMarker();
-      const markedCmd = `${disableAutocorrect}${startup.command} ${cmd}`;
+      // What the shells print before the marker (rc files, sudo's prompt) isn't the command's output: dropped below.
+      // Unix only: PowerShell starts without a profile on Windows, so nothing comes before the command's output.
+      const startup = windows ? undefined : startupMarker();
+      const markedCmd = `${disableAutocorrect}${startup?.command ?? ''} ${cmd}`;
       const shellCommand = `${ShellUtils.getDefaultShell()} ${options?.interactive ? '-i' : ''} -c "${markedCmd.replaceAll('"', '\\"')}"`;
       const command = !options?.requiresRoot || SudoUtils.isRoot()
         // Already root: run it directly (sudo may not be installed, ex: containers)
@@ -99,10 +107,13 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
           // Passwordless sudo (checked above): -n fails instead of prompting if that ever changes
           ? `sudo -n -E ${shellCommand}`
           : `sudo -k >/dev/null 2>&1; sudo -S <<< "${password}" -E ${shellCommand}`;
-      const args = options?.interactive ? ['-i', '-c', command] : ['-c', command]
+      const [file, args] = windows
+        // Windows PowerShell 5.1, encoded so the command is never re-parsed by the console's command line rules
+        ? [POWERSHELL, [...POWERSHELL_ARGS, '-EncodedCommand', encodePowerShell(cmd)]]
+        : [ShellUtils.getDefaultShell(), options?.interactive ? ['-i', '-c', command] : ['-c', command]];
 
       // Run the command in a pty for interactivity
-      const mPty = pty.spawn(ShellUtils.getDefaultShell(), args, {
+      const mPty = pty.spawn(file, args, {
         ...options,
         cols: initialCols,
         rows: initialRows,
@@ -126,7 +137,7 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
         });
       }
 
-      const startupFilter = new StartupOutputFilter(startup.marker);
+      const startupFilter = startup ? new StartupOutputFilter(startup.marker) : undefined;
       const onOutput = (data: string) => {
         if (options?.stdin) {
           // Write directly — ctx.log appends '\n' to every chunk which breaks
@@ -143,7 +154,7 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
       };
 
       mPty.onData((data) => {
-        const commandOutput = startupFilter.push(data.toString());
+        const commandOutput = startupFilter ? startupFilter.push(data.toString()) : data.toString();
         if (commandOutput !== '') onOutput(commandOutput);
       })
 
@@ -166,7 +177,7 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
       mPty.onExit((exit) => {
         exited = true;
         // The marker never came (the shell exited while starting): keep everything
-        const heldBack = startupFilter.finish();
+        const heldBack = startupFilter?.finish();
         if (heldBack) onOutput(heldBack);
 
         // node-pty reports exitCode 0 for a command killed by a signal (ex: stopped by the user): use the shell's 128 + n
@@ -183,7 +194,8 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
         resolve({
           status: result.exitCode === 0 ? SpawnStatus.SUCCESS : SpawnStatus.ERROR,
           exitCode: result.exitCode,
-          data: stripAnsi(output.join('\n').trim()),
+          // ConPTY splits its escape sequences (the window title, cursor moves) between chunks: joined as they came
+          data: stripAnsi((windows ? output.join('') : output.join('\n')).trim()),
         })
       });
 
@@ -207,10 +219,17 @@ export async function spawnSafe(cmd: string, options?: SpawnOptions, pluginName?
 
 /**
  * Stops a command running in a pty like Ctrl+C would (SIGINT to its foreground process group), then hangs up and
- * kills it if it is still running.
+ * kills it if it is still running. Windows has no signals: node-pty's kill() ends the console's processes there.
  */
-export function stopPtyCommand(mPty: Pick<pty.IPty, 'kill' | 'write'>, hasExited: () => boolean): void {
+export function stopPtyCommand(mPty: Pick<pty.IPty, 'kill' | 'write'>, hasExited: () => boolean, platform = process.platform): void {
   mPty.write('\u0003');
+
+  if (platform === 'win32') {
+    setTimeout(() => {
+      if (!hasExited()) mPty.kill();
+    }, 2000).unref();
+    return;
+  }
 
   setTimeout(() => {
     if (!hasExited()) mPty.kill('SIGHUP');

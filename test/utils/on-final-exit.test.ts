@@ -30,7 +30,8 @@ async function runApp(ending: string): Promise<string> {
 
 // A plain process.on('exit') listener can't be tested the same way: whether Ink's final render erases or reorders its
 // text depends on a render being pending at exit, so the result depends on timing.
-describe('onFinalExit', () => {
+// Windows: the fixture is started through node_modules/.bin/tsx, a shell script there
+describe.skipIf(process.platform === 'win32')('onFinalExit', () => {
   it('writes after the final render of a mounted Ink app', async () => {
     const screen = await runApp('exit');
     expect(screen).toMatch(/^render \d+\nline 2\nline 3\n\nEXIT MESSAGE$/);

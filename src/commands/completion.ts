@@ -21,9 +21,9 @@ import { chalk } from '../ui/palette.js';
 export default class CompletionCommand extends Command {
   static summary = 'Turn on Tab completion for codify commands, resource types and templates.';
 
-  static description = `Completes codify commands and flags in zsh, bash and fish, and resource types and template names after install, uninstall and run. Pressing Tab only reads local files, so it's instant.
+  static description = `Completes codify commands and flags in zsh, bash, fish and PowerShell, and resource types and template names after install, uninstall and run. Pressing Tab only reads local files, so it's instant.
 
-The --install flag writes a completion script for your shell (for zsh it also adds 2 lines to ~/.zshrc) and saves the lists of resource types and templates in ~/.cache/codify/completions. Codify refreshes them in the background once a day. The --uninstall flag removes all of it, and codify settings has the same buttons.
+The --install flag writes a completion script for your shell (for zsh it also adds 2 lines to ~/.zshrc, for PowerShell a line to your profile) and saves the lists of resource types and templates in ~/.cache/codify/completions. Codify refreshes them in the background once a day. The --uninstall flag removes all of it, and codify settings has the same buttons.
 
 For more information, visit: https://codifycli.com/docs/commands/completion`;
 
@@ -32,7 +32,7 @@ For more information, visit: https://codifycli.com/docs/commands/completion`;
     install: Flags.boolean({ description: 'Install Tab completion for your shell.', exclusive: ['uninstall', 'refresh'] }),
     quiet: Flags.boolean({ description: 'Print nothing (background refresh)', hidden: true }),
     refresh: Flags.boolean({ description: 'Fetch the latest resource types and templates now.', exclusive: ['install', 'uninstall'] }),
-    shell: Flags.string({ description: 'The shell to set up. Defaults to the shell you run codify from.', options: ['zsh', 'bash', 'fish'] }),
+    shell: Flags.string({ description: 'The shell to set up. Defaults to the shell you run codify from.', options: ['zsh', 'bash', 'fish', 'powershell'] }),
     uninstall: Flags.boolean({ description: 'Remove Tab completion for your shell.', exclusive: ['install', 'refresh'] }),
   };
 
@@ -61,7 +61,7 @@ For more information, visit: https://codifycli.com/docs/commands/completion`;
     const name = flags.shell ?? (flags.ask ? loginShellName() : await currentShellName());
     const shell = completionShell(name);
     if (!shell) {
-      this.log(`Codify can add Tab completion to zsh, bash and fish${name ? `, not ${name}` : ''}. Run codify completion --install --shell <shell> to set one of them up.`);
+      this.log(`Codify can add Tab completion to zsh, bash, fish and PowerShell${name ? `, not ${name}` : ''}. Run codify completion --install --shell <shell> to set one of them up.`);
       return;
     }
 
@@ -92,6 +92,10 @@ For more information, visit: https://codifycli.com/docs/commands/completion`;
       if (change.startsWith('Added to') && result.rcLines) {
         for (const line of result.rcLines) this.log(`    ${chalk.dim(line)}`);
       }
+    }
+
+    if (result.warning) {
+      this.log(chalk.yellow(result.warning));
     }
 
     if (result.lists) {

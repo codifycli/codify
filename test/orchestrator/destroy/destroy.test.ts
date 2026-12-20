@@ -57,7 +57,9 @@ vi.mock('../../../src/plugins/plugin.js', async () => {
   return { Plugin: MockPlugin };
 })
 
-describe('Destroy orchestrator tests', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('Destroy orchestrator tests', () => {
   it('Can destroy a resource', async () => {
     const reporter = new MockReporter({
       validatePlan(plan: Plan) {

@@ -37,7 +37,8 @@ describe('runCommandTool', () => {
     expect(result.output).toContain('approved');
   });
 
-  it('asks for approval and a password before sudo, and stops without a password', async () => {
+  // sudo is Unix: Windows refuses commands as administrator (command-policy.test)
+  it.skipIf(process.platform === 'win32')('asks for approval and a password before sudo, and stops without a password', async () => {
     vi.spyOn(SudoUtils, 'isPasswordless').mockResolvedValueOnce(false);
     const h = host({ requestApproval: vi.fn(async () => true) });
     const result = await runCommandTool({ command: 'sudo ls /' }, h);
@@ -46,7 +47,7 @@ describe('runCommandTool', () => {
     expect(result.declined).toMatch(/password/);
   });
 
-  it('does not ask for a password when sudo needs none (root, NOPASSWD)', async () => {
+  it.skipIf(process.platform === 'win32')('does not ask for a password when sudo needs none (root, NOPASSWD)', async () => {
     vi.spyOn(SudoUtils, 'isPasswordless').mockResolvedValue(true);
     vi.spyOn(SudoUtils, 'isRoot').mockReturnValue(true);
     const h = host({ requestApproval: vi.fn(async () => true) });
@@ -58,7 +59,7 @@ describe('runCommandTool', () => {
     vi.restoreAllMocks();
   });
 
-  it('refuses sudo in the middle of a command without asking', async () => {
+  it.skipIf(process.platform === 'win32')('refuses sudo in the middle of a command without asking', async () => {
     const h = host();
     const result = await runCommandTool({ command: 'ls && sudo rm -rf /' }, h);
     expect(h.requestApproval).not.toHaveBeenCalled();
