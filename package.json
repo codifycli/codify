@@ -127,7 +127,7 @@
     "prepublishOnly": "npm run build && npm run build:npm",
     "postpublish": "npm run restore-npm"
   },
-  "version": "2.1.0",
+  "version": "2.1.1",
   "bugs": "https://github.com/codifycli/codify/issues",
   "keywords": [
     "oclif",
