@@ -12,7 +12,8 @@ import { killProcessTree } from './register-kill-listeners.js';
 import { encodePowerShell } from './shell.js';
 import { windowsKeepAwakeScript } from './sleep-inhibitor.js';
 import { spawnSafe, stopPtyCommand } from './spawn.js';
-import { ElevationNotSupportedError } from './windows-elevation.js';
+import { powerShellHelperRunner } from './elevated-commands.js';
+import { listenForHelper, runElevationHelper } from './elevation-protocol.js';
 
 describe('windowsVersion', () => {
   it('tells Windows 10 and 11 apart by the build number', () => {
@@ -130,7 +131,18 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
     expect(result.exitCode).toBe(3);
   });
 
-  it('refuses commands that need administrator rights until the elevated helper exists', async () => {
-    await expect(spawnSafe('Get-Date', { requiresRoot: true })).rejects.toBeInstanceOf(ElevationNotSupportedError);
+  it('runs the elevated helper\'s commands in PowerShell over a named pipe', async () => {
+    const pipePath = `\\\\.\\pipe\\codify-test-${process.pid}`;
+    const listener = listenForHelper(pipePath, 'secret', 10_000);
+    const helper = runElevationHelper(pipePath, 'secret', powerShellHelperRunner);
+    const connection = await listener.connection;
+
+    const output: string[] = [];
+    const run = connection.run('Write-Output "elevated $($PSVersionTable.PSVersion.Major)"; exit 4', {}, (data) => output.push(data));
+    await expect(run.result).resolves.toMatchObject({ exitCode: 4 });
+    expect(output.join('')).toContain('elevated 5');
+
+    connection.close();
+    await helper;
   });
 });

@@ -13,7 +13,8 @@ import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { Reporter, ReporterFactory, ReporterType } from '../ui/reporters/reporter.js';
 import { enableDebug, isDebugEnabled } from '../utils/debug.js';
 import { OsUtils } from '../utils/os-utils.js';
-import { spawnSafe } from '../utils/spawn.js';
+import { localCommandRunner } from '../utils/spawn.js';
+import type { CommandRunner } from '../plugins/plugin-process.js';
 import { SudoUtils } from '../utils/sudo.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { NothingSelectedError, PluginError, prettyPrintError, ShellValidationError } from './errors.js';
@@ -85,12 +86,18 @@ export abstract class BaseCommand extends Command {
       console.log(chalk.blue('Running Codify in secure mode. Sudo will be prompted every time'));
     }
 
-    ctx.on(Event.COMMAND_REQUEST, async (pluginName: string, data: CommandRequestData) => {
+    ctx.on(Event.COMMAND_REQUEST, async (pluginName: string, data: CommandRequestData, runner?: CommandRunner) => {
       let rawMode = false;
+      // Plugins in WSL (Windows hosts): the relay runs the command in the distro, with the password asked here
+      const commands = runner ?? localCommandRunner;
       try {
         let password = undefined;
-        // Nothing to ask when Codify runs as root or sudo doesn't need a password (spawnSafe runs it without one)
-        if ((data.options.requiresRoot || data.options.requiresSudoAskpass) && !(await SudoUtils.isPasswordless())) {
+        // Nothing to ask when Codify runs as root or sudo doesn't need a password (spawnSafe runs it without one).
+        // Windows hosts have no sudo password of their own: root commands there go to the elevated helper (UAC).
+        const needsPassword = (data.options.requiresRoot || data.options.requiresSudoAskpass)
+          && !(runner === undefined && OsUtils.isWindows())
+          && !(await commands.isPasswordless());
+        if (needsPassword) {
           if (askSudoEveryTime || cachedSudoPassword === null) {
             password = (await this.reporter.promptSudo(pluginName, data))
           } else {
@@ -104,7 +111,7 @@ export abstract class BaseCommand extends Command {
           await this.reporter.setRawMode();
         }
 
-        const result = await spawnSafe(data.command, data.options, pluginName, password)
+        const result = await commands.run(data.command, data.options, pluginName, password)
 
         // Take the terminal back before answering: the plugin goes on as soon as it has the answer, and its next request
         // (a sudo prompt) must not be shown while the terminal is still handed over, or be replaced by the progress
@@ -133,7 +140,8 @@ export abstract class BaseCommand extends Command {
     })
 
     ctx.on(Event.CODIFY_LOGIN_CREDENTIALS_REQUEST, async (pluginName: string) => {
-      if (pluginName !== 'default') {
+      // `default (Ubuntu)`: the default plugin running in WSL
+      if (pluginName.split(' ')[0] !== 'default') {
         throw new Error(`Only the default plugin can request Codify credentials. Instead received ${pluginName}`);
       }
 

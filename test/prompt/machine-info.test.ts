@@ -16,3 +16,21 @@ describe('machine info', () => {
     expect(info.os).toBe({ Darwin: 'macOS', Linux: 'linux', Windows_NT: 'windows' }[os.type()] ?? os.type());
   });
 });
+
+describe('WSL on Windows machines', () => {
+  it('says whether WSL has a distribution and which one Codify would use', async () => {
+    const { WslExe } = await import('../../src/wsl/wsl-exe.js');
+    const { wslInfo } = await import('../../src/prompt/machine-info.js');
+    try {
+      WslExe.use(async (args) => args[0] === '--list'
+        ? { code: 0, stderr: '', stdout: '  NAME   STATE   VERSION\n* docker-desktop  Running  2\n  Debian  Stopped  2\n' }
+        : { code: 0, stderr: '', stdout: args[1] === 'Debian' ? 'ID=debian\n__CODIFY_BASH__\n/bin/bash\n' : 'ID=docker\n__CODIFY_BASH__\n' });
+      await expect(wslInfo()).resolves.toEqual({ wslDistro: 'Debian', wslInstalled: true });
+
+      WslExe.use(async () => ({ code: 1, stderr: 'WSL is not installed', stdout: '' }));
+      await expect(wslInfo()).resolves.toEqual({ wslInstalled: false });
+    } finally {
+      WslExe.use(undefined);
+    }
+  });
+});

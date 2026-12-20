@@ -1,6 +1,7 @@
 import { ApplyNoteRequestData, CommandRequestData, CommandRequestResponseData } from '@codifycli/schemas';
 import { EventEmitter } from 'node:events';
 import { formatRunningCommand, type RunningCommand } from '../plugins/running-command.js';
+import type { CommandRunner } from '../plugins/plugin-process.js';
 import { Settings } from '../settings/settings.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
@@ -30,6 +31,8 @@ export enum Event {
   SLOW_RESOURCE = 'slow_resource',
   /** The last commands started during a plan (string[]), null when the plan finished */
   COMMAND_PREVIEW = 'command_preview',
+  /** A plugin asked for a restart of the machine before the apply goes on (pluginName, RebootRequest) */
+  REBOOT_REQUEST = 'reboot_request',
   /** Short status warnings shown to the user (ex: a resource apply that is taking a while) */
 }
 
@@ -62,6 +65,10 @@ export enum SubProcessName {
   FIND_EXISTING_RESOURCES = 'find_existing_resources',
   SCAN_SYSTEM = 'scan_system',
   RESOLVE_VIRTUAL_RESOURCES = 'resolve_virtual_resources',
+  /** Windows hosts: finding, installing or updating Codify in a WSL distro and starting its relay (additional name: the distro) */
+  SET_UP_WSL = 'set_up_wsl',
+  /** Windows hosts: picking the WSL distro */
+  FIND_WSL_DISTRO = 'find_wsl_distro',
   TEST_INITIALIZE_AND_VALIDATE = 'test_initialize_and_validate',
   TEST_CHECKING_VM_INSTALLED = 'test_checking_vm_installed',
   TEST_STARTING_VM = 'test_starting_vm',
@@ -190,8 +197,13 @@ export const ctx = new class {
     this.emitter.emit(Event.SUB_PROCESS_FINISH, name, additionalName, status);
   }
 
-  commandRequested(pluginName: string, data: CommandRequestData) {
-    this.emitter.emit(Event.COMMAND_REQUEST, pluginName, data);
+  /** `runner`: where to run the command when it isn't this machine (a plugin in WSL: the relay) */
+  commandRequested(pluginName: string, data: CommandRequestData, runner?: CommandRunner) {
+    this.emitter.emit(Event.COMMAND_REQUEST, pluginName, data, runner);
+  }
+
+  rebootRequested(pluginName: string, data: { reason?: string; resourceType?: string }) {
+    this.emitter.emit(Event.REBOOT_REQUEST, pluginName, data);
   }
 
   commandRequestCompleted(pluginName: string, data: CommandRequestResponseData) {

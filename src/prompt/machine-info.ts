@@ -6,6 +6,8 @@ import path from 'node:path';
 import { OS } from '@codifycli/schemas';
 
 import { windowsVersion } from '../utils/os-utils.js';
+import { selectDistro } from '../wsl/distro-selection.js';
+import { listDistros, probeDistro } from '../wsl/wsl-exe.js';
 
 /**
  * What the agent knows about the machine without asking: sent in every chat request (`machine` in the body) and added
@@ -22,6 +24,10 @@ export interface MachineInfo {
   arch: string;
   /** The user's login shell (zsh, bash, fish, ...), powershell on Windows (where Codify runs commands) */
   shell?: string;
+  /** Windows: whether WSL has a distribution */
+  wslInstalled?: boolean;
+  /** Windows: the WSL distribution Codify would use for Linux resources (src/wsl/distro-selection.ts), if one exists */
+  wslDistro?: string;
 }
 
 let cached: Promise<MachineInfo> | undefined;
@@ -44,7 +50,7 @@ export async function readMachineInfo(): Promise<MachineInfo> {
 
   if (type === OS.Windows) {
     const { name, release } = windowsVersion();
-    return { os: 'windows', version: `${name} (${release})`, arch: os.arch(), shell: 'powershell' };
+    return { os: 'windows', version: `${name} (${release})`, arch: os.arch(), shell: 'powershell', ...(await wslInfo()) };
   }
 
   if (type === OS.Linux) {
@@ -58,6 +64,20 @@ export async function readMachineInfo(): Promise<MachineInfo> {
   }
 
   return { os: type, ...base };
+}
+
+/** Windows: WSL and the distro Codify would pick. Bounded: probing a stopped distro starts it */
+export async function wslInfo(timeoutMs = 15_000): Promise<Pick<MachineInfo, 'wslDistro' | 'wslInstalled'>> {
+  const read = (async () => {
+    const distros = await listDistros();
+    if (distros.length === 0) return { wslInstalled: false };
+    const selection = await selectDistro({ distros, probe: probeDistro }).catch(() => undefined);
+    return { wslInstalled: true, ...(selection?.exists ? { wslDistro: selection.distro } : {}) };
+  })();
+  const timeout = new Promise<Pick<MachineInfo, 'wslDistro' | 'wslInstalled'>>((resolve) => {
+    setTimeout(() => resolve({}), timeoutMs).unref();
+  });
+  return Promise.race([read.catch(() => ({})), timeout]);
 }
 
 function macOSVersion(): Promise<string | undefined> {

@@ -154,7 +154,7 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
       expect(chat.body.memory).toEqual({ thread: 'thread-e2e', resource: 'anon-user' });
       expect(chat.body.messages).toHaveLength(1);
       expect(chat.body.machine).toMatchObject({ os: expect.any(String), arch: process.arch });
-      expect(chat.body.features).toEqual(['template-exclude']);
+      expect(chat.body.features).toEqual(['template-exclude', 'targets']);
     }
 
     const toolOutput = (request: number, toolCallId: string) => chats[request].body.messages[0].parts

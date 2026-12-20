@@ -229,7 +229,7 @@ dashboard's editor: `POST /suggest { type, parameter, query, parameters }` (`sug
 - **apt**: releases.codifycli.com/apt is a signed apt repository (`deb [signed-by=/etc/apt/keyrings/codify.gpg] https://releases.codifycli.com/apt stable main`). `scripts/apt-repo.ts` builds the `.deb`s (amd64, arm64) from the stable Linux tarballs and the index (Acquire-By-Hash, so a cached index never mismatches its Release), and the Release workflow's `apt` job signs it with its own key (`APT_GPG_*` deploy secrets, not the AppImage key: users install what it signs as root) and uploads it under `apt/` of the releases bucket when promoting to stable. The package's `/usr/bin/codify` wrapper sets the same update variables as the Homebrew formula.
 - **Old plugins**: plugins built before the switch to node-pty `require('@homebridge/node-pty-prebuilt-multiarch')`; `shims/` re-exports node-pty under that name and is on the plugins' `NODE_PATH`.
 - **Code Signing**: macOS notarization via `scripts/notarize.sh`; on Windows the launcher is signed with Azure Trusted Signing (`AZURE_*` deploy secrets) in the Release workflow
-- **Windows**: `windows/launcher/` is `codify.exe`, a small Go program (`build.sh` cross-compiles x64 and arm64, `go test ./...`; README explains why a `.cmd` shim can't work: cmd reads a running batch file by offset). It runs `<client root>\<version>\bin\node.exe run.js` for the version named in the `current` file and sets `CODIFY_BINPATH`, `CODIFY_REDIRECTED`, `CODIFY_OCLIF_CLIENT_HOME` and the lines of an optional `launcher.env`. The updater (`Updater.createWindowsBin`) writes `current` atomically instead of the symlink and shell script, and `removeVersion` renames a version before deleting it, so one in use (EBUSY/EPERM) is left whole for the next daily `pruneLeftovers`. `scripts/install.ps1` (`irm https://codifycli.com/install.ps1 | iex`) installs per user into `%LOCALAPPDATA%\codify\client` from the channel's buildmanifest (SHA-256 checked) and adds `bin` to the user's PATH. The Release workflow's `windows` input (off by default) builds and signs the launcher on a Windows runner, packs, uploads and promotes the Windows tarballs, and when promoting to stable uploads the winget zips (`scripts/winget-package.sh`: a `launcher.env` that turns off the self-update and says `winget upgrade`) and submits them to microsoft/winget-pkgs with wingetcreate (`WINGET_GITHUB_TOKEN`). The Node.js CI workflow runs the unit tests on `windows-latest` and starts the CLI through the launcher (`windows/launcher/smoke-test.ps1`). Commands run in Windows PowerShell 5.1 (`POWERSHELL_ARGS` in `src/utils/shell.ts`); root commands go to `spawnElevated` (`src/utils/windows-elevation.ts`), which throws until the elevated helper exists
+- **Windows**: `windows/launcher/` is `codify.exe`, a small Go program (`build.sh` cross-compiles x64 and arm64, `go test ./...`; README explains why a `.cmd` shim can't work: cmd reads a running batch file by offset). It runs `<client root>\<version>\bin\node.exe run.js` for the version named in the `current` file and sets `CODIFY_BINPATH`, `CODIFY_REDIRECTED`, `CODIFY_OCLIF_CLIENT_HOME` and the lines of an optional `launcher.env`. The updater (`Updater.createWindowsBin`) writes `current` atomically instead of the symlink and shell script, and `removeVersion` renames a version before deleting it, so one in use (EBUSY/EPERM) is left whole for the next daily `pruneLeftovers`. `scripts/install.ps1` (`irm https://codifycli.com/install.ps1 | iex`) installs per user into `%LOCALAPPDATA%\codify\client` from the channel's buildmanifest (SHA-256 checked) and adds `bin` to the user's PATH. The Release workflow's `windows` input (off by default) builds and signs the launcher on a Windows runner, packs, uploads and promotes the Windows tarballs, and when promoting to stable uploads the winget zips (`scripts/winget-package.sh`: a `launcher.env` that turns off the self-update and says `winget upgrade`) and submits them to microsoft/winget-pkgs with wingetcreate (`WINGET_GITHUB_TOKEN`). The Node.js CI workflow runs the unit tests on `windows-latest` and starts the CLI through the launcher (`windows/launcher/smoke-test.ps1`). Commands run in Windows PowerShell 5.1 (`POWERSHELL_ARGS` in `src/utils/shell.ts`); root commands go to `spawnElevated` (`src/utils/windows-elevation.ts`, the elevated helper, see "WSL relay and elevation")
 - **Releases**: the Release workflow (`.github/workflows/release.yaml`, manual, macOS runner) runs `npm run pkg`, `notarize` and `upload` with credentials from the deploy secrets (`codify-infrastructure/scripts/deploy-secrets`), then `oclif promote` to the chosen channel (`channels/<beta|stable>`, read by `codify update` and the install scripts). A version input overrides `package.json`'s; stable releases from main also tag the commit `v<version>` and draft a GitHub release with the installers and tarballs attached (`github_release`: draft, tag or none; a separate job with `contents: write`, after the release succeeds; the draft is published by hand). Promoting also publishes to npm (`npm` input, on by default): stable under the dist-tag `latest`, beta under `beta`, through npm trusted publishing (workflow `release.yaml`, environment `npm`); a version already on npm only has its dist-tag moved, which needs the optional `NPM_TOKEN` deploy secret. A `/release <version> [none|beta|stable]` comment on a pull request runs it on the pull request's branch (`release-comment.yaml`: write access and same-repo branches only; it runs from the default branch, so changes to it take effect once merged)
 
 ### Dependencies
@@ -345,17 +345,74 @@ injectable host (`Host.simulate(ResourceOs.WINDOWS)` in tests).
   (`requiredBy` those resources, AUTO-ADDED), only when a plugin defines the `wsl` type.
 - **Filters per target** (Windows): `os` filters see `linux` for WSL resources and `windows` for Windows ones (notices:
   their template's target, else both); `validateOsAndDistro` checks a definition's `operatingSystems` against the
-  target. Distro filters and `linuxDistros` for WSL resources use `Host.osReleaseOf(target)`, undefined until the relay
-  can read the distro, so they are skipped.
+  target. Distro filters and `linuxDistros` for WSL resources use `Host.osReleaseOf(target)`: the os-release the WSL
+  session read when it picked the distro (`Host.provideWslOsRelease`), none for a distro the apply creates (skipped).
 - **Plugins per target**: `PluginManager.pluginFor(type, target)` routes validate, match, plan and apply. No target or
   `windows` (on Windows) uses the local plugins; other targets go through `TargetPlugins` (`src/plugins/target-plugins.ts`,
   `setTargetPluginsFactory`), which the WSL relay implements. Without a factory a WSL resource throws
-  `TargetNotAvailableError`. Import, suggest, findInstances, resolve and getResourceInfo are local only for now.
+  `TargetNotAvailableError`. Import, suggest, findInstances, resolve and getResourceInfo take the target too (without
+  one they go to the local plugins, which describe every type: schemas are read locally).
 - **Output**: `ResourcePlan.target` (set by the PluginManager). With more than one target (`Plan.hasMultipleTargets`)
   the plan screen, the plain plan and the progress view group resources by environment (`Plan.groupByTarget`,
   `src/ui/target-groups.ts`: Windows, then "WSL" / "Ubuntu (WSL)", each with its counts; the title counts everything).
   Single target plans look like before. `-o json`, apply results and `codify_plan` / `codify_apply` include `target`.
-  `targets` isn't in `AGENT_FEATURES` yet: WSL resources can't be applied until the relay exists.
+  `targets` is in `AGENT_FEATURES`.
+
+## WSL relay and elevation (Windows hosts)
+
+`docs/windows-support.md`, sections 2, 4 and 6. Nothing here runs off Windows except `codify relay` itself (Linux code).
+
+- **Distro** (`src/wsl/distro-selection.ts`, `wsl-exe.ts`): `WslSession.prepare` (`src/wsl/wsl-session.ts`, called by
+  `PluginInitOrchestrator` right after `resolveTargets`, only with WSL resources) picks `windows.distro` (or the
+  `distribution` of a declared `wsl` resource), else the default distro of `wsl --list --verbose`, else the first that
+  passes, else a new `Ubuntu`. The check (`wsl -d X -e sh -c 'cat /etc/os-release; command -v bash'`): WSL 2, bash, a
+  Debian, Red Hat or Arch based os-release (`OsUtils.distroMatches`). WSL 1 is refused. wsl.exe output is decoded from
+  UTF-16LE or UTF-8 (`decodeWslOutput`, `WSL_UTF8=1`). `Project.useWslDistro` turns `wsl` into `wsl:<distro>`; the
+  reason it isn't the default is a plan warning (`project.wslDistro.reason`). The `wsl` resource is only auto-added when
+  the picked distro doesn't exist, with `distribution` set. `WslExe.use` fakes wsl.exe in tests.
+- **Codify in the distro** (`src/wsl/codify-in-distro.ts`, `ensureCodifyInDistro`): `sh -lc` finds `codify` (ours,
+  `~/.local/bin/codify`, first) and its version. Missing: the host downloads the Linux tarball of its channel
+  (`channels/<channel>/codify-linux-<arch>-buildmanifest`, sha256 checked) into the user's home through
+  `\\wsl.localhost\<distro>\` (`\\wsl$\` fallback) and unpacks it in the distro into `~/.local/lib/codify` (per user, no
+  sudo; the install script uses /usr/local), links `~/.local/bin/codify` and adds a PATH line to `~/.bashrc` (and an
+  existing `~/.zshrc`). Older than the host: `codify update` inside; apt and Homebrew installs are updated after asking
+  (`wsl -u root`, so no sudo password). A step of the progress view ("Setting up Codify in Ubuntu").
+- **Relay** (`codify relay`, hidden, `src/commands/relay.ts` + `src/wsl/relay-server.ts`): started once per distro per
+  run (`wsl.exe -d <distro> --cd ~ -e <codify> relay`, `startRelayProcess`). Protocol (`src/wsl/relay-protocol.ts`,
+  `RELAY_PROTOCOL_VERSION`, newline delimited JSON): host → relay `start`, `send`, `run`, `input`, `stop`,
+  `validateSudo`, `shutdown`; relay → host `ready { protocol, version, os, arch, distro, osRelease, passwordlessSudo }`,
+  `started`, `message`, `stdout`/`stderr`, `exit`, `runOutput`, `runExit`, `sudoValid`, `error`. A change stays backward
+  compatible or bumps the version (the host refuses another version). The relay forks plugins with `forkPlugin` (shared
+  with `PluginProcess`), runs `run` with `spawnSafe` and a `CommandTerminal` (output and keystrokes over the relay
+  instead of its own stdio), and exits when stdin closes; `console.log` goes to stderr there and the init hook does
+  nothing for it.
+- **Host side** (`src/wsl/relay-client.ts`, `wsl-target-plugins.ts`): `WslTargetPlugins` (the `TargetPlugins` of a
+  distro) creates `Plugin`s whose process is a `RelayPluginChannel` (`PluginChannel`: what `PluginProcess` and
+  `sendIpcMessageForResult` need from a child process) attached with `PluginProcess.attach` and a label
+  (`default (Ubuntu)`, used in events and prompts). Their COMMAND_REQUESTs carry a `CommandRunner`
+  (`relayCommandRunner`): `BaseCommand` asks the sudo password on the host as usual (checked in the distro through
+  `SudoUtils.useRemoteValidator`) and the relay runs the command, previewed, typed into and stopped like a local one.
+  Plugins declared as files are passed as `/mnt/<drive>/...`.
+- **Optimistic plan** (`src/wsl/optimistic-plugins.ts`): for a distro that doesn't exist, `OptimisticPlugin` plans
+  every resource as a create, validates parameters against the host plugin's schema (non-strict Ajv) and imports
+  nothing; the plan shows it as "Ubuntu (new)" (`markNewDistro`). `PluginManager.onResourceApplied`: after the `wsl`
+  resource creating it, the session resets the target (`resetTarget`), the relay starts and the distro's remaining
+  resources are planned again; all creates replace the plan silently, otherwise the differences are shown and asked
+  (`-y` continues, declining skips them). Virtual resources there are resolved by the host plugin (known gap).
+- **Elevation** (`src/utils/windows-elevation.ts`, `elevation-protocol.ts`, `codify elevated-helper`): the first root
+  command of a run starts the helper with `Start-Process -Verb RunAs -WindowStyle Hidden` (one UAC prompt), the same node
+  and entry script with `--pipe \\.\pipe\codify-<random> --secret <random>`. The CLI listens on the pipe, accepts only
+  the first connection whose `hello` has the secret, then stops listening. Commands (`run`, `input`, `stop`) run in
+  PowerShell 5.1 in the helper with output streamed back (`output`, `exit`). The helper exits when the pipe closes
+  (kill listeners close it). Sudo password "Ask every time": one helper (and UAC prompt) per command. The protocol is
+  tested on Linux over a Unix socket.
+- **Reboots**: `reboot_request { resourceType, reason }` from a plugin (`REBOOT_REQUEST_MESSAGE_CMD`, plugin-core 3.9,
+  schemas 2.7; `ctx.rebootRequested`) stops `PluginManager.apply` after that resource: the rest are skipped and listed in
+  `ApplyResult.reboot`, shown as an apply note. On Windows, after asking (never with `-y`), `RebootResume.schedule`
+  adds `HKCU\...\RunOnce\CodifyResume` (`src/utils/reboot-resume.ts`: PowerShell in the same directory with the same
+  arguments, encoded); every apply on Windows removes it first. The next run plans everything again (the `wsl` resource
+  too, its distro doesn't exist yet). Saved runs and `codify retry` come later.
+- Kill listeners: relays (stdin closed, then wsl.exe killed) and the helper (pipe closed) end with the CLI.
 
 ## Template Resource Architecture
 

@@ -75,7 +75,26 @@ export function isTargetMatchingQualifier(target: ResourceTarget | undefined, qu
   return target === qualifier;
 }
 
-/** How a target is shown in the plan: "Windows", "Ubuntu (WSL)", or "WSL" while the distro isn't known */
+// Distros the apply creates (the `wsl` resource): their resources are planned optimistically
+const newDistros = new Set<string>();
+
+/** A distro that doesn't exist yet (shown as "Ubuntu (new)"), or that exists again (`isNew` false) */
+export function markNewDistro(distro: string, isNew = true): void {
+  if (isNew) {
+    newDistros.add(distro);
+  } else {
+    newDistros.delete(distro);
+  }
+}
+
+export function isNewDistro(distro: string | undefined): boolean {
+  return distro !== undefined && newDistros.has(distro);
+}
+
+/**
+ * How a target is shown in the plan: "Windows", "Ubuntu (WSL)", "Ubuntu (new)" for a distro the apply creates, or
+ * "WSL" while the distro isn't known
+ */
 export function targetLabel(target: ResourceTarget | undefined): string {
   if (!target) {
     return 'This machine';
@@ -86,7 +105,11 @@ export function targetLabel(target: ResourceTarget | undefined): string {
   }
 
   const distro = wslDistroOf(target);
-  return distro ? `${distro} (WSL)` : 'WSL';
+  if (!distro) {
+    return 'WSL';
+  }
+
+  return isNewDistro(distro) ? `${distro} (new)` : `${distro} (WSL)`;
 }
 
 /** Windows first, then the WSL targets (the default distro first, then by name) */

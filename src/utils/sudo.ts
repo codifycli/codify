@@ -21,6 +21,8 @@ function spawnWithInput(command: string, args: string[], input?: string): Promis
 }
 
 let passwordless: Promise<boolean> | undefined;
+// Windows hosts: the sudo password asked there is the WSL distro's, checked by its relay
+let remoteValidator: ((password?: string) => Promise<boolean>) | undefined;
 
 export const SudoUtils = {
   /** The CLI runs as root: commands that need root run directly, without sudo (which may not even be installed). */
@@ -45,9 +47,17 @@ export const SudoUtils = {
     return passwordless;
   },
 
+  /**
+   * Where sudo passwords are checked when it isn't this machine: on Windows the only sudo password is the one of the
+   * WSL distro, checked by the relay (`sudo -Skv` in the distro). Undefined removes it.
+   */
+  useRemoteValidator(validator: ((password?: string) => Promise<boolean>) | undefined): void {
+    remoteValidator = validator;
+  },
+
   async validate(password?: string): Promise<boolean> {
     if (OsUtils.isWindows()) {
-      return false;
+      return remoteValidator ? remoteValidator(password).catch(() => false) : false;
     }
 
     try {

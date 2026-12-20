@@ -64,6 +64,19 @@ export class Plan {
     return this.resources.find((r) => r.key === id) ?? this.resources.find((r) => r.id === id) ?? null;
   }
 
+  /**
+   * Replaces the plans of some resources (same key) with new ones: the resources of a WSL distro planned for real once
+   * the apply created it (they were planned as creates before, see the optimistic plan).
+   */
+  replaceResourcePlans(plans: ResourcePlan[]): void {
+    for (const plan of plans) {
+      const index = this.resources.findIndex((r) => r.key === plan.key);
+      if (index === -1) continue;
+      this.resources[index] = plan;
+      this.raw[index] = plan.raw;
+    }
+  }
+
   filterNoopResources(): Plan {
     const plan = new Plan(this.resources.filter((r) => r.operation !== ResourceOperation.NOOP), this.project);
     plan.warnings = this.warnings;

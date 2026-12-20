@@ -87,6 +87,8 @@ export class PlanOrchestrator {
 
     const plan = await PlanOrchestrator.plan(project, pluginManager, args.noProgress);
     plan.warnings = [
+      // Windows hosts: why the WSL distro isn't the default one
+      ...(project.wslDistro?.reason ? [project.wslDistro.reason] : []),
       ...PlanOrchestrator.templateNameClashWarnings(project),
       ...PlanOrchestrator.implicitVariablesWarning(project),
       ...templateMergeWarnings.map((w) => PlanOrchestrator.formatMergeWarning(w)),

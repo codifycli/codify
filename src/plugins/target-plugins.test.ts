@@ -70,7 +70,7 @@ describe('Plugins per target', () => {
 
     expect(local.planned).toEqual(['vscode']);
     expect(wsl.planned).toEqual(['git']);
-    expect(factory).toHaveBeenCalledWith('wsl');
+    expect(factory).toHaveBeenCalledWith('wsl', expect.objectContaining({ secureMode: false }));
     expect(plan.resources.map((r) => r.key)).toEqual(['windows:vscode', 'wsl:git']);
   });
 

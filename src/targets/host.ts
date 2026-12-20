@@ -7,8 +7,9 @@ import { isWslTarget, type ResourceTarget } from './target.js';
  * Where the CLI runs, for target resolution. Injectable so tests can simulate a Windows host (the CLI doesn't run on
  * Windows yet).
  *
- * `osReleaseOf` gives the os-release of a WSL target's distro. Until the relay can read it (a later change), WSL
- * distros are unknown here: distro filters and the definitions' linuxDistros are not checked for WSL resources.
+ * `osReleaseOf` gives the os-release of a WSL target's distro, read when the distro is picked
+ * (`provideWslOsRelease`). A distro that doesn't exist yet has none: its distro filters and the definitions'
+ * linuxDistros are not checked.
  */
 export type HostEnvironment = {
   os(): ResourceOs;
@@ -16,11 +17,13 @@ export type HostEnvironment = {
   osReleaseOf(target: ResourceTarget): Promise<OsRelease | undefined>;
 }
 
+// The os-release of the WSL distros, read when the distro is picked (src/wsl/wsl-session.ts)
+let wslOsRelease: ((target: ResourceTarget) => OsRelease | undefined) | undefined;
+
 const localHost: HostEnvironment = {
   os: () => OsUtils.getOs(),
   isWindows: () => OsUtils.isWindows(),
   async osReleaseOf(target) {
-    // TODO(wsl relay): ask the relay of the target's distro for its os-release
     return isWslTarget(target) ? undefined : OsUtils.getOsRelease();
   },
 };
@@ -37,7 +40,19 @@ export const Host = {
   },
 
   async osReleaseOf(target: ResourceTarget): Promise<OsRelease | undefined> {
+    if (isWslTarget(target) && wslOsRelease) {
+      return wslOsRelease(target);
+    }
+
     return current.osReleaseOf(target);
+  },
+
+  /**
+   * Where the os-release of WSL targets comes from (the WSL session reads each distro's when it picks the distro).
+   * Undefined for a distro that doesn't exist yet: its distro filters are skipped. Undefined removes it.
+   */
+  provideWslOsRelease(provider: ((target: ResourceTarget) => OsRelease | undefined) | undefined): void {
+    wslOsRelease = provider;
   },
 
   /** Replace the host (tests; the relay change provides the WSL distros' os-release). Null restores the real one. */

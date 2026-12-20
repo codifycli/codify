@@ -47,8 +47,10 @@ export interface IPlugin {
   validate(configs: ResourceConfig[]): Promise<ValidateResponseData>;
   getResourceInfo(type: string): Promise<GetResourceInfoResponseData>;
   match(resource: ResourceConfig, array: ResourceConfig[]): Promise<MatchResponseData>;
-  import(config: ResourceJson): Promise<ImportResponseData>;
+  import(config: ResourceJson, autoSearchAll?: boolean): Promise<ImportResponseData>;
   findInstances(type: string): Promise<FindInstancesResponseData>;
+  suggest(type: string, parameter: string, query: string, parameters: Record<string, unknown>): Promise<string[]>;
+  resolve(request: ResolveRequestData): Promise<ResolveResponseData>;
   plan(request: PlanRequestData): Promise<ResourcePlan>;
   apply(plan: ResourcePlan): Promise<void>;
   kill(): void;
@@ -61,14 +63,18 @@ export class Plugin implements IPlugin {
   version: string;
   path: string;
 
-  constructor(name: string, version: string, path: string) {
+  // How the plugin's process is started: forked here by default, or through the WSL relay (RelayedPlugin)
+  private readonly startProcess: (secureMode: boolean) => Promise<PluginProcess>;
+
+  constructor(name: string, version: string, path: string, startProcess?: (secureMode: boolean) => Promise<PluginProcess>) {
     this.name = name;
     this.version = version;
     this.path = path;
+    this.startProcess = startProcess ?? ((secureMode) => PluginProcess.start(this.path, this.name, secureMode));
   }
 
   async initialize(secureMode: boolean, verbosityLevel = 0): Promise<InitializeResponseData> {
-    this.process = await PluginProcess.start(this.path, this.name, secureMode);
+    this.process = await this.startProcess(secureMode);
 
     const initializeResponse = await this.process.sendMessageForResult('initialize', { verbosityLevel });
 
