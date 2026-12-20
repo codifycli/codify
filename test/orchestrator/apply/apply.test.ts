@@ -31,7 +31,9 @@ vi.mock('../../../src/plugins/plugin.js', async () => {
 })
 
 // The apply orchestrator directly calls plan so this will test both
-describe('Apply orchestrator tests', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('Apply orchestrator tests', () => {
   it('Can apply a resource (create)', async () => {
     const reporter = new MockReporter({
       validatePlan(plan: Plan) {

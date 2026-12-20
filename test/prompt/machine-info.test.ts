@@ -13,6 +13,6 @@ describe('machine info', () => {
   it('describes this machine', async () => {
     const info = await readMachineInfo();
     expect(info.arch).toBe(os.arch());
-    expect(info.os).toBe(os.type() === 'Darwin' ? 'macOS' : os.type() === 'Linux' ? 'linux' : os.type());
+    expect(info.os).toBe({ Darwin: 'macOS', Linux: 'linux', Windows_NT: 'windows' }[os.type()] ?? os.type());
   });
 });

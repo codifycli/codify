@@ -43,7 +43,9 @@ async function expandAndMerge(configs: unknown[], templates: Record<string, stri
 
 const summary = (project: Project) => project.resourceConfigs.map((r) => ({ id: r.id, ...r.parameters }));
 
-describe('TemplateResourceMerger', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('TemplateResourceMerger', () => {
   it('merges a template resource into the matching project resource (identifying parameters equal)', async () => {
     const { project, warnings } = await expandAndMerge([
       { type: 'mock', propA: 'a', propB: 1, array: ['x'] },

@@ -62,7 +62,9 @@ const TEMPLATES: Record<string, string> = {
 
 const PROJECT = { type: 'project', plugins: { default: './test/orchestrator/mocks/plugin.ts' } };
 
-describe('Template resource (plan orchestrator)', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('Template resource (plan orchestrator)', () => {
   let storeDir: string;
 
   beforeAll(async () => {
@@ -150,7 +152,9 @@ describe('Template resource (plan orchestrator)', () => {
   });
 });
 
-describe('Resource types and templates passed to the command (plan orchestrator)', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('Resource types and templates passed to the command (plan orchestrator)', () => {
   // Answers the required values of the mock resource (propB)
   const answerMissing = vi.fn((requests: Array<{ parameters: Array<{ path: unknown[] }> }>) =>
     requests.map((r) => r.parameters.map((p) => (p.path[0] === 'propB' ? '7' : 'value'))));
@@ -212,7 +216,9 @@ describe('Resource types and templates passed to the command (plan orchestrator)
   });
 });
 
-describe('Templates passed to destroy (destroy orchestrator)', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('Templates passed to destroy (destroy orchestrator)', () => {
   beforeAll(() => {
     vi.mocked(DashboardApiClient.getTemplate).mockImplementation(async (name: string) => TEMPLATES[name] === undefined ? null : {
       id: name, name, displayName: name, description: null, rawConfigs: TEMPLATES[name],

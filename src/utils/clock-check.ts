@@ -104,6 +104,26 @@ function warn(message: string): void {
   process.stderr.write(chalk.yellow(message) + '\n');
 }
 
+/**
+ * How to fix the clock by hand. Windows only gets the advice: `w32tm /resync` needs an administrator terminal, which
+ * Codify can't open yet (src/utils/windows-elevation.ts).
+ */
+export function clockFix(platform = process.platform): string {
+  switch (platform) {
+    case 'darwin': {
+      return 'Turn on "Set time and date automatically" in System Settings > General > Date & Time.';
+    }
+
+    case 'win32': {
+      return 'Turn on "Set time automatically" and click "Sync now" in Settings > Time & language > Date & time, or run `w32tm /resync` in a terminal opened as administrator.';
+    }
+
+    default: {
+      return 'Turn on time sync with `sudo timedatectl set-ntp true`.';
+    }
+  }
+}
+
 /** Polls the server until the clock is within the limit. The last offset, or null when the server can't be reached. */
 async function waitForClock(waitMs: number): Promise<number | null> {
   const deadline = Date.now() + waitMs;
@@ -128,7 +148,7 @@ async function sudoPassword(reporter: Reporter, command: string): Promise<null |
 
 /**
  * Before a command changes the system (apply, destroy): warns when this machine's clock is more than 5 minutes off and,
- * on Linux in an interactive terminal, offers to fix it. The running time service sets the clock now (chrony,
+ * on Linux in an interactive terminal, offers to fix it (macOS and Windows get how to fix it). The running time service sets the clock now (chrony,
  * timesyncd), and if that doesn't work (NTP blocked) the clock can be set from the server's time. Nothing is changed
  * without the user's answer, and an unreachable server or a declined fix never stops the command. Runs once per process.
  */
@@ -145,10 +165,7 @@ export async function checkClock(reporter: Reporter, options: { autoApprove?: bo
 
   const interactive = reporter instanceof DefaultReporter || reporter instanceof PlainReporter;
   if (!OsUtils.isLinux() || !interactive || options.autoApprove) {
-    const fix = OsUtils.isMacOS()
-      ? 'Turn on "Set time and date automatically" in System Settings > General > Date & Time.'
-      : 'Turn on time sync with `sudo timedatectl set-ntp true`.';
-    warn(`${clockMessage(offset)} ${fix}`);
+    warn(`${clockMessage(offset)} ${clockFix()}`);
     return;
   }
 
