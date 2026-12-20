@@ -13,13 +13,39 @@ const exec = util.promisify(cp.exec);
 // One definition of the shell detection, shared with OsUtils
 export { Shell } from './os-utils.js';
 
+/**
+ * How Codify starts Windows PowerShell 5.1 (installed on every Windows 10 and 11, unlike PowerShell 7): without the
+ * user's profile (it can print or prompt), never waiting for input, and allowed to run scripts whatever the machine's
+ * execution policy is. The command follows as `-Command` or `-EncodedCommand`.
+ */
+export const POWERSHELL = 'powershell.exe';
+export const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
+
+/** `-EncodedCommand` takes the script as base64 of its UTF-16LE bytes: no quoting rules to get wrong */
+export function encodePowerShell(script: string): string {
+  return Buffer.from(script, 'utf16le').toString('base64');
+}
+
 export const ShellUtils = {
   getShell(): Shell | undefined {
     return OsUtils.getShell();
   },
 
   getDefaultShell(): string {
+    if (OsUtils.isWindows()) {
+      return POWERSHELL;
+    }
+
     return process.env.SHELL!;
+  },
+
+  /** The program and arguments that run `command` in the default shell (`$SHELL -c`, PowerShell on Windows) */
+  shellCommand(command: string): [string, string[]] {
+    if (OsUtils.isWindows()) {
+      return [POWERSHELL, [...POWERSHELL_ARGS, '-EncodedCommand', encodePowerShell(command)]];
+    }
+
+    return [ShellUtils.getDefaultShell(), ['-c', command]];
   },
 
   getPrimaryShellRc(): string {
@@ -55,9 +81,14 @@ export const ShellUtils = {
     const SENTINEL = 'CODIFY_SHELL_CHECK_OK';
     const shell = ShellUtils.getDefaultShell();
     const output: string[] = [];
+    // Windows: PowerShell starts without the profile (POWERSHELL_ARGS), so this only checks it starts and doesn't prompt
+    const windows = OsUtils.isWindows();
+    const args = windows
+      ? [...POWERSHELL_ARGS, '-Command', `Write-Output '${SENTINEL}'`]
+      : ['-i', '-c', `echo '${SENTINEL}'`];
 
     return new Promise<{ startupOutput: null | string }>((resolve, reject) => {
-      const mPty = pty.spawn(shell, ['-i', '-c', `echo '${SENTINEL}'`], {
+      const mPty = pty.spawn(shell, args, {
         cols: 80,
         rows: 24,
         env: { ...process.env as Record<string, string>, ...CODIFY_SHELL_ENV, TERM_PROGRAM: 'codify' },
@@ -74,6 +105,11 @@ export const ShellUtils = {
       mPty.onExit(() => {
         clearTimeout(timer);
         const captured = stripAnsi(output.join('').trim());
+        // The console host draws its own escape sequences and titles: what matters is that the command ran
+        if (windows) {
+          resolve({ startupOutput: captured.includes(SENTINEL) ? null : captured || null });
+          return;
+        }
 
         const lines = captured
           .split('\n')

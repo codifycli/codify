@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { expandHome, isBlockedPath } from './path-guard.js';
@@ -99,16 +100,81 @@ const READ_ONLY_COMMANDS: Record<string, ArgsCheck> = {
   gh: either(versionOnly, (args) => args[0] === 'auth' && args[1] === 'status'),
 };
 
+/**
+ * Windows: the agent's commands run in Windows PowerShell 5.1. Its read-only cmdlets (and their aliases), the read-only
+ * programs that come with Windows, and the cross-platform tools of the list above. Unix programs are left out: their
+ * names are PowerShell aliases (ls, cat, sort: allowed through the cmdlets) or Windows programs with other flags
+ * (sort.exe /o writes a file). Keys are lowercase without .exe; PowerShell names are case-insensitive.
+ */
+const SHARED_WITH_WINDOWS = [
+  'git', 'npm', 'pnpm', 'yarn', 'pip', 'pip3', 'pipx', 'gem', 'cargo', 'node', 'deno', 'bun', 'python', 'python3', 'ruby',
+  'perl', 'php', 'java', 'javac', 'rustc', 'kotlin', 'dotnet', 'go', 'pyenv', 'mise', 'docker', 'kubectl', 'terraform',
+  'code', 'gh', 'whoami', 'hostname',
+];
+
+const noWait = noFlags('-wait', '-tail');
+const READ_ONLY_WINDOWS_COMMANDS: Record<string, ArgsCheck> = {
+  ...Object.fromEntries(SHARED_WITH_WINDOWS.map((name) => [name, READ_ONLY_COMMANDS[name]])),
+
+  // Files and text
+  'get-childitem': any, gci: any, dir: any, ls: any,
+  'get-content': noWait, gc: noWait, cat: noWait, type: noWait,
+  'get-item': any, gi: any, 'get-itemproperty': any, gp: any, 'get-itempropertyvalue': any, gpv: any,
+  'test-path': any, 'resolve-path': any, rvpa: any, 'split-path': any, 'join-path': any, 'get-filehash': any,
+  'get-acl': any, 'select-string': any, sls: any, findstr: any, 'measure-object': any, measure: any,
+  'select-object': any, select: any, 'sort-object': any, sort: any, 'group-object': any, 'compare-object': any,
+  'format-list': any, fl: any, 'format-table': any, ft: any, 'format-wide': any, fw: any, 'out-string': any,
+  'out-null': any, 'get-unique': any, 'convertto-json': any, 'convertfrom-json': any, 'get-member': any, gm: any,
+  'write-output': any, echo: any, write: any, 'write-host': any,
+
+  // System info
+  'get-location': any, gl: any, pwd: any, 'get-command': any, gcm: any, 'get-alias': any, gal: any,
+  'get-process': any, gps: any, ps: any, 'get-service': any, gsv: any, 'get-date': any, 'get-host': any,
+  'get-computerinfo': any, 'get-ciminstance': any, 'get-wmiobject': any, gwmi: any, 'get-hotfix': any,
+  'get-psdrive': any, gdr: any, 'get-volume': any, 'get-disk': any, 'get-netipaddress': any, 'get-netadapter': any,
+  'get-culture': any, 'get-timezone': any, 'get-executionpolicy': any, 'get-module': any, 'get-package': any,
+  'get-appxpackage': any, 'get-windowsoptionalfeature': any, 'get-uptime': any,
+  where: any, systeminfo: any, ver: any, tasklist: any, netstat: any,
+  ipconfig: (args) => args.every((a) => ['/all', '-all', '/displaydns'].includes(a.toLowerCase())),
+  reg: (args) => args[0]?.toLowerCase() === 'query',
+  sc: (args) => ['query', 'queryex', 'qc', 'qdescription'].includes(args[0]?.toLowerCase() ?? ''),
+  winget: either(versionOnly, subcommands(['list', 'ls', 'show', 'view', 'search', 'find', '--info'])),
+  choco: either(versionOnly, subcommands(['list', 'search', 'find', 'info', 'outdated'])),
+  scoop: subcommands(['list', 'info', 'search', 'status', 'which', 'prefix', '--version']),
+  wsl: (args) => args.length > 0 && args.every((a) => ['-l', '--list', '-v', '--verbose', '-q', '--quiet', '-o', '--online', '--status', '--version'].includes(a.toLowerCase())),
+  nvm: subcommands(['ls', 'list', 'current', 'version', 'v', 'root']),
+};
+
 // Env var names whose values shouldn't be printed to the model without asking
 const SECRET_VARIABLE = /\$\{?[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|PASSWD|PASS|KEY|AUTH|CREDENTIAL|COOKIE|SESSION)[A-Z0-9_]*\}?/i;
+// PowerShell ($env:GITHUB_TOKEN, env:GITHUB_TOKEN as a path) and cmd (%GITHUB_TOKEN%)
+const WINDOWS_SECRET_VARIABLE = /(?:\$\{?env:|\benv:|%)[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|PASSWD|PASS|KEY|AUTH|CREDENTIAL|COOKIE|SESSION)[A-Z0-9_]*/i;
 
 // Harmless redirections that only discard or merge output
 const SAFE_REDIRECTS = /(?:^|\s)(?:[12]?>\s*\/dev\/null|&>\s*\/dev\/null|2>&1|1>&2)(?=\s|$)/g;
+const WINDOWS_SAFE_REDIRECTS = /(?:^|\s)(?:[12*]?>\s*\$null|2>&1|[12]?>\s*nul)(?=\s|$)/gi;
 
-export function classifyCommand(input: string): CommandDecision {
+/** The folders a Windows path argument may start with: expanded to check it isn't a secret */
+const WINDOWS_PATH_VARIABLES: Record<string, () => string | undefined> = {
+  appdata: () => process.env.APPDATA,
+  home: () => os.homedir(),
+  localappdata: () => process.env.LOCALAPPDATA,
+  userprofile: () => os.homedir(),
+};
+
+export interface ClassifyOptions {
+  /** The platform the command runs on: PowerShell's rules on win32 */
+  platform?: NodeJS.Platform;
+}
+
+export function classifyCommand(input: string, options: ClassifyOptions = {}): CommandDecision {
   const command = input.trim();
   if (command.length === 0) {
     return { kind: 'denied', reason: 'The command is empty.' };
+  }
+
+  if ((options.platform ?? process.platform) === 'win32') {
+    return classifyWindowsCommand(command);
   }
 
   const tokens = tokenize(command);
@@ -180,6 +246,95 @@ export function classifyCommand(input: string): CommandDecision {
   return { kind: 'auto' };
 }
 
+/**
+ * Windows PowerShell: the same rules, with PowerShell's syntax. Backslashes are path separators (the escape character
+ * is the backtick), script blocks and subexpressions can run anything, and `env:` and `%NAME%` read variables.
+ */
+function classifyWindowsCommand(command: string): CommandDecision {
+  const tokens = tokenize(command, true);
+  if (tokens === null) {
+    return { kind: 'approval', reason: 'The command has unbalanced quotes.' };
+  }
+
+  if (tokens.some((t) => t.type === 'word' && ['sudo', 'runas', 'start-process'].includes(t.value.toLowerCase()))) {
+    return { kind: 'denied', reason: 'Running commands as administrator isn\'t supported on Windows yet.' };
+  }
+
+  const unsafe = tokens.find((t) => t.type === 'unsafe');
+  if (unsafe) {
+    return { kind: 'approval', reason: unsafe.value };
+  }
+
+  if (WINDOWS_SECRET_VARIABLE.test(command) || SECRET_VARIABLE.test(command)) {
+    return { kind: 'approval', reason: 'It reads an environment variable that may contain a secret.' };
+  }
+
+  const segments: string[][] = [[]];
+  for (const token of tokens) {
+    if (token.type === 'operator') {
+      if (token.value === '&') {
+        return { kind: 'approval', reason: 'It uses the call operator (&), which runs anything.' };
+      }
+
+      segments.push([]);
+    } else {
+      segments.at(-1)!.push(token.value);
+    }
+  }
+
+  for (const words of segments) {
+    if (words.length === 0) continue;
+
+    const program = path.win32.basename(words[0]).toLowerCase().replace(/\.(exe|com)$/, '');
+    const args = words.slice(1);
+    // Get-ChildItem env: / Get-Content env:PATH: the environment drive
+    if (args.some((arg) => /^env:/i.test(arg)) || /^env:/i.test(words[0])) {
+      return { kind: 'approval', reason: 'It reads environment variables, which may include secrets.' };
+    }
+
+    const check = READ_ONLY_WINDOWS_COMMANDS[program];
+    if (!check) {
+      return { kind: 'approval', reason: `"${program}" is not on the list of read-only commands.` };
+    }
+
+    if (!check(args.map((a) => (a.startsWith('-') && !a.startsWith('--') ? a.toLowerCase() : a)))) {
+      return { kind: 'approval', reason: `"${[program, ...args].join(' ')}" may change something.` };
+    }
+
+    for (const arg of args) {
+      const expanded = expandWindowsVariables(arg);
+      if (expanded === undefined) {
+        return { kind: 'approval', reason: `${arg} uses a variable Codify can't check.` };
+      }
+
+      if (looksLikeWindowsPath(expanded) && isBlockedPath(path.win32.resolve(expandHome(expanded, 'win32')), { platform: 'win32' })) {
+        return { kind: 'approval', reason: `It reads ${arg}, which may contain secrets.` };
+      }
+    }
+  }
+
+  return { kind: 'auto' };
+}
+
+/** Expands $HOME, $env:USERPROFILE, %APPDATA% and the like; undefined for any other variable */
+export function expandWindowsVariables(arg: string): string | undefined {
+  let unknown = false;
+  const replace = (_match: string, name: string) => {
+    const value = WINDOWS_PATH_VARIABLES[name.toLowerCase()]?.();
+    if (value === undefined) unknown = true;
+    return value ?? '';
+  };
+
+  const expanded = arg
+    .replaceAll(/\$\{?(?:env:)?([A-Za-z_]\w*)\}?/g, replace)
+    .replaceAll(/%([A-Za-z_]\w*)%/g, replace);
+  return unknown ? undefined : expanded;
+}
+
+function looksLikeWindowsPath(arg: string): boolean {
+  return !arg.startsWith('-') && (arg.includes('\\') || arg.includes('/') || /^[A-Za-z]:/.test(arg) || arg.startsWith('~') || arg.startsWith('.'));
+}
+
 function looksLikePath(arg: string): boolean {
   return !arg.startsWith('-') && (arg.includes('/') || arg.startsWith('~') || arg.startsWith('.'));
 }
@@ -194,8 +349,8 @@ type Token =
  * and flags constructs that could do anything (redirections, command substitution, process substitution, globs into
  * other commands are fine). Returns null for unbalanced quotes.
  */
-function tokenize(input: string): Token[] | null {
-  const source = input.replaceAll(SAFE_REDIRECTS, ' ');
+function tokenize(input: string, windows = false): Token[] | null {
+  const source = input.replaceAll(windows ? WINDOWS_SAFE_REDIRECTS : SAFE_REDIRECTS, ' ');
   const tokens: Token[] = [];
   let word = '';
   let inWord = false;
@@ -209,7 +364,25 @@ function tokenize(input: string): Token[] | null {
     const char = source[i];
     const next = source[i + 1];
 
-    if (char === '\\') {
+    // PowerShell: backslashes are path separators, the backtick escapes, and blocks run code
+    if (windows) {
+      if (char === '`') {
+        tokens.push({ type: 'unsafe', value: 'It uses PowerShell escapes.' });
+        continue;
+      }
+
+      if (char === '{' || char === '}') {
+        tokens.push({ type: 'unsafe', value: 'It runs a script block.' });
+        continue;
+      }
+
+      if (char === '@' && next === '(') {
+        tokens.push({ type: 'unsafe', value: 'It uses a subexpression.' });
+        continue;
+      }
+    }
+
+    if (char === '\\' && !windows) {
       word += next ?? '';
       inWord = true;
       i++;
@@ -229,7 +402,7 @@ function tokenize(input: string): Token[] | null {
       let j = i + 1;
       let value = '';
       for (; j < source.length && source[j] !== '"'; j++) {
-        if (source[j] === '\\' && j + 1 < source.length) {
+        if (!windows && source[j] === '\\' && j + 1 < source.length) {
           value += source[++j];
           continue;
         }

@@ -1,11 +1,10 @@
 import { IpcMessageV2 } from '@codifycli/schemas';
-import { ChildProcess } from 'node:child_process';
 import EventEmitter from 'node:events';
 import { clearTimeout } from 'node:timers';
 
 import { ctx } from '../events/context.js';
 import { PluginMessage } from './plugin-message.js';
-import { ipcMessageValidator } from './plugin-process.js';
+import { ipcMessageValidator, type PluginChannel } from './plugin-process.js';
 
 type Resolve<T> = (value: T) => void;
 type Reject = (reason?: Error) => void;
@@ -15,7 +14,7 @@ EventEmitter.defaultMaxListeners = 100;
 // Default timeout is 10 minutes after last message, stdout, or stderr
 const TIMEOUT = 6_000_000
 
-export async function sendIpcMessageForResult(message: PluginMessage, process: ChildProcess, timeout = TIMEOUT): Promise<PluginMessage> {
+export async function sendIpcMessageForResult(message: PluginMessage, process: PluginChannel, timeout = TIMEOUT): Promise<PluginMessage> {
   let handler: MessageForResultHandler;
 
   return new Promise<PluginMessage>((resolve, reject) => {

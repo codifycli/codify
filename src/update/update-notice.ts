@@ -108,6 +108,16 @@ export async function readChannel(dataDir: string): Promise<string> {
 
 /** The version the client bin script points to (ex: `"$DIR/../1.2.0-abc1234/bin/codify"`) */
 export async function determineCurrentVersion(clientBin: string, version: string): Promise<string> {
+  // Windows: the launcher (bin\codify.exe) runs the version named in the client root's `current` file
+  if (clientBin.toLowerCase().endsWith('.exe')) {
+    try {
+      return (await readFile(path.join(path.dirname(path.dirname(clientBin)), 'current'), 'utf8')).trim() || version;
+    } catch (error) {
+      debug((error as Error).message);
+      return version;
+    }
+  }
+
   try {
     const currentVersion = await readFile(clientBin, 'utf8');
     const matches = /\.\.[/\\|](.+)[/\\|]bin/u.exec(currentVersion);

@@ -15,6 +15,8 @@ import type { TargetKind } from '../parser/resolver.js';
 import type { BrowseKind } from '../browse/browser.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 import { checkClock } from '../utils/clock-check.js';
+import { OsUtils } from '../utils/os-utils.js';
+import { RebootResume, rebootMessage } from '../utils/reboot-resume.js';
 
 export interface ApplyArgs {
   path?: string;
@@ -59,6 +61,9 @@ export const ApplyOrchestrator = {
    * that don't exit should call `outcome.pluginManager.dispose()`.
    */
   async run(args: ApplyArgs, reporter: Reporter): Promise<ApplyOutcome> {
+    // Run by hand: the terminal scheduled for after a restart (a reboot request of the last run) isn't needed anymore
+    if (OsUtils.isWindows()) RebootResume.cancel();
+
     // A clock that is behind makes package installs fail: say so (and offer time sync) before planning
     await checkClock(reporter, { autoApprove: args.autoApprove || args.autoApproveAll });
 
@@ -102,14 +107,20 @@ export const ApplyOrchestrator = {
       if (!args.noProgress) ctx.processStarted(ProcessName.APPLY);
       if (!args.noProgress) await reporter.displayProgress();
 
-      const applyResult = await pluginManager.apply(project, filteredPlan);
+      const applyResult = await pluginManager.apply(project, filteredPlan, { autoApprove: args.autoApprove || args.autoApproveAll });
       succeeded = applyResult.errors.length === 0;
+      if (applyResult.reboot) {
+        applyResult.notes.push({ message: rebootMessage(applyResult.reboot), resourceType: applyResult.reboot.resourceType });
+      }
 
       if (!args.noProgress) ctx.processFinished(ProcessName.APPLY);
 
       RunStats.recordApplyResult(filteredPlan, applyResult, pluginManager);
       applyResult.notices = NoticeEvaluator.forApply(project, applyResult);
       await reporter.displayApplyComplete(applyResult);
+      if (applyResult.reboot) {
+        await offerResumeAfterReboot(reporter, args.autoApprove || args.autoApproveAll);
+      }
 
       return { status: 'applied', plan, result: applyResult, pluginManager };
     } finally {
@@ -119,6 +130,22 @@ export const ApplyOrchestrator = {
 
   },
 };
+
+/**
+ * Windows: a resource asked for a restart (ex: installing WSL). With the user's agreement, a terminal opens at the next
+ * login with the same command in the same directory (a RunOnce value, removed when they run it by hand first). The next
+ * run plans the rest again: the resource that asked is planned again too (WSL's distro doesn't exist yet).
+ */
+async function offerResumeAfterReboot(reporter: Reporter, autoApprove?: boolean): Promise<void> {
+  if (!OsUtils.isWindows() || autoApprove) {
+    return;
+  }
+
+  const agreed = await reporter.promptConfirmation('Open Codify here again after the restart to apply the rest?');
+  if (agreed && !RebootResume.schedule()) {
+    await reporter.displayMessage('Codify couldn\'t schedule it: run the same command again after the restart.');
+  }
+}
 
 /** Tells the registry how applying its templates went (see TemplateUsage). Nothing is sent without templates. */
 async function reportTemplateResult(succeeded: boolean): Promise<void> {

@@ -72,7 +72,9 @@ vi.mock('../../../src/api/backend/index.js', async () => {
   }
 })
 
-describe('Parser integration tests', () => {
+// Windows: plugin-core's shell (BackgroundPty: an interactive Unix shell and FIFOs) doesn't run on the Windows host;
+// plugins run inside WSL there
+describe.skipIf(process.platform === 'win32')('Parser integration tests', () => {
   describe('shell startup output', () => {
     const setup = () => {
       const folder = path.resolve(os.homedir(), 'startup-output');

@@ -15,15 +15,18 @@ describe('PromptHistoryFile', () => {
   let home: string;
   let file: string;
   const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
 
   beforeEach(() => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'codify-history-'));
     process.env.HOME = home;
+    process.env.USERPROFILE = home; // os.homedir() on Windows
     file = promptHistoryPath();
   });
 
   afterEach(() => {
     process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = originalUserProfile;
     fs.rmSync(home, { recursive: true, force: true });
   });
 
@@ -46,7 +49,7 @@ describe('PromptHistoryFile', () => {
     PromptHistoryFile.append('add git');
 
     expect(PromptHistoryFile.read()).toEqual(['install node', 'add git']);
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(JSON.parse(fs.readFileSync(file, 'utf8').split('\n')[0])).toEqual({ text: 'install node', at: '2026-01-02T03:04:05.000Z' });
   });
 
@@ -86,7 +89,7 @@ describe('PromptHistoryFile', () => {
     expect(history).toHaveLength(MAX_STORED_PROMPTS);
     expect(history.at(-1)).toBe('newest');
     expect(history[0]).toBe(`prompt ${TRIM_AFTER_LINES - MAX_STORED_PROMPTS + 1}`);
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(fs.readdirSync(path.dirname(file))).toEqual(['prompt-history']);
   });
 });

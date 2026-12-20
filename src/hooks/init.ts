@@ -34,6 +34,11 @@ const debug = createDebug('codify:update');
 
 const hook: Hook.Init = async function (opts) {
   configureProxyFromEnv();
+  // Hidden commands that talk a protocol on stdio (the WSL relay, the elevated helper): nothing may write to stdout
+  if (opts.id === 'relay' || opts.id === 'elevated-helper') {
+    return;
+  }
+
   // Before anything is drawn: the Auto theme asks terminals without COLORFGBG (Terminal.app) for their background
   await detectTerminalTheme().catch(() => {});
 

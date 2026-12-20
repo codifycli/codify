@@ -1,6 +1,7 @@
 # Windows support: architecture and changes
 
-Status: draft for discussion, nothing implemented yet.
+Status: being implemented. Targets, the CLI on Windows, the relay, the distro selection, the optimistic plan, the
+elevated helper and reboot requests are in; retry and resume, distribution and the host resources are not.
 
 Codify runs on macOS and Linux. This document describes how it runs on Windows: the CLI runs natively on Windows,
 Linux resources are applied inside WSL, and a small set of resources are applied to Windows itself. It ends with the
@@ -129,12 +130,13 @@ exist (then the `wsl` resource never runs). When the host needs a relay:
 
 1. It looks for `codify` in the distro (`wsl -d <distro> -- sh -lc 'command -v codify && codify --version'`). An
    install the user made themselves (apt, the install script) is used as it is.
-2. None found: the host downloads the Linux tarball (linux-x64 or linux-arm64, from the host's channel) itself and
-   unpacks it into the distro through `\\wsl.localhost\<distro>\`, at the same place the Linux install script uses, with
-   the same PATH line in the user's rc file. No sudo, and no curl needed in the distro.
+2. None found: the host downloads the Linux tarball (linux-x64 or linux-arm64, from the host's channel) itself into the
+   user's home through `\\wsl.localhost\<distro>\` and unpacks it there with the distro's `tar`, into
+   `~/.local/lib/codify`, links `~/.local/bin/codify` and adds `~/.local/bin` to the PATH in `~/.bashrc` (and `~/.zshrc`
+   when it exists). The install script uses `/usr/local`, which needs sudo; this needs no sudo and no curl in the distro.
 3. Older than the host: the host runs `codify update` inside the distro first. An install managed by apt or Homebrew
-   (`notUpdatable`) can't update itself: the host tells the user the command (`sudo apt upgrade codify`) and offers to
-   run it with the sudo password.
+   (`notUpdatable`) can't update itself: the host tells the user the command (`sudo apt-get install --only-upgrade
+   codify`) and offers to run it. apt's runs as root through `wsl.exe -u root`, so no sudo password is needed.
 
 The `wsl` resource runs the same install right after creating a distro. Nothing is installed in WSL for configs
 without WSL resources.
@@ -152,12 +154,15 @@ relay protocol has its own version number (`protocol` in `ready`), separate from
 
 Newline delimited JSON on the relay's stdin and stdout. Its stderr is passed to the host as plugin stderr.
 
-- Host to relay: `start { plugin, path|version }`, `send { plugin, message }` (any plugin IPC message), `run { id,
-  command, options, password? }` (a command the CLI runs for a plugin: root or stdin commands), `input { id, data }`,
-  `stop { id }`, `shutdown`.
-- Relay to host: `ready { protocol, version, os, distro, arch }`, `message { plugin, message }` (everything a plugin sends,
-  including `command_started`, `output` and `COMMAND_REQUEST`), `runOutput { id, data }`, `runExit { id, code }`,
-  `error { message }`.
+- Host to relay: `start { id, plugin, path|version, secureMode }`, `send { plugin, message }` (any plugin IPC message),
+  `run { id, command, options, password?, columns, rows }` (a command the CLI runs for a plugin: root or stdin
+  commands), `input { id, data }`, `stop { id }`, `validateSudo { id, password }`, `shutdown`.
+- Relay to host: `ready { protocol, version, os, distro, arch, osRelease, passwordlessSudo }`, `started { id, plugin }`,
+  `message { plugin, message }` (everything a plugin sends, including `command_started`, `output` and
+  `COMMAND_REQUEST`), `stdout` / `stderr { plugin, data }` (the plugin's pipes), `exit { plugin, code }`,
+  `runOutput { id, data }`, `runExit { id, result }`, `sudoValid { id, valid }`, `error { id?, message }`.
+- The protocol is version 1 (`RELAY_PROTOCOL_VERSION` in `src/wsl/relay-protocol.ts`). Lines that aren't JSON messages
+  (a login shell's greeting) are ignored.
 
 Prompts stay on the host. When a plugin in WSL asks for root, its `COMMAND_REQUEST` comes up to the host, the CLI asks
 for the sudo password in its usual UI, and sends `run` back with it. The relay runs `sudo` inside WSL with the existing
@@ -179,6 +184,10 @@ Windows has UAC instead of sudo. On the first `requiresRoot` command for the hos
 helper (`codify elevated-helper`, started with `Start-Process -Verb RunAs`, so one UAC prompt per run). It connects back
 over a named pipe with a random secret given on its command line, accepts only that connection, runs the commands it is
 sent and exits with the CLI. The Sudo password setting on "Ask every time" means a UAC prompt for every root command.
+
+The pipe carries newline delimited JSON: the helper says `hello { secret }`, then the CLI sends `run { id, command,
+cwd, env }`, `input { id, data }` and `stop { id }`, and the helper answers `output { id, data }` and `exit { id, code }`.
+Commands run in Windows PowerShell 5.1 like the CLI's own.
 
 ## 3. The host plugin (plugin-core on Windows)
 
@@ -274,9 +283,13 @@ This extends the retry-on-error work in progress.
   passwords).
 - Continuing plans the remaining resources again instead of replaying the saved plan, and skips the ones already done.
   If the config's hash changed, it refuses and suggests a normal apply.
-- A resource asks for a reboot with a new plugin message (or a result flag). The CLI saves the run, tells the user,
-  and on Windows adds a `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce` value that opens Windows Terminal with
-  `codify retry --run <id>` at the next login. Resuming by hand first removes the value.
+- A resource asks for a reboot with a plugin message, `reboot_request { resourceType, reason }` (no reply). The CLI
+  stops after that resource, marks the rest as not applied and tells the user to restart and run the same command
+  again. On Windows, when the user agrees, it adds a `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce` value
+  that opens PowerShell in the same directory with the same command at the next login; running Codify by hand first
+  removes the value. The next run plans everything again, so the resource that asked (the `wsl` resource, whose distro
+  doesn't exist yet) is planned again too. Until saved runs exist, that is the whole hand-off: later, the value will run
+  `codify retry --run <id>`.
 - `codify retry` without an id continues the most recent unfinished run. Runs expire after a few days.
 
 ## 7. The CLI on Windows
@@ -446,9 +459,12 @@ Also:
 
 - The syntax for references across targets in `dependsOn` (`windows:git` here). Same question for the plan's ids in
   JSON output.
-- How a resource asks for a reboot: a new IPC message, or a flag in the apply response.
 - Whether a Debian based distro should get Codify from the apt repository instead of the tarball. apt keeps it updated
   with the system, but installing needs sudo and updating needs the user's (or the host's) `apt upgrade`.
 - Whether `windows.distro` should allow several distros in one config (`wsl:<name>` already allows it per resource).
-- WSL 1: refuse (proposed) or support the resources that don't need systemd.
+- WSL 1: refused for now, with a message.
+- One sudo password is cached for the run. With several distros whose passwords differ, the user is asked again for
+  each command in the other ones.
+- Virtual resources (`node`) in a distro that doesn't exist yet are resolved by the host plugin, which looks at what is
+  installed on Windows.
 - How the integration tests get a WSL 2 capable Windows runner.

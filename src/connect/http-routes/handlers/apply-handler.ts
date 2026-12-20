@@ -5,9 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 
-import { ConnectOrchestrator } from '../../../orchestrators/connect.js';
 import { ajv } from '../../../utils/ajv.js';
-import { ShellUtils } from '../../../utils/shell.js';
+import { codifyCommand } from '../../codify-command.js';
 import { Session } from '../../socket-server.js';
 import { ConnectCommand, createCommandHandler } from '../create-command.js';
 import { commandEnv } from '../../variable-values.js';
@@ -26,17 +25,17 @@ export function applyHandler() {
       throw new Error('Invalid codify config');
     }
     
-    const tmpDir = await fs.mkdtemp(os.tmpdir() + '/');
+    const tmpDir = await fs.mkdtemp(os.tmpdir() + path.sep);
     const filePath = path.join(tmpDir, 'codify.jsonc');
     await fs.writeFile(filePath, JSON.stringify(codifyConfig, null, 2));
     
     session.additionalData.filePath = filePath;
 
-    return spawn(ShellUtils.getDefaultShell(), ['-c', `${ConnectOrchestrator.nodeBinary} ${ConnectOrchestrator.rootCommand} apply -p ${filePath}`], {
+    return spawn(...codifyCommand(['apply', '-p', filePath]), {
       name: TERMINAL_NAME,
       cols: 80,
       rows: 30,
-      cwd: process.env.HOME,
+      cwd: os.homedir(),
       // Values of the variables sent by the dashboard
       env: await commandEnv(body, session),
     });
