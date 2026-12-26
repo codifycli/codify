@@ -28,7 +28,7 @@
   "description": "The ultimate installation tool. Install packages, apps, settings and whole setups on macOS and Linux with one command.",
   "devDependencies": {
     "@codifycli/plugin-core": "^3.0.0",
-    "@oclif/prettier-config": "^0.2.1",
+    "@oclif/prettier-config": "^0.2.2",
     "@types/jju": "^1.4.5",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^20",
