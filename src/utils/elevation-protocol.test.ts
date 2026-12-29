@@ -55,7 +55,8 @@ describe.runIf(process.platform !== 'win32')('Elevated helper protocol', () => {
     read.input('yes\n');
     await expect(read.result).resolves.toMatchObject({ exitCode: 0, output: 'got yes\n' });
 
-    const long = connection.run('sleep 30', {}, () => {});
+    // exec: dash would run it as a child, which keeps the output open after the shell is killed
+    const long = connection.run('exec sleep 30', {}, () => {});
     long.stop();
     await expect(long.result).resolves.toMatchObject({ exitCode: 1 });
 
