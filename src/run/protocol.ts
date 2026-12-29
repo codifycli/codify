@@ -281,7 +281,11 @@ export type RunEvent =
   | { type: 'notices'; notices: RunNotice[] }
   | { type: 'message'; text: string }
   | { type: 'imported'; resources: Array<Record<string, unknown>>; errors: string[] }
-  | { type: 'files'; files: Array<{ file: string; newFile: string; diff: string }> }
+  /**
+   * The files the run wants to write, asked about next (`confirm`). They are shown as they will be written: values
+   * the user imports are in them. `previousFile` is left out for a file that doesn't exist yet.
+   */
+  | { type: 'files'; files: Array<{ file: string; previousFile?: string; newFile: string; diff: string }> }
   | { type: 'error'; error: RunError }
   /** The run is over. Followed by `exit`. */
   | { type: 'end'; outcome: RunOutcome; message?: string }

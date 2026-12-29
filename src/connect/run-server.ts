@@ -12,7 +12,7 @@ const DRAIN_TIMEOUT_MS = 1000;
 const MAX_TOKEN_LINE = 1024;
 
 /** The commands that can be shown by the page itself instead of a terminal (`nativeRuns` in GET /capabilities) */
-export const NATIVE_RUN_COMMANDS = ['apply', 'plan'];
+export const NATIVE_RUN_COMMANDS = ['apply', 'destroy', 'import', 'init', 'plan', 'refresh'];
 export const NATIVE_RUNS = { protocol: RUN_PROTOCOL_VERSION, commands: NATIVE_RUN_COMMANDS };
 
 /** The page asks for its own UI with `nativeRun: <protocol version>` in the body. Older pages get the terminal. */

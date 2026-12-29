@@ -192,8 +192,8 @@ connection change lands in the desktop app with the CLI.
 ## Runs shown by the dashboard (`src/run/`)
 
 A page can show a run with its own UI instead of the terminal. It sends `nativeRun: 1` in the start request's body, for
-the commands `GET /capabilities` lists in `nativeRuns` (`apply` and `plan` so far, `NATIVE_RUN_COMMANDS`). Pages that
-don't send it get the terminal like before.
+the commands `GET /capabilities` lists in `nativeRuns` (`NATIVE_RUN_COMMANDS`: every command the
+dashboard starts except `test`). Pages that don't send it get the terminal like before.
 
 - **Protocol**: `src/run/protocol.ts`, a copy of `src/run` of `@codifycli/schemas` 2.8 until that is published. The
   session's websocket carries it in text frames, one JSON object each (`RunEvent` to the page, `RunMessage` from it).
@@ -206,6 +206,9 @@ don't send it get the terminal like before.
   (`checkAnswer`, `VariableForm.validate`, `SudoUtils.validate`), and a bad one is `rejected` while the request stays open.
   Events go through `SecretRedactor`, and sensitive values are left out. A new prompt on `Reporter` needs a request kind in
   the protocol, or must be optional.
+- **Files** (refresh, import, init): the `files` event has the file before (`previousFile`) and after, with the values the
+  user is about to save, then a `confirm` about `files`. The file goes back to the page as before, in the `finish` message
+  of the main websocket, unchanged when nothing was saved. The orchestrators return a `CommandOutcome` for the `end` event.
 - **Terminal**: only used while a command needs one (`setRawMode`, or the page's `interact`), between two `terminal` events.
 - Use the optional `Reporter` methods (`finish`, `displayError`, `setSleepPrevented`...) instead of checking for a class.
 - **Tests**: `test/run/run-e2e.test.ts` runs the real `codify connect --headless` and real runs with a fake page.

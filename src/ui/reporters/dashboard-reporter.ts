@@ -1,4 +1,5 @@
 import { type CommandRequestData } from '@codifycli/schemas';
+import fs from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 
 import type { PluginError } from '../../common/errors.js';
@@ -162,11 +163,12 @@ export class DashboardReporter implements Reporter {
   async displayFileModifications(files: Array<{ file: string; modification: FileModificationResult }>): Promise<void> {
     this.onScreen = 'files';
     await this.send({
-      files: files.map(({ file, modification }) => ({
+      files: await Promise.all(files.map(async ({ file, modification }) => ({
         diff: stripVTControlCharacters(modification.diff),
         file,
         newFile: modification.newFile,
-      })),
+        previousFile: await fs.readFile(file, 'utf8').catch(() => undefined),
+      }))),
       type: 'files',
     });
   }

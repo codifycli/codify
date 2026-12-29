@@ -1,5 +1,8 @@
 // The mock resources, plus one that runs a command the user can type into, for the run protocol end-to-end tests
-import { Plugin, Resource, type ResourceSettings, getPty, runPlugin } from '@codifycli/plugin-core';
+import { type ModifyPlan, Plugin, Resource, type ResourceSettings, getPty, runPlugin } from '@codifycli/plugin-core';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 import { getMockResources } from '../../orchestrator/mocks/get-mock-resources.js';
 
@@ -30,4 +33,40 @@ class TalkerResource extends Resource<TalkerConfig> {
   async destroy(): Promise<void> {}
 }
 
-runPlugin(Plugin.create('default', [...getMockResources(), new TalkerResource()]));
+interface BoxConfig { items?: string[]; [key: string]: unknown }
+
+const BOX = path.join(os.homedir(), 'box.json');
+
+/** Something that is on the machine before a run, with items to remove one by one (like a package manager) */
+class BoxResource extends Resource<BoxConfig> {
+  getSettings(): ResourceSettings<BoxConfig> {
+    return {
+      id: 'box',
+      operatingSystems: ['Darwin', 'Linux'] as never,
+      schema: {
+        type: 'object', properties: { items: { type: 'array', items: { type: 'string' } } }, additionalProperties: false,
+      } as never,
+      parameterSettings: { items: { canModify: true, destroyItems: true, type: 'array' } },
+    };
+  }
+
+  async refresh(): Promise<Partial<BoxConfig> | null> {
+    return fs.readFile(BOX, 'utf8').then((text) => ({ items: JSON.parse(text) }), () => null);
+  }
+
+  async create(plan: { desiredConfig: BoxConfig }): Promise<void> {
+    await fs.writeFile(BOX, JSON.stringify(plan.desiredConfig.items ?? []));
+  }
+
+  async modify(_change: unknown, plan: ModifyPlan<BoxConfig>): Promise<void> {
+    const removed = (plan.currentConfig.items ?? []).filter((item) => !plan.desiredConfig.items?.includes(item));
+    const items: string[] = JSON.parse(await fs.readFile(BOX, 'utf8'));
+    await fs.writeFile(BOX, JSON.stringify([...new Set([...items, ...plan.desiredConfig.items ?? []])].filter((item) => !removed.includes(item))));
+  }
+
+  async destroy(): Promise<void> {
+    await fs.rm(BOX);
+  }
+}
+
+runPlugin(Plugin.create('default', [...getMockResources(), new TalkerResource(), new BoxResource()]));

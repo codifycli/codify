@@ -8,6 +8,7 @@ import { PluginInitOrchestrator } from '../common/initialize-plugins.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import type { CommandOutcome } from '../telemetry/run-stats.js';
 import { prettyFormatFileDiff } from '../ui/file-diff-pretty-printer.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { FileUtils } from '../utils/file.js';
@@ -25,7 +26,8 @@ export interface InitArgs {
 
 export const InitializeOrchestrator = {
 
-  async run(args: InitArgs, reporter: Reporter) {
+  /** Says how it ended: `cancelled` when the user didn't want the file saved */
+  async run(args: InitArgs, reporter: Reporter): Promise<CommandOutcome> {
     await reporter.displayInitBanner(args.skipBanner)
 
     ctx.processStarted(ProcessName.INIT)
@@ -83,7 +85,7 @@ export const InitializeOrchestrator = {
       await reporter.hide();
       await reporter.displayMessage('Nothing was saved.');
       ctx.processFinished(ProcessName.INIT);
-      process.exit(0);
+      return 'cancelled';
     }
 
     await reporter.hide();
@@ -101,8 +103,7 @@ Enjoy!
     `)
 
     ctx.processFinished(ProcessName.INIT);
-
-    process.exit(0);
+    return 'success';
   },
 
   async promptSaveLocation(reporter: Reporter): Promise<string> {

@@ -28,7 +28,7 @@ class Page {
   terminal = '';
   private seen = 0;
 
-  constructor(private readonly ws: WebSocket) {
+  constructor(private readonly ws: WebSocket, readonly sessionId: string) {
     ws.on('message', (data, isBinary) => {
       if (isBinary) this.terminal += data.toString();
       else this.events.push(JSON.parse(data.toString()));
@@ -89,6 +89,7 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
   let port: number;
   let main: WebSocket;
   let clientId: string;
+  const finishes = new Map<string, { data: { updated?: string }; success: boolean }>();
 
   beforeAll(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'codify-run-e2e-'));
@@ -118,6 +119,10 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
       main.on('error', reject);
       main.once('message', (data) => resolve(JSON.parse(data.toString()).data.clientId));
     });
+    main.on('message', (data) => {
+      const message = JSON.parse(data.toString());
+      if (message.key?.startsWith('finish:')) finishes.set(message.key.slice('finish:'.length), message);
+    });
   }, 120_000);
 
   afterAll(async () => {
@@ -134,7 +139,7 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
   async function start(command: string, body: Record<string, unknown>): Promise<Page> {
     const { sessionId } = await (await http('/session', { clientId })).json() as { sessionId: string };
     const ws = new WebSocket(`ws://localhost:${port}/ws/session/${sessionId}`, SECRET);
-    const page = new Page(ws);
+    const page = new Page(ws, sessionId);
     await new Promise((resolve, reject) => {
       ws.once('open', resolve);
       ws.once('error', reject);
@@ -144,8 +149,14 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
     return page;
   }
 
+  /** What the connect server tells the page's main connection when a run ended */
+  async function finished(page: Page): Promise<{ data: { updated?: string }; success: boolean }> {
+    await waitFor(() => finishes.has(page.sessionId), () => 'the finish message');
+    return finishes.get(page.sessionId)!;
+  }
+
   it('says which commands the page can show itself', async () => {
-    expect(await (await http('/capabilities')).json()).toMatchObject({ nativeRuns: { protocol: 1, commands: ['apply', 'plan'] } });
+    expect(await (await http('/capabilities')).json()).toMatchObject({ nativeRuns: { protocol: 1, commands: ['apply', 'destroy', 'import', 'init', 'plan', 'refresh'] } });
   });
 
   it('asks for values and variables, shows the plan, and applies once confirmed', async () => {
@@ -249,6 +260,90 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
     expect((await planned.next('plan')).plan.resources).toHaveLength(1);
     expect(await planned.next('end')).toMatchObject({ outcome: 'success' });
     expect(planned.of('request')).toEqual([]);
+  });
+
+  it('refreshes the config: shows the change to the file, and writes it once confirmed', async () => {
+    await fs.writeFile(path.join(home, 'box.json'), '["a","b"]');
+    const config = [PROJECT, { type: 'box', items: ['a'] }];
+    const sent = JSON.stringify(config, null, 2);
+
+    const [saved, declined, cancelled] = await Promise.all([1, 2, 3].map(() => start('refresh', { config, nativeRun: 1, type: 'refresh' })));
+    for (const page of [saved, declined, cancelled]) {
+      const { files } = await page.next('files');
+      expect(files).toMatchObject([{ previousFile: sent }]);
+      expect(JSON.parse(files[0].newFile)).toEqual([PROJECT, { type: 'box', items: ['a', 'b'] }]);
+      expect(page.of('imported')).toMatchObject([{ errors: [], resources: [{ core: { type: 'box' } }] }]);
+    }
+
+    const answer = async (page: Page, value: boolean) => {
+      const { id, request } = await page.request('confirm');
+      expect(request.about).toBe('files');
+      page.send({ answer: value, id, type: 'answer' });
+    };
+
+    await answer(saved, true);
+    expect(await saved.next('end')).toMatchObject({ outcome: 'success' });
+    const { data } = await finished(saved);
+    expect(JSON.parse(data.updated!)).toEqual([PROJECT, { type: 'box', items: ['a', 'b'] }]);
+
+    await answer(declined, false);
+    expect(await declined.next('end')).toMatchObject({ outcome: 'cancelled' });
+    expect((await finished(declined)).data.updated).toBe(sent);
+
+    await cancelled.request('confirm');
+    cancelled.send({ type: 'cancel' });
+    expect(await cancelled.next('end')).toMatchObject({ outcome: 'cancelled' });
+    expect((await finished(cancelled)).data.updated).toBe(sent);
+
+    const same = await start('refresh', { config: [PROJECT, { type: 'box', items: ['a', 'b'] }], nativeRun: 1, type: 'refresh' });
+    expect(await same.next('end')).toMatchObject({ outcome: 'no_changes' });
+  });
+
+  it('imports what the user picks, everywhere on the machine or by type', async () => {
+    await fs.writeFile(path.join(home, 'box.json'), '["a","b"]');
+    const [all, specific, missing] = await Promise.all([
+      start('import', { config: [PROJECT], nativeRun: 1, type: 'import' }),
+      start('import', { config: [PROJECT], nativeRun: 1, resourceTypes: ['box'], type: 'import_specific' }),
+      start('import', { config: [PROJECT], nativeRun: 1, resourceTypes: ['talker'], type: 'import_specific' }),
+    ]);
+
+    const select = await all.request('select-types');
+    expect(select.request.types).toContain('box');
+    all.send({ answer: ['not-in-the-list'], id: select.id, type: 'answer' });
+    await all.next('rejected');
+    all.send({ answer: ['box'], id: select.id, type: 'answer' });
+
+    for (const page of [all, specific]) {
+      expect(JSON.parse((await page.next('files')).files[0].newFile)).toEqual([PROJECT, { type: 'box', items: ['a', 'b'] }]);
+      page.send({ answer: true, id: (await page.request('confirm')).id, type: 'answer' });
+      expect(await page.next('end')).toMatchObject({ outcome: 'success' });
+    }
+
+    expect((await missing.next('imported')).errors).toEqual([expect.stringContaining('talker')]);
+    expect(await missing.next('end')).toMatchObject({ outcome: 'no_changes' });
+  });
+
+  it('destroys: asks which items to remove, shows the plan, then removes them', async () => {
+    await fs.writeFile(path.join(home, 'box.json'), '["a","b","c"]');
+    const page = await start('destroy', { config: [PROJECT, { type: 'box', items: ['a', 'b'] }], nativeRun: 1 });
+
+    const items = await page.request('destroy-items');
+    expect(items.request).toMatchObject({ canDestroyResource: true, otherItemCount: 1, type: 'box' });
+    const labels = items.request.items.map(({ label }) => label);
+    expect([...labels].sort()).toEqual(['a', 'b']);
+    page.send({ answer: { destroyResource: false, items: [7] }, id: items.id, type: 'answer' });
+    await page.next('rejected');
+    page.send({ answer: { destroyResource: false, items: [labels.indexOf('b')] }, id: items.id, type: 'answer' });
+
+    expect((await page.next('plan')).plan.resources).toMatchObject([{ id: 'box', operation: 'modify' }]);
+    const confirm = await page.request('confirm');
+    expect(confirm.request).toMatchObject({ about: 'plan', message: 'Destroy 1 resource?' });
+    page.send({ answer: true, id: confirm.id, type: 'answer' });
+
+    await page.next('progress', ({ progress }) => progress?.name === 'destroy' && progress.steps.some((step) => step.resourceKey === 'box'));
+    expect((await page.next('applied')).result.entries).toMatchObject([{ id: 'box', status: 'success' }]);
+    expect(await page.next('end')).toMatchObject({ outcome: 'success' });
+    expect(JSON.parse(await fs.readFile(path.join(home, 'box.json'), 'utf8'))).toEqual(['a', 'c']);
   });
 
   it('keeps drawing in the terminal for pages that don\'t ask for the protocol', async () => {

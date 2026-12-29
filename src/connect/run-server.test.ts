@@ -92,6 +92,7 @@ describe('RunServer', () => {
     expect(wantsNativeRun('apply', { nativeRun: 1 })).toBe(true);
     expect(wantsNativeRun('apply', {})).toBe(false);
     expect(wantsNativeRun('apply', { nativeRun: 2 })).toBe(false);
-    expect(wantsNativeRun('destroy', { nativeRun: 1 })).toBe(false);
+    expect(wantsNativeRun('refresh', { nativeRun: 1 })).toBe(true);
+    expect(wantsNativeRun('test', { nativeRun: 1 })).toBe(false);
   });
 });
