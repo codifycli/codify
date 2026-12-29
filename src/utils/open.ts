@@ -5,14 +5,15 @@ import os from 'node:os';
 import { ctx } from '../events/context.js';
 
 /**
- * Opens a URL or file with the default application (`open` on macOS, `xdg-open` on Linux, the Windows shell from WSL).
+ * Opens a URL or file with the default application (`open` on macOS, `xdg-open` on Linux, the Windows shell on Windows
+ * and from WSL).
  * Never throws: resolves false if the opener couldn't be started (the callers also print the URL).
  */
 export default function open(target: string): Promise<boolean> {
   const [command, args] = opener(target);
 
   return new Promise((resolve) => {
-    const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+    const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
     child.once('error', (error) => {
       ctx.debug(`Unable to open ${target} with ${command}: ${error.message}`);
       resolve(false);
@@ -29,7 +30,8 @@ function opener(target: string): [string, string[]] {
     return ['open', [target]];
   }
 
-  if (isWsl()) {
+  // Not `cmd /c start`: cmd would read the & of a URL's query as a command separator
+  if (process.platform === 'win32' || isWsl()) {
     // Encoded so the target is never interpreted by a shell
     const script = `Start-Process '${target.replaceAll('\'', '\'\'')}'`;
     return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]];

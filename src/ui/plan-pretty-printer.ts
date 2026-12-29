@@ -15,6 +15,7 @@ import {
   requiredByOf,
   resolvedForOf,
 } from './required-by.js';
+import { formatOperationCounts, operationCounts, planGroups } from './target-groups.js';
 
 export function prettyFormatPlan(plan: Plan) {
   const builder = [
@@ -27,33 +28,47 @@ export function prettyFormatPlan(plan: Plan) {
   ];
 
   let hasAutoAdded = false;
-  for (const resourcePlan of plan) {
-    const formattedPlan = prettyFormatResourcePlan(resourcePlan);
+  const formatResources = (resources: ResourcePlan[]) => {
+    for (const resourcePlan of resources) {
+      const formattedPlan = prettyFormatResourcePlan(resourcePlan);
 
-    const header = `${operationPrefix(resourcePlan.operation)}${resourcePlan.id} will ${resourceOperationText(resourcePlan.operation)}`;
-    const resolvedFor = resolvedForOf(plan, resourcePlan);
-    const resolvedForLine = resolvedFor.length > 0
-      ? [`${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatResolvedFor(resolvedFor))}`]
-      : [];
-    const requiredBy = requiredByOf(plan, resourcePlan);
-    if (requiredBy.length > 0) {
-      hasAutoAdded = true;
+      const header = `${operationPrefix(resourcePlan.operation)}${resourcePlan.id} will ${resourceOperationText(resourcePlan.operation)}`;
+      const resolvedFor = resolvedForOf(plan, resourcePlan);
+      const resolvedForLine = resolvedFor.length > 0
+        ? [`${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatResolvedFor(resolvedFor))}`]
+        : [];
+      const requiredBy = requiredByOf(plan, resourcePlan);
+      if (requiredBy.length > 0) {
+        hasAutoAdded = true;
+        builder.push(
+          `${chalk.bold(header)} ${chalk.bgHex(AUTO_ADDED_COLOR).hex('#FFFFFF').bold(` ${AUTO_ADDED_BADGE} `)}`,
+          `${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatRequiredBy(requiredBy))}`,
+          ...resolvedForLine,
+          ...(formattedPlan ? [formattedPlan] : []),
+          '',
+        );
+        continue;
+      }
+
       builder.push(
-        `${chalk.bold(header)} ${chalk.bgHex(AUTO_ADDED_COLOR).hex('#FFFFFF').bold(` ${AUTO_ADDED_BADGE} `)}`,
-        `${chalk.hex(AUTO_ADDED_COLOR)('  ↳')} ${chalk.dim(formatRequiredBy(requiredBy))}`,
+        chalk.bold(header),
         ...resolvedForLine,
         ...(formattedPlan ? [formattedPlan] : []),
         '',
       );
-      continue;
     }
+  };
 
-    builder.push(
-      chalk.bold(header),
-      ...resolvedForLine,
-      ...(formattedPlan ? [formattedPlan] : []),
-      '',
-    );
+  // Grouped by environment when the resources go to more than one (Windows first, then each WSL distro)
+  const groups = planGroups(plan);
+  if (groups) {
+    for (const group of groups) {
+      const counts = formatOperationCounts(operationCounts(group.resources));
+      builder.push(`${chalk.magenta.bold(group.label)}${counts ? chalk.dim(`  ${counts}`) : ''}`, '');
+      formatResources(group.resources);
+    }
+  } else {
+    formatResources(plan.resources);
   }
 
   const alreadyInstalled = alreadyInstalledOf(plan);

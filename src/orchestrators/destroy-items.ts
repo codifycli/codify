@@ -1,4 +1,4 @@
-import { type ResourceDefinition, ResourceOperation } from '@codifycli/schemas';
+import { type ResourceDefinition, ResourceOperation, type ResourceTarget } from '@codifycli/schemas';
 import { isDeepStrictEqual } from 'node:util';
 
 import { Plan, ResourcePlan } from '../entities/plan.js';
@@ -21,6 +21,8 @@ export interface DestroyItem {
 
 export interface DestroyItemsRequest {
   resourceId: string;
+  /** The resource's key (its id prefixed with its target on Windows hosts). Older callers only set resourceId */
+  resourceKey?: string;
   type: string;
   items: DestroyItem[];
   /** False for resources that can't be removed themselves (apt, npm): only their items can be removed */
@@ -76,7 +78,7 @@ export const DestroyItemSelector = {
 
     const requests = await ctx.subprocess(SubProcessName.FIND_EXISTING_RESOURCES, () => Promise.all(candidates.map((resourcePlan) => buildRequest(
       resourcePlan,
-      project.stateConfigs?.find((s) => s.id === resourcePlan.id),
+      project.stateConfigs?.find((s) => s.key === resourcePlan.key),
       resourceDefinitions.get(resourcePlan.resourceType)!,
       pluginManager,
     ))));
@@ -94,15 +96,17 @@ export const DestroyItemSelector = {
         continue;
       }
 
+      // By key: the same type can be destroyed on Windows and in WSL in one run
+      const key = request.resourceKey ?? request.resourceId;
       if (selection.items.length === 0) {
-        project.removeFromDestroy(request.resourceId);
-        removedIds.add(request.resourceId);
+        project.removeFromDestroy(key);
+        removedIds.add(key);
         continue;
       }
 
-      const { state, desired } = itemRemovalConfigs(request, selection, project.stateConfigs!.find((s) => s.id === request.resourceId)!);
-      project.setItemRemoval(request.resourceId, state, desired);
-      replanIds.push(request.resourceId);
+      const { state, desired } = itemRemovalConfigs(request, selection, project.stateConfigs!.find((s) => s.key === key)!);
+      project.setItemRemoval(key, state, desired);
+      replanIds.push(key);
     }
 
     if (replanIds.length === 0 && removedIds.size === 0) {
@@ -114,7 +118,7 @@ export const DestroyItemSelector = {
       : [];
 
     const result = new Plan([
-      ...plan.resources.filter((r) => !removedIds.has(r.id) && !replanIds.includes(r.id)),
+      ...plan.resources.filter((r) => !removedIds.has(r.key) && !replanIds.includes(r.key)),
       ...replanned,
     ], project);
     result.warnings = plan.warnings;
@@ -138,11 +142,11 @@ export function keepNeverDestroyed(plan: Plan, project: Project, resourceDefinit
   }
 
   for (const r of kept) {
-    project.removeFromDestroy(r.id);
+    project.removeFromDestroy(r.key);
   }
 
-  const keptIds = new Set(kept.map((r) => r.id));
-  const result = new Plan(plan.resources.filter((r) => !keptIds.has(r.id)), project);
+  const keptKeys = new Set(kept.map((r) => r.key));
+  const result = new Plan(plan.resources.filter((r) => !keptKeys.has(r.key)), project);
   result.warnings = [
     ...plan.warnings,
     ...kept.map((r) => `${r.id} is kept: Codify doesn't remove it. Delete it yourself if you no longer need it.`),
@@ -159,7 +163,7 @@ async function buildRequest(
 ): Promise<DestroyItemsRequest> {
   const itemParameters = definition.destroy!.itemParameters!;
   const state = stateConfig?.parameters ?? {};
-  const installed = await findInstalledItems(stateConfig ?? new ResourceConfig({ type: resourcePlan.resourceType }), itemParameters, pluginManager);
+  const installed = await findInstalledItems(stateConfig ?? new ResourceConfig({ type: resourcePlan.resourceType }), itemParameters, pluginManager, resourcePlan.target);
   const declaresItems = itemParameters.some((p) => Array.isArray(state[p]) && (state[p] as unknown[]).length > 0);
 
   const items: DestroyItem[] = itemParameters.flatMap((parameter) => {
@@ -180,6 +184,7 @@ async function buildRequest(
     items,
     otherItemCount: installedCount === null ? null : Math.max(0, installedCount - items.length),
     resourceId: resourcePlan.id,
+    resourceKey: resourcePlan.key,
     type: resourcePlan.resourceType,
   };
 }
@@ -189,6 +194,7 @@ async function findInstalledItems(
   stateConfig: ResourceConfig,
   itemParameters: string[],
   pluginManager: PluginManager,
+  target?: ResourceTarget,
 ): Promise<null | Record<string, unknown>> {
   try {
     const response = await pluginManager.importResource({
@@ -197,7 +203,7 @@ async function findInstalledItems(
         ...stateConfig.parameters,
         ...Object.fromEntries(itemParameters.map((p) => [p, null])),
       },
-    });
+    }, false, target ?? stateConfig.target);
 
     return response.result?.[0]?.parameters ?? null;
   } catch (error) {

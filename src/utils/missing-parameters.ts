@@ -13,7 +13,7 @@ import { valueRules } from './value-rules.js';
 type Schema = Record<string, any>;
 
 // Keys that live on the resource's core and are never part of the parameters
-const CORE_KEYS = new Set(['dependsOn', 'distro', 'name', 'os', 'type']);
+const CORE_KEYS = new Set(['dependsOn', 'distro', 'name', 'os', 'target', 'type']);
 
 /**
  * Finds the values a resource still needs before it can be planned using the resource's JSON schema:

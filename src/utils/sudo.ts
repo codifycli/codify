@@ -21,6 +21,8 @@ function spawnWithInput(command: string, args: string[], input?: string): Promis
 }
 
 let passwordless: Promise<boolean> | undefined;
+// Windows hosts: the sudo password asked there is the WSL distro's, checked by its relay
+let remoteValidator: ((password?: string) => Promise<boolean>) | undefined;
 
 export const SudoUtils = {
   /** The CLI runs as root: commands that need root run directly, without sudo (which may not even be installed). */
@@ -34,13 +36,30 @@ export const SudoUtils = {
    * cached credentials so a recent `sudo` in the user's terminal doesn't count. Checked once per process.
    */
   isPasswordless(): Promise<boolean> {
+    // Windows has no sudo (Windows 11's own `sudo` opens a UAC prompt): root commands go to the elevated helper
+    if (OsUtils.isWindows()) {
+      return Promise.resolve(false);
+    }
+
     passwordless ??= SudoUtils.isRoot()
       ? Promise.resolve(true)
       : execFileAsync('sudo', ['-n', '-k', 'true'], { timeout: 10_000 }).then(() => true, () => false);
     return passwordless;
   },
 
+  /**
+   * Where sudo passwords are checked when it isn't this machine: on Windows the only sudo password is the one of the
+   * WSL distro, checked by the relay (`sudo -Skv` in the distro). Undefined removes it.
+   */
+  useRemoteValidator(validator: ((password?: string) => Promise<boolean>) | undefined): void {
+    remoteValidator = validator;
+  },
+
   async validate(password?: string): Promise<boolean> {
+    if (OsUtils.isWindows()) {
+      return remoteValidator ? remoteValidator(password).catch(() => false) : false;
+    }
+
     try {
       if (OsUtils.isMacOS()) {
         // Sudo with -SNv will not prompt if within sudo cache timeout. Mac OS uses -SNv instead of -Snv
@@ -56,6 +75,10 @@ export const SudoUtils = {
   },
 
   async invalidate(): Promise<void> {
+    if (OsUtils.isWindows()) {
+      return;
+    }
+
     try {
       await execFileAsync('sudo', ['-k']);
     } catch { /* sudo -k never fails meaningfully */ }

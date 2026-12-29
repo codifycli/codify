@@ -58,7 +58,7 @@ export interface RunContext {
  * Must run after plugins are initialized (resource schemas are needed) and before validation.
  */
 // Properties every resource accepts (handled by the CLI, not settings of the resource)
-const CORE_KEYS = new Set(['dependsOn', 'distro', 'name', 'os', 'type', 'when']);
+const CORE_KEYS = new Set(['dependsOn', 'distro', 'name', 'os', 'target', 'type', 'when']);
 
 export const MissingParametersResolver = {
   /**
@@ -128,7 +128,7 @@ export const MissingParametersResolver = {
               resourceType: resource.type,
               parameter: p.path[0],
               local: (query: string, entered: Record<string, unknown>) => pluginManager.suggest(
-                resource.type, p.path[0] as string, query, { ...resource.parameters, ...entered },
+                resource.type, p.path[0] as string, query, { ...resource.parameters, ...entered }, resource.target,
               ),
             }
             : undefined,

@@ -36,7 +36,8 @@ describe('init hook (autoupdate)', () => {
     await hook.call({ config } as never, { argv: [], config, context: {} as never, id });
   };
 
-  it('starts `update --autoupdate` in the background once per interval', async () => {
+  // The fake codify bin is a shell script
+  it.skipIf(process.platform === 'win32')('starts `update --autoupdate` in the background once per interval', async () => {
     await run('plan');
     await vi.waitFor(() => expect(readFileSync(calls, 'utf8')).toBe('update --autoupdate\n'));
     expect(existsSync(path.join(tmp, 'cache', 'lastrun'))).toBe(true);
@@ -111,7 +112,7 @@ describe('init hook (update notice)', () => {
 
   const readCheck = () => JSON.parse(readFileSync(path.join(cacheDir, 'version-check.json'), 'utf8'));
 
-  it('starts the version check in the background once a day, even with autoupdate disabled', async () => {
+  it.skipIf(process.platform === 'win32')('starts the version check in the background once a day, even with autoupdate disabled', async () => {
     await run('plan');
     await vi.waitFor(() => expect(readFileSync(calls, 'utf8')).toBe('update --check\n'));
     expect(readCheck()).toMatchObject({ channel: 'stable', checkedAt: expect.any(Number) });

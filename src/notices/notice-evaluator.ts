@@ -56,7 +56,7 @@ export const NoticeEvaluator = {
 
       result.set(notice, project.resourceConfigs
         .filter((r) => notice.origins.some((n) => r.origins.some((o) => isWithin(o, n))))
-        .map((r) => r.id));
+        .map((r) => r.key));
     }
 
     return result;

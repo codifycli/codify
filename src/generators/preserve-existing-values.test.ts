@@ -41,17 +41,17 @@ describe('preserve existing values', () => {
 
   it('keeps the core properties of the existing declaration', () => {
     expect(mergeImportedIntoExisting(
-      { type: 'npm', name: 'frontend', dependsOn: ['nvm'], os: ['macOS'], distro: ['ubuntu'], globalInstall: ['a'] },
+      { type: 'npm', name: 'frontend', dependsOn: ['nvm'], os: ['macOS'], distro: ['ubuntu'], target: 'wsl', globalInstall: ['a'] },
       { globalInstall: ['a', 'b'] },
     )).toEqual({
-      type: 'npm', name: 'frontend', dependsOn: ['nvm'], os: ['macOS'], distro: ['ubuntu'], globalInstall: ['a', 'b'],
+      type: 'npm', name: 'frontend', dependsOn: ['nvm'], os: ['macOS'], distro: ['ubuntu'], target: 'wsl', globalInstall: ['a', 'b'],
     });
   })
 
   it('the imported parameters can never change the core properties', () => {
     expect(mergeImportedIntoExisting(
       { type: 'npm', globalInstall: ['a'] },
-      { name: '0', os: ['linux'], globalInstall: ['b'] },
+      { name: '0', os: ['linux'], target: 'windows', globalInstall: ['b'] },
     )).toEqual({ type: 'npm', globalInstall: ['b'] });
   })
 })
