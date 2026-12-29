@@ -91,6 +91,7 @@ export class PlanOrchestrator {
       ...(project.wslDistro?.reason ? [project.wslDistro.reason] : []),
       ...PlanOrchestrator.templateNameClashWarnings(project),
       ...PlanOrchestrator.implicitVariablesWarning(project),
+      ...PlanOrchestrator.renamedParameterWarnings(project),
       ...templateMergeWarnings.map((w) => PlanOrchestrator.formatMergeWarning(w)),
       ...virtualWarnings,
     ];
@@ -121,6 +122,12 @@ export class PlanOrchestrator {
     return project.source.templateNameClashes.map((name) =>
       `"${name}" is both a resource type and a template. Using the resource. Pass --template to use the template instead (ex: codify install --template ${name}).`
     );
+  }
+
+  static renamedParameterWarnings(project: Project): string[] {
+    return project.resourceConfigs.flatMap((resource) => resource.renamedParameters.map(({ from, to }) =>
+      `${resource.id}: "${from}" is now called "${to}" (${from} says where a resource goes on Windows). Rename it in your config.`
+    ));
   }
 
   static implicitVariablesWarning(project: Project): string[] {

@@ -21,6 +21,7 @@ import {
 import { ajv } from '../utils/ajv.js';
 import { AjvValidationError } from '../common/errors.js';
 import { SourceMapCache } from './source-maps.js';
+import { migrateRenamedParameters } from './renamed-parameters.js';
 
 const projectConfigValidator = ajv.compile(ProjectSchema);
 const resourceConfigValidator = ajv.compile(ResourceSchema);
@@ -90,6 +91,7 @@ class Factory {
       }
 
       default: {
+        const renamed = migrateRenamedParameters(rawConfig as Record<string, unknown>);
         if (!this.validateResourceConfig(rawConfig)) {
           throw new AjvValidationError(
             `invalid resource config for "${rawConfig.type}" resource`,
@@ -99,7 +101,9 @@ class Factory {
           )
         }
 
-        return new ResourceConfig(parsedConfig.contents, parsedConfig.sourceMapKey);
+        const resource = new ResourceConfig(parsedConfig.contents, parsedConfig.sourceMapKey);
+        resource.renamedParameters = renamed;
+        return resource;
       }
     }
   };
