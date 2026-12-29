@@ -82,3 +82,14 @@ export interface DocumentSummary {
   resources: string[];
   updatedAt: null | string;
 }
+
+/** GET /v1/documents/:id/text */
+export interface DocumentText {
+  id: string;
+  name: string;
+  /** The user's own document. Only the owner can delete it. */
+  owned: boolean;
+  trashed: boolean;
+  /** As stored, with its comments */
+  text: string;
+}

@@ -59,15 +59,68 @@ export const SavedValuesClient = {
 
     return (rows ?? []).map((r) => savedKey(r.kind, r.scope, r.name));
   },
+
+  /** The names taken in the user's personal entries, or in a document's. Names only, never values. */
+  async listEntries(target: SecretTarget): Promise<SavedEntry[]> {
+    const filter = target.scope === 'user' ? 'scope=eq.user' : `scope=eq.document&document_id=eq.${encodeURIComponent(target.documentId)}`;
+    return await request<SavedEntry[]>(`variables?select=id,kind,name&${filter}`, { method: 'GET' }) ?? [];
+  },
+
+  /** Saves a secret, encrypted in the dashboard. `existingId` replaces the value of an entry. */
+  async saveSecret(target: SecretTarget, secret: { existingId?: string; name: string; value: string }): Promise<void> {
+    /* eslint-disable camelcase */
+    const [path, body] = secret.existingId
+      ? ['rpc/update_variable', { p_id: secret.existingId, p_value: secret.value }]
+      : ['rpc/create_variable', {
+        p_kind: 'secret',
+        p_scope: target.scope,
+        p_name: secret.name,
+        p_value: secret.value,
+        p_document_id: target.scope === 'document' ? target.documentId : null,
+      }];
+    /* eslint-enable camelcase */
+
+    const response = await send(path as string, { method: 'POST', body: JSON.stringify(body) });
+    if (!response.ok) {
+      // Only the code: this message goes to the agent, and a database error can quote the values it was given
+      const { code } = await response.json().catch(() => ({})) as { code?: string };
+      throw new Error(SAVE_ERRORS[code ?? ''] ?? `Unable to save the secret ${secret.name} (${response.status})`);
+    }
+  },
+};
+
+/** Where a secret is saved: the user's own entries, or a dashboard document (shared with its editors) */
+export type SecretTarget = { documentId: string; scope: 'document' } | { scope: 'user' };
+
+export interface SavedEntry {
+  id: string;
+  kind: SavedReference['kind'];
+  name: string;
+}
+
+const SAVE_ERRORS: Record<string, string> = {
+  '22001': 'The value is too long to be saved as a secret (64 KB at most).',
+  '23505': 'An entry with this name already exists. Pick another name.',
+  '42501': 'You need edit access to the document to save secrets in it.',
+  '54000': 'The limit of 500 saved variables and secrets is reached.',
 };
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await send(path, init);
+  if (!response.ok) {
+    throw new Error(`Unable to load saved variables and secrets (${response.status}): ${await response.text()}`);
+  }
+
+  return (await response.json()) as T;
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
   const token = LoginHelper.get()?.credentials?.accessToken;
   if (!token) {
     throw new Error('Not logged in');
   }
 
-  const response = await fetch(`${config.supabaseUrl}/rest/v1/${path}`, {
+  return fetch(`${config.supabaseUrl}/rest/v1/${path}`, {
     ...init,
     headers: {
       apikey: config.supabasePublishableKey,
@@ -75,10 +128,4 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
       'content-type': 'application/json',
     },
   });
-
-  if (!response.ok) {
-    throw new Error(`Unable to load saved variables and secrets (${response.status}): ${await response.text()}`);
-  }
-
-  return (await response.json()) as T;
 }

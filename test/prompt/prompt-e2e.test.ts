@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type ScriptChunk, startFakeAgent } from './fixtures/fake-agent.js';
+import { DOCUMENT_ID, type ScriptChunk, startFakeAgent } from './fixtures/fake-agent.js';
 
 /*
  * End-to-end: runs the real CLI (`bin/dev.js prompt`) in a pseudo terminal against a fake agent server, and drives it
@@ -72,6 +72,8 @@ class Terminal {
 
 // The SelectInput pointer is "❯" when the terminal supports Unicode, ">" otherwise (TERM=linux)
 const selected = (label: string) => new RegExp(`[>❯] ${label.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`)}`);
+
+const ENV_CONTENTS = 'DATABASE_URL=postgres://me:hunter2@localhost/db\nSTRIPE_KEY="sk_test_123"\n';
 
 const ENTER = '\r';
 const DOWN = '\u001B[B';
@@ -154,7 +156,7 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
       expect(chat.body.memory).toEqual({ thread: 'thread-e2e', resource: 'anon-user' });
       expect(chat.body.messages).toHaveLength(1);
       expect(chat.body.machine).toMatchObject({ os: expect.any(String), arch: process.arch });
-      expect(chat.body.features).toEqual(['template-exclude', 'targets']);
+      expect(chat.body.features).toEqual(['template-exclude', 'documents', 'targets']);
     }
 
     const toolOutput = (request: number, toolCallId: string) => chats[request].body.messages[0].parts
@@ -170,6 +172,62 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
     const configPath = toolOutput(6, 'c6').configPath as string;
     expect(configPath.startsWith(path.join(home, '.codify', 'sessions', 'thread-e2e'))).toBe(true);
     expect(JSON.parse(await fs.readFile(configPath, 'utf8'))).toEqual(JSON.parse(CONFIG));
+
+    terminal.write(CTRL_C);
+    await terminal.exited;
+  });
+
+  it('captures a project in a document, with its env file as a secret, and deletes it only when asked twice', async () => {
+    const project = path.join(home, 'code', 'ovrtone');
+    await fs.mkdir(path.join(project, '.git'), { recursive: true });
+    await fs.writeFile(path.join(project, '.git', 'config'), '[remote "origin"]\n\turl = https://me:ghp_token@github.com/acme/ovrtone.git\n');
+    await fs.writeFile(path.join(project, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await fs.writeFile(path.join(project, '.env'), ENV_CONTENTS);
+    const document = JSON.stringify([
+      { type: 'git-repository', directory: '~/ovrtone', repository: 'https://github.com/acme/ovrtone.git' },
+      { type: 'file', path: '~/ovrtone/.env', contents: '${{ secrets.file.OVRTONE_ENV }}', dependsOn: ['git-repository'] },
+    ], null, 2);
+
+    agent = await startFakeAgent([
+      [{ type: 'tool', id: 'c1', name: 'scan_project', input: { project: 'ovrtone' } }],
+      [{ type: 'tool', id: 'c2', name: 'save_document', input: {
+        name: 'Ovrtone', config: document, summary: 'Set up the ovrtone project', env_files: [{ path: path.join(project, '.env'), secret: 'OVRTONE_ENV' }],
+      } }],
+      [{ type: 'tool', id: 'c3', name: 'delete_document', input: { document_id: DOCUMENT_ID } }],
+      [{ type: 'text', text: 'Kept your document.' }],
+    ]);
+    await agent.logIn(home);
+    terminal = new Terminal(['prompt', 'capture my ovrtone project in a codify file'], {
+      HOME: home, CODIFY_AGENT_URL: agent.url, CODIFY_SUPABASE_URL: agent.url, CODIFY_API_URL: agent.url,
+    });
+
+    await terminal.waitFor('Create the document "Ovrtone" on your Codify dashboard?', 120_000);
+    expect(terminal.screen()).toContain('+     "type": "git-repository"');
+    expect(terminal.screen()).toMatch(/Save ~\/code\/ovrtone\/\.env \(2 variables\) as the encrypted secret OVRTONE_ENV/);
+    expect(agent.requests.some((r) => r.url === '/v1/documents')).toBe(false);
+    terminal.write(ENTER);
+
+    // Deleting starts on "No"
+    await terminal.waitFor('Delete the document "Ovrtone"?');
+    await terminal.waitFor(selected('No'));
+    terminal.write(ENTER);
+    await terminal.waitFor('Kept your document.');
+
+    expect(agent.requests.find((r) => r.url === '/v1/documents')?.body).toMatchObject({ name: 'Ovrtone', initialContents: document });
+    expect(agent.requests.find((r) => r.url === '/rest/v1/rpc/create_variable')?.body).toMatchObject({
+      p_document_id: DOCUMENT_ID, p_kind: 'secret', p_name: 'OVRTONE_ENV', p_scope: 'document', p_value: ENV_CONTENTS,
+    });
+    expect(agent.requests.some((r) => r.url.endsWith('/trash'))).toBe(false);
+
+    // The agent sees the names of the variables, never a value or the token in the remote
+    const chats = agent.chatRequests();
+    const sent = JSON.stringify(chats.map((c) => c.body));
+    expect(sent).toContain('DATABASE_URL');
+    expect(sent).toContain('https://github.com/acme/ovrtone.git');
+    for (const secret of ['hunter2', 'sk_test_123', 'ghp_token']) {
+      expect(sent).not.toContain(secret);
+      expect(terminal.screen()).not.toContain(secret);
+    }
 
     terminal.write(CTRL_C);
     await terminal.exited;

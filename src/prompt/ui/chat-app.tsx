@@ -17,7 +17,7 @@ import type { AgentApi } from '../agent-api.js';
 import type { AgentAuth } from '../auth.js';
 import { getMachineInfo } from '../machine-info.js';
 import { combineHistory, PromptHistoryFile } from '../prompt-history-file.js';
-import type { ToolHost } from '../tool-host.js';
+import type { ApprovalRequest, ToolHost } from '../tool-host.js';
 import { shouldSendToolResults } from './client-tools.js';
 import { formatError, LivePartsView, type MessageData, TranscriptItemView } from './message-view.js';
 import { browseFrom, type HistoryIndex, promptHistory, stepHistory } from './prompt-history.js';
@@ -40,9 +40,10 @@ export interface ChatAppProps {
 
 /**
  * Config features this CLI supports that older CLIs don't. The agent only uses them when they are listed (ex: `exclude`
- * on template blocks, @codifycli/schemas 2.4; `target` on resources and templates, Windows hosts with WSL, 2.7).
+ * on template blocks, @codifycli/schemas 2.4; `documents`: the scan_project and *_document tools; `target` on resources and
+ * templates, Windows hosts with WSL, 2.7).
  */
-export const AGENT_FEATURES = ['template-exclude', 'targets'];
+export const AGENT_FEATURES = ['template-exclude', 'documents', 'targets'];
 
 // The server owns tool schemas and descriptions (they're registered as client tools on the agent); the CLI only
 // executes them. A permissive schema keeps the AI SDK from rejecting arguments the server already validated.
@@ -72,6 +73,11 @@ function buildToolkit(host: ToolHost): Toolkit {
     codify_inspect: tool('Inspect what is installed', (args) => host.codifyInspect(args)),
     codify_plan: tool('Plan a config', (args) => host.codifyPlan(args)),
     codify_apply: tool('Apply a config', (args, { toolCallId }) => host.codifyApply(args, toolCallId)),
+    scan_project: tool('Look at a project', (args) => host.scanProject(args)),
+    list_documents: tool('List Codify documents', (args) => host.listDocuments(args)),
+    read_document: tool('Read a Codify document', (args) => host.readDocument(args)),
+    save_document: tool('Create or edit a Codify document', (args) => host.saveDocument(args)),
+    delete_document: tool('Delete a Codify document', (args) => host.deleteDocument(args)),
   } as unknown as Toolkit;
 }
 
@@ -205,16 +211,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
         <Box marginTop={1}><Text color="red">{props.transportError}</Text></Box>
       )}
 
-      {approval && (
-        <Box flexDirection="column" marginTop={1}>
-          <Text><Text bold color={WARNING}>{approval.asRoot ? 'Run as root? ' : 'Allow this command? '}</Text><Text color={ACCENT}>{approval.command}</Text></Text>
-          <Text {...MUTED}>{approval.reason}</Text>
-          <SelectInput
-            items={[{ label: 'Yes, run it', value: 'yes' }, { label: 'No', value: 'no' }]}
-            onSelect={(item) => approval.resolve(item.value === 'yes')}
-          />
-        </Box>
-      )}
+      {approval && <ApprovalPrompt approval={approval} />}
 
       {/* The plan / confirmation / apply progress UI, sudo prompts, etc. */}
       {host.reporter.element}
@@ -258,6 +255,30 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
   );
 }
 
+function ApprovalPrompt({ approval }: { approval: ApprovalRequest }) {
+  const accept = { label: approval.kind === 'command' ? 'Yes, run it' : approval.accept, value: 'yes' };
+  const decline = { label: 'No', value: 'no' };
+
+  return (
+    <Box flexDirection="column" marginTop={1}>
+      {approval.kind === 'command'
+        ? <>
+          <Text><Text bold color={WARNING}>{approval.asRoot ? 'Run as root? ' : 'Allow this command? '}</Text><Text color={ACCENT}>{approval.command}</Text></Text>
+          <Text {...MUTED}>{approval.reason}</Text>
+        </>
+        : <>
+          <Text bold color={WARNING}>{approval.title}</Text>
+          {approval.details.map((line) => <Text key={line}>{line}</Text>)}
+        </>}
+      <SelectInput
+        // Enter on a question that just appeared must not delete anything
+        items={approval.kind === 'change' && approval.destructive ? [decline, accept] : [accept, decline]}
+        onSelect={(item) => approval.resolve(item.value === 'yes')}
+      />
+    </Box>
+  );
+}
+
 function summarized<T extends Exclude<TranscriptItem, { kind: 'banner' }>>(item: T, props: ChatAppProps): T {
   if (item.kind !== 'user' || !props.initialPromptSummary || item.text !== props.initialPrompt) return item;
   return { ...item, text: props.initialPromptSummary };
@@ -270,7 +291,7 @@ function Banner(props: { auth: AgentAuth; diagnosing: boolean; resumed: boolean 
       <Text {...MUTED}>
         {props.diagnosing
           ? 'Looking into what failed. Ask follow-up questions here, or press Ctrl+C to leave. Nothing is applied without your approval.'
-          : `${props.resumed ? 'Resuming your conversation. ' : ''}Describe a change and Codify will plan it against this machine. Nothing is applied without your approval.`}
+          : `${props.resumed ? 'Resuming your conversation. ' : ''}Describe a change and Codify will plan it against this machine. It can also capture a project in a Codify document. Nothing is applied or saved without your approval.`}
       </Text>
       {props.auth.isAnonymous && !props.diagnosing && (
         <Text {...MUTED}>Not logged in: you have a few free prompts. Run `codify login` to keep going.</Text>
