@@ -18,7 +18,26 @@ on:
         default: true
 
 jobs:
+  # The plugin's build script runs Unix commands; its bundle is plain JavaScript, so it's built once on Linux.
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: codifycli/default-plugin
+          # On a push, the plugin's Windows branch until it is merged
+          ref: ${{ inputs.plugin_ref || 'claude/confident-davinci-lf3o1x' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: npm ci && npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: default-plugin
+          path: dist
+
   e2e:
+    needs: plugin
     strategy:
       fail-fast: false
       matrix:
@@ -37,22 +56,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: codify
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          repository: codifycli/default-plugin
-          # On a push, the plugin's Windows branch until it is merged
-          ref: ${{ inputs.plugin_ref || 'claude/confident-davinci-lf3o1x' }}
-          path: default-plugin
+          name: default-plugin
+          path: default-plugin/dist
       - uses: actions/setup-node@v4
         with:
           node-version: 22.x
       - name: Build the CLI
         working-directory: codify
-        run: |
-          npm ci
-          npm run build
-      - name: Build the default plugin
-        working-directory: default-plugin
         run: |
           npm ci
           npm run build
