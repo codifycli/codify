@@ -493,14 +493,28 @@ jobs:
           (cd windows/launcher && go test ./...)
           windows/launcher/build.sh
 
+      # Until the AZURE_* deploy secrets exist, beta releases ship an unsigned launcher (Windows shows a SmartScreen
+      # warning). Stable releases are never unsigned.
       - name: Load the signing credentials
         shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
         run: |
           node .github/scripts/deploy-secrets.mjs env \
-            AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET \
-            AZURE_TRUSTED_SIGNING_ENDPOINT AZURE_TRUSTED_SIGNING_ACCOUNT AZURE_CERTIFICATE_PROFILE
+            'AZURE_TENANT_ID?' 'AZURE_CLIENT_ID?' 'AZURE_CLIENT_SECRET?' \
+            'AZURE_TRUSTED_SIGNING_ENDPOINT?' 'AZURE_TRUSTED_SIGNING_ACCOUNT?' 'AZURE_CERTIFICATE_PROFILE?'
+          if grep -q '^AZURE_TENANT_ID<<' "$GITHUB_ENV"; then
+            echo "SIGN=true" >> "$GITHUB_ENV"
+          elif [ "$CHANNEL" = "stable" ]; then
+            echo "::error::The AZURE_* deploy secrets are missing: stable releases must be signed."
+            exit 1
+          else
+            echo "SIGN=false" >> "$GITHUB_ENV"
+            echo "::warning::The AZURE_* deploy secrets are missing: the Windows launcher of this $CHANNEL release isn't signed."
+          fi
 
       - name: Sign
+        if: ${{ env.SIGN == 'true' }}
         uses: azure/trusted-signing-action@v0.5.1
         with:
           azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
@@ -516,6 +530,7 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Check the signatures
+        if: ${{ env.SIGN == 'true' }}
         shell: pwsh
         run: |
           foreach ($file in Get-ChildItem windows/launcher/dist/*.exe) {
