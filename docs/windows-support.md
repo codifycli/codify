@@ -137,6 +137,8 @@ exist (then the `wsl` resource never runs). When the host needs a relay:
 3. Older than the host: the host runs `codify update` inside the distro first. An install managed by apt or Homebrew
    (`notUpdatable`) can't update itself: the host tells the user the command (`sudo apt-get install --only-upgrade
    codify`) and offers to run it. apt's runs as root through `wsl.exe -u root`, so no sudo password is needed.
+   If the newest version on the distro's own channel is still older (a beta host, a stable distro), the host's channel is
+   used: `codify update <channel>`, or an install in `~/.local` next to apt's or Homebrew's.
 
 The `wsl` resource runs the same install right after creating a distro. Nothing is installed in WSL for configs
 without WSL resources.

@@ -44,7 +44,9 @@ async function hostChannel(): Promise<string> {
 /**
  * Makes sure the distro has a Codify at least as new as the host (docs/windows-support.md, "Installing Codify in the
  * distro"): an install the user made is used as it is, none is installed from the host's channel, an older one is
- * updated (`codify update`, or apt / Homebrew after asking).
+ * updated (`codify update`, or apt / Homebrew after asking). When the newest version it can get that way is still older
+ * (a beta host, a stable distro), the host's channel is used: `codify update <channel>`, or an install of our own next to
+ * apt's or Homebrew's, which only have stable versions.
  */
 export async function ensureCodifyInDistro(distro: string, confirm: ConfirmUpdate): Promise<DistroCodify> {
   let info = await findCodify(distro);
@@ -73,6 +75,16 @@ export async function ensureCodifyInDistro(distro: string, confirm: ConfirmUpdat
   }
 
   info = await findCodify(distro);
+  if (needsUpdate(info.version)) {
+    const channel = await hostChannel();
+    if (info.kind === 'tarball') {
+      await updateCodify(distro, info, channel);
+      info = await findCodify(distro);
+    } else {
+      info = await installCodify(distro, info, channel);
+    }
+  }
+
   if (needsUpdate(info.version)) {
     throw new Error(`Codify in ${distro} is still ${info.version ?? 'older'} after updating. Update it inside ${distro}, then run this again.`);
   }

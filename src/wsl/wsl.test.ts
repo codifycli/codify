@@ -12,9 +12,11 @@ import { StubReporter } from '../ui/reporters/stub-reporter.js';
 import { installKind, needsUpdate, parseDistroInfo, distroUncPath } from './codify-in-distro.js';
 import { DistroNotUsableError, selectDistro } from './distro-selection.js';
 import { OptimisticPlugin } from './optimistic-plugins.js';
-import { decodeWslOutput, type DistroProbe, parseProbe, parseWslList, type WslDistroEntry } from './wsl-exe.js';
+import { decodeWslOutput, type DistroProbe, parseProbe, parseWslList, type WslDistroEntry, WslExe } from './wsl-exe.js';
+import { VERSION } from '../config.js';
+import { Settings } from '../settings/settings.js';
 import { WslSession } from './wsl-session.js';
-import { windowsPathToWsl } from './wsl-target-plugins.js';
+import { ensureCodifyInDistro, windowsPathToWsl } from './wsl-target-plugins.js';
 
 const UBUNTU: DistroProbe = { hasBash: true, osRelease: { id: 'ubuntu', idLike: ['debian'] } };
 const DOCKER: DistroProbe = { hasBash: false, osRelease: { id: 'docker-desktop', idLike: [] } };
@@ -255,5 +257,52 @@ describe('WslSession', () => {
     expect(relayed.planned).toEqual(['nvm', 'git']);
     expect(targetLabel('wsl:Ubuntu')).toBe('Ubuntu (WSL)');
     pluginManager.dispose();
+  });
+});
+
+describe('ensureCodifyInDistro', () => {
+  afterEach(() => {
+    WslExe.use(undefined);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** A distro with an old codify. `published`: the version each channel has. Returns the updates that ran. */
+  function distroWith(codifyPath: string, published: Record<string, string>) {
+    let version = '1.0.0';
+    const updates: string[] = [];
+    vi.spyOn(Settings, 'isSaved').mockReturnValue(true);
+    vi.spyOn(Settings, 'get').mockReturnValue('beta');
+    WslExe.use(async (args) => {
+      const command = args.at(-1)!;
+      const update = /" update ?(\w*)$/.exec(command);
+      if (update || command.includes('apt-get')) {
+        updates.push(command);
+        version = published[update?.[1] || 'stable'];
+      }
+
+      return { code: 0, stderr: '', stdout: `__CODIFY_INFO__\nhome=/home/me\narch=x86_64\npath=${codifyPath}\nversion=codify/${version} linux-x64\n` };
+    });
+    return updates;
+  }
+
+  it('updates on the distro\'s own channel when that is new enough', async () => {
+    const updates = distroWith('/usr/local/bin/codify', { stable: VERSION });
+    await expect(ensureCodifyInDistro('Ubuntu', async () => true)).resolves.toMatchObject({ version: VERSION });
+    expect(updates).toEqual(['"/usr/local/bin/codify" update']);
+  });
+
+  it('switches to the host\'s channel when the distro\'s is still older', async () => {
+    const updates = distroWith('/usr/local/bin/codify', { beta: VERSION, stable: '1.1.0' });
+    await expect(ensureCodifyInDistro('Ubuntu', async () => true)).resolves.toMatchObject({ version: VERSION });
+    expect(updates).toEqual(['"/usr/local/bin/codify" update', '"/usr/local/bin/codify" update beta']);
+  });
+
+  it('installs from the host\'s channel when apt only has an older version', async () => {
+    distroWith('/usr/bin/codify', { stable: '1.1.0' });
+    const fetchMock = vi.fn(async (_url: string) => new Response('', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(ensureCodifyInDistro('Ubuntu', async () => true)).rejects.toThrow('on the beta channel');
+    expect(fetchMock.mock.calls[0][0]).toContain('/channels/beta/codify-linux-x64');
   });
 });

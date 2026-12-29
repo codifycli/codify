@@ -376,7 +376,8 @@ injectable host (`Host.simulate(ResourceOs.WINDOWS)` in tests).
   `\\wsl.localhost\<distro>\` (`\\wsl$\` fallback) and unpacks it in the distro into `~/.local/lib/codify` (per user, no
   sudo; the install script uses /usr/local), links `~/.local/bin/codify` and adds a PATH line to `~/.bashrc` (and an
   existing `~/.zshrc`). Older than the host: `codify update` inside; apt and Homebrew installs are updated after asking
-  (`wsl -u root`, so no sudo password). A step of the progress view ("Setting up Codify in Ubuntu").
+  (`wsl -u root`, so no sudo password). Still older after that (a beta host, a stable distro): the host's
+  channel (`codify update <channel>`, or our own install next to apt's or Homebrew's). A step of the progress view ("Setting up Codify in Ubuntu").
 - **Relay** (`codify relay`, hidden, `src/commands/relay.ts` + `src/wsl/relay-server.ts`): started once per distro per
   run (`wsl.exe -d <distro> --cd ~ -e <codify> relay`, `startRelayProcess`). Protocol (`src/wsl/relay-protocol.ts`,
   `RELAY_PROTOCOL_VERSION`, newline delimited JSON): host → relay `start`, `send`, `run`, `input`, `stop`,
