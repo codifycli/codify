@@ -48,10 +48,19 @@ describe('RunServer', () => {
   it('refuses a wrong token, and a second connection', async () => {
     const address = await start();
     const isRefused = (token: unknown) => new Promise<boolean>((resolve) => {
-      const socket = connect(address.path, () => socket.write(`${JSON.stringify({ token })}\n{"type":"end"}\n`));
+      let isConnected = false;
+      const socket = connect(address.path, () => {
+        isConnected = true;
+        socket.write(`${JSON.stringify({ token })}\n{"type":"end"}\n`);
+      });
       socket.on('error', () => resolve(true));
       socket.on('close', () => resolve(true));
       socket.resume();
+      // Windows waits up to 30 seconds for a pipe that doesn't accept connections anymore, instead of failing
+      setTimeout(() => {
+        resolve(!isConnected);
+        socket.destroy();
+      }, 1000).unref();
     });
 
     expect(await isRefused('x'.repeat(64))).toBe(true);

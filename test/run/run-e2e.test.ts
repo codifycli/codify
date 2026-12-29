@@ -79,6 +79,10 @@ async function waitFor(check: () => boolean, describeWait: () => string, timeout
   }
 }
 
+/** Ink only draws what changes (spinners, the confirmation) at the end when it finds a CI server's variables */
+const withoutCi = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(
+  Object.entries(env).filter(([key]) => key !== 'CI' && key !== 'CONTINUOUS_INTEGRATION' && !key.startsWith('CI_')));
+
 describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end to end)', { timeout: 240_000 }, () => {
   let home: string;
   let server: ChildProcess;
@@ -94,7 +98,7 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
       '--no-warnings=ExperimentalWarning', path.join(ROOT, 'bin/dev.js'), 'connect', '--headless', '--port', '0',
     ], {
       cwd: ROOT,
-      env: { ...process.env, CODIFY_CONNECT_SECRET: SECRET, DO_NOT_TRACK: '1', FORCE_COLOR: '0', HOME: home },
+      env: { ...withoutCi(process.env), CODIFY_CONNECT_SECRET: SECRET, DO_NOT_TRACK: '1', FORCE_COLOR: '0', HOME: home },
       stdio: ['pipe', 'pipe', 'inherit'],
     });
 
