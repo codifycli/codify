@@ -7,6 +7,7 @@ vi.mock('../../src/connect/login-helper.js', () => ({
   LoginHelper: { load: vi.fn(async () => ({ isLoggedIn: false })) },
 }));
 
+import { AgentApi } from '../../src/prompt/agent-api.js';
 import { LoginHelper } from '../../src/connect/login-helper.js';
 import { toUIMessages } from '../../src/prompt/agent-api.js';
 import { anonymousSessionPath, PromptAuth } from '../../src/prompt/auth.js';
@@ -88,6 +89,30 @@ describe('PromptAuth', () => {
     expect((await PromptAuth.get()).userId).toBe('anon-1');
     expect(fetchMock.mock.calls[1][0]).toMatch(/\/token\?grant_type=refresh_token$/);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ refresh_token: 'refresh-1' });
+  });
+
+  it('refreshes a session the server refuses before it is due', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    fetchMock.mockResolvedValueOnce(sessionResponse('anon-1', exp));
+    await PromptAuth.get();
+    fetchMock.mockResolvedValueOnce(sessionResponse('anon-1', exp));
+
+    expect(await PromptAuth.renewAnonymous()).toMatchObject({ userId: 'anon-1', isAnonymous: true });
+    expect(fetchMock.mock.calls[1][0]).toMatch(/grant_type=refresh_token$/);
+  });
+
+  it('renews the login once for requests refused together, and sends them again', async () => {
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+      new Headers(init.headers).get('Authorization') === 'Bearer new'
+        ? Response.json({ id: 't', title: 'x' })
+        : Response.json({ error: 'Invalid or expired token' }, { status: 401 }));
+    const renew = vi.fn(async () => ({ token: 'new', userId: 'user-2', isAnonymous: false }));
+    const api = new AgentApi({ token: 'old', userId: 'user-1', isAnonymous: false }, renew);
+
+    await Promise.all([api.createThread('a'), api.createThread('b')]);
+    expect(renew).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body)).toMatchObject({ resourceId: 'user-2' });
   });
 
   it('starts a new anonymous session when the refresh token is rejected', async () => {

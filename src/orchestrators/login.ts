@@ -28,6 +28,15 @@ export interface LoginArgs {
   password?: string;
 }
 
+export interface BrowserLoginOptions {
+  /** Called with the page to log in on, once this machine is ready for the answer (it is opened in the browser too) */
+  onUrl(url: string): void;
+  /** Stops waiting: the login rejects */
+  signal?: AbortSignal;
+  /** Print nothing (the chat draws its own UI) */
+  quiet?: boolean;
+}
+
 export class LoginOrchestrator {
   static async run(args?: LoginArgs) {
     if (args?.username && !args?.password) {
@@ -59,6 +68,18 @@ export class LoginOrchestrator {
   }
 
   private static async loginViaBrowser() {
+    try {
+      await this.waitForBrowserLogin({
+        onUrl: (url) => console.log(`Opening CLI auth page...\nManually open it here: ${url}`),
+      });
+    } catch (error) {
+      console.error(chalk.red((error as Error).message));
+      process.exit(1);
+    }
+  }
+
+  /** Logs in on the dashboard and saves the credentials. Never exits the process, so the chat can use it. */
+  static async waitForBrowserLogin({ onUrl, quiet, signal }: BrowserLoginOptions): Promise<void> {
     // Sent to the dashboard and back: only requests that carry it can log in from a page other than the dashboard
     // (the callback page below), so other websites can't log the CLI into their account
     const state = randomUUID();
@@ -69,7 +90,7 @@ export class LoginOrchestrator {
           const body = req.body as { accessToken: string; state?: string };
 
           if (!ajv.validate(schema, body)) {
-            console.error(chalk.red('Received invalid credentials. Please submit a support ticket'))
+            if (!quiet) console.error(chalk.red('Received invalid credentials. Please submit a support ticket'))
             return res.status(400).json({ message: ajv.errorsText() })
           }
 
@@ -78,15 +99,16 @@ export class LoginOrchestrator {
             return res.status(403).json({ message: 'This sign-in link is for another run of codify login. Run codify login again.' })
           }
 
-          console.log(chalk.green('\nSuccessfully received sign-in credentials...'))
+          if (!quiet) console.log(chalk.green('\nSuccessfully received sign-in credentials...'))
 
-          await LoginHelper.save(body.accessToken);
+          await LoginHelper.save(body.accessToken, { quiet });
           res.status(200).end();
 
           resolve();
         } catch (error) {
-          console.error(error);
+          if (!quiet) console.error(error);
           reject(error);
+          throw error;
         }
       });
 
@@ -101,26 +123,37 @@ export class LoginOrchestrator {
       });
     });
 
+    // Rejections before the wait below are handled there
+    received.catch(() => {});
     const server = createHttpApp(router, { corsOrigins: config.corsAllowedOrigins });
-    registerKillListeners(() => server.close());
+    const removeKillListeners = registerKillListeners(() => server.close());
 
     try {
-      await listen(server, config.loginServerPort);
-    } catch {
-      console.error(chalk.red('Something went wrong. Only a single instance of codify login can be run at the same time. Please terminate the other process and try again.'));
-      process.exit(1);
+      try {
+        await listen(server, config.loginServerPort);
+      } catch {
+        throw new Error('Something went wrong. Only a single instance of codify login can be run at the same time. Please terminate the other process and try again.');
+      }
+
+      const url = `${config.dashboardUrl}/auth/cli?state=${state}`;
+      onUrl(url);
+      open(url);
+
+      await Promise.race([received, aborted(signal)]);
+    } finally {
+      removeKillListeners();
+      server.close(() => {});
     }
-
-    const url = `${config.dashboardUrl}/auth/cli?state=${state}`;
-    console.log(
-      `Opening CLI auth page...
-Manually open it here: ${url}`
-    )
-    open(url);
-
-    await received;
-    server.close(() => {});
   }
+}
+
+/** Rejects when the signal aborts, never resolves */
+function aborted(signal?: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const stop = () => reject(new Error('Login cancelled.'));
+    if (signal?.aborted) stop();
+    signal?.addEventListener('abort', stop, { once: true });
+  });
 }
 
 const CALLBACK_PAGE = `<!DOCTYPE html>

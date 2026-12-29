@@ -15,10 +15,12 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { DOTS_SPINNER } from '../../ui/components/progress/spinner.js';
 import type { AgentApi } from '../agent-api.js';
 import type { AgentAuth } from '../auth.js';
+import type { Relogin } from '../relogin.js';
 import { getMachineInfo } from '../machine-info.js';
 import { combineHistory, PromptHistoryFile } from '../prompt-history-file.js';
 import type { ApprovalRequest, ToolHost } from '../tool-host.js';
 import { shouldSendToolResults } from './client-tools.js';
+import { LoginPrompt } from './login-prompt.js';
 import { formatError, LivePartsView, type MessageData, TranscriptItemView } from './message-view.js';
 import { browseFrom, type HistoryIndex, promptHistory, stepHistory } from './prompt-history.js';
 import { advanceTranscript, createCursor, liveParts, type TranscriptItem } from './transcript.js';
@@ -28,6 +30,8 @@ export interface ChatAppProps {
   api: AgentApi;
   auth: AgentAuth;
   host: ToolHost;
+  /** Asks to log in again when the login expires during the chat */
+  relogin: Relogin;
   initialMessages: UIMessage[];
   /** Existing thread when resuming */
   threadId?: string;
@@ -83,31 +87,54 @@ function buildToolkit(host: ToolHost): Toolkit {
 
 export function ChatApp(props: ChatAppProps) {
   const threadIdRef = useRef<null | string>(props.threadId ?? null);
+  // Whose thread it is: logging in again can be with another account, which can't use it
+  const threadUserRef = useRef(props.api.auth.userId);
   props.host.threadId = threadIdRef.current;
   const [transportError, setTransportError] = useState<null | string>(null);
 
+  const messagesRef = useRef<UIMessage[]>([]);
+
+  async function startThread(titledBy: UIMessage | undefined) {
+    const firstText = titledBy?.parts.find((p) => p.type === 'text') as { text?: string } | undefined;
+    const thread = await props.api.createThread(titleFrom(firstText?.text));
+    threadIdRef.current = thread.id;
+    threadUserRef.current = props.api.auth.userId;
+    props.host.threadId = thread.id;
+  }
+
+  /** The request as it was, or on a new thread with the whole conversation once another user logged in */
+  async function forCurrentUser(init: RequestInit): Promise<RequestInit> {
+    if (threadUserRef.current === props.api.auth.userId) return init;
+    const messages = messagesRef.current;
+    await startThread(messages.find((m) => m.role === 'user'));
+    return {
+      ...init,
+      body: JSON.stringify({
+        ...JSON.parse(init.body as string),
+        messages,
+        memory: { thread: threadIdRef.current, resource: props.api.auth.userId },
+      }),
+    };
+  }
+
   const transport = useMemo(() => new DefaultChatTransport<UIMessage>({
     api: props.api.chatUrl(),
-    headers: props.api.authHeaders(),
+    fetch: ((url, init) => props.api.fetch(String(url), () => forCurrentUser(init!))) as typeof fetch,
     async prepareSendMessagesRequest({ messages }) {
       const last = messages.at(-1);
       if (last?.role === 'user') {
         props.host.stats.turns++;
       }
 
-      if (!threadIdRef.current) {
-        const firstText = last?.parts.find((p) => p.type === 'text') as { text?: string } | undefined;
-        const thread = await props.api.createThread(titleFrom(firstText?.text));
-        threadIdRef.current = thread.id;
-        props.host.threadId = thread.id;
-      }
+      messagesRef.current = messages;
+      if (!threadIdRef.current) await startThread(last);
 
       // Mastra memory holds the history: send only the newest message (a user prompt, or an assistant message
       // carrying client tool results).
       return {
         body: {
           messages: last ? [last] : [],
-          memory: { thread: threadIdRef.current, resource: props.auth.userId },
+          memory: { thread: threadIdRef.current, resource: props.api.auth.userId },
           ...(props.mode ? { mode: props.mode } : {}),
           // The OS, version, arch and shell, so the agent doesn't ask for them (added to its instructions)
           machine: await getMachineInfo(),
@@ -116,7 +143,7 @@ export function ChatApp(props: ChatAppProps) {
         },
       };
     },
-  }), [props.api, props.auth.userId, props.host, props.mode]);
+  }), [props.api, props.host, props.mode]);
 
   const runtime = useChatRuntime({
     transport,
@@ -141,6 +168,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const approval = useSyncExternalStore(host.approval.subscribe, host.approval.get);
   const busy = useSyncExternalStore(host.busy.subscribe, host.busy.get);
+  const loginRequest = useSyncExternalStore(props.relogin.request.subscribe, props.relogin.request.get);
   const artifacts = useSyncExternalStore(host.artifacts.subscribe, host.artifacts.get);
 
   const last = messages.at(-1);
@@ -171,7 +199,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
   const [otherSelected, setOtherSelected] = useState(false);
   useEffect(() => setOtherSelected(false), [last?.id]);
 
-  const showComposer = !isRunning && !busy && !approval && (!question || otherSelected);
+  const showComposer = !isRunning && !busy && !loginRequest && !approval && (!question || otherSelected);
 
   // Up / down browse previous prompts, like a shell: those of earlier sessions (~/.codify/prompt-history, read once
   // here), then this thread's. The single-line composer input ignores these keys, and the hook is inactive whenever a
@@ -205,13 +233,14 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
       {/* While a command waits for approval, the prompt below already shows it */}
       {live && live.parts.length > 0 && !approval && <LivePartsView parts={live.parts} startsMessage={!cursor.current.printedInMessage} />}
 
-      {isRunning && !approval && !busy && <Spinner label="Thinking" />}
+      {isRunning && !approval && !busy && !loginRequest && <Spinner label="Thinking" />}
 
       {props.transportError && !isRunning && !(last?.status?.type === 'incomplete' && last.status.reason === 'error') && (
         <Box marginTop={1}><Text color="red">{props.transportError}</Text></Box>
       )}
 
       {approval && <ApprovalPrompt approval={approval} />}
+      <LoginPrompt relogin={props.relogin} />
 
       {/* The plan / confirmation / apply progress UI, sudo prompts, etc. */}
       {host.reporter.element}
