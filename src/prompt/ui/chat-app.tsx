@@ -317,13 +317,12 @@ interface QuestionArgs {
   question: string;
 }
 
-/** The agent's last action was ask_question and the user hasn't answered yet */
+/** The run stopped on ask_question (maybe called next to lookups, in any order) and the user hasn't answered yet */
 function pendingQuestion(message: MessageData | undefined): QuestionArgs | undefined {
   if (message?.role !== 'assistant') return undefined;
-  const toolCalls = message.content.filter((p) => p.type === 'tool-call');
-  const lastCall = toolCalls.at(-1);
-  if (lastCall?.toolName !== 'ask_question') return undefined;
-  const args = lastCall.args as QuestionArgs | undefined;
+  const question = message.content.filter((p) => p.type === 'tool-call' && p.toolName === 'ask_question').at(-1);
+  if (question?.type !== 'tool-call') return undefined;
+  const args = question.args as QuestionArgs | undefined;
   return args && Array.isArray(args.options) ? args : undefined;
 }
 
