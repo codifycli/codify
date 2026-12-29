@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,7 +27,7 @@ describe.runIf(process.platform !== 'win32')('Elevated helper protocol', () => {
   afterEach(() => rmSync(dir, { force: true, recursive: true }));
 
   function setUp() {
-    dir = mkdtempSync(path.join(os.tmpdir(), 'codify-elevation-'));
+    dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'codify-elevation-')));
   }
 
   it('runs commands, streams their output and returns the exit code', async () => {
