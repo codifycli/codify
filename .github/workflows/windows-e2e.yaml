@@ -70,4 +70,4 @@ jobs:
           npm run build
       - name: Apply, plan, destroy
         shell: pwsh
-        run: ./codify/test/windows-e2e/run.ps1 -Cli "$PWD\codify\bin\run.js" -Plugin "$PWD\default-plugin\dist\index.js" -Elevated:$${{ inputs.elevated != false }}
+        run: ./codify/test/windows-e2e/run.ps1 -Cli "$PWD\codify\bin\run.js" -Plugin "$PWD\default-plugin\dist\index.js" -Elevated:$${{ github.event_name == 'push' || inputs.elevated }}

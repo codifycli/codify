@@ -36,9 +36,12 @@ $link = Join-Path $HOME 'codify-e2e-link.txt'
 
 # Resources that also run on Linux go to WSL unless they say otherwise. The hosted runners have no WSL 2, so these
 # are all applied to Windows itself.
+# GitHub's Windows on ARM image has no winget (App Installer): those checks are skipped there
+$hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+if (-not $hasWinget) { Write-Host '::warning::winget is not installed on this runner: the winget resource is skipped' }
+
 $configs = @(
   @{ type = 'project'; plugins = @{ default = $Plugin } },
-  @{ type = 'winget'; packages = @('jqlang.jq') },
   @{ type = 'windows-settings'; showFileExtensions = $true; showHiddenFiles = $true },
   @{ type = 'env-var'; variable = 'CODIFY_E2E'; value = 'hello'; target = 'windows' },
   @{ type = 'path'; path = $binDir; target = 'windows' },
@@ -46,6 +49,9 @@ $configs = @(
   @{ type = 'file'; path = $file; contents = 'written by codify'; target = 'windows' },
   @{ type = 'symlink'; path = $link; source = $file; dependsOn = @('file'); target = 'windows' }
 )
+if ($hasWinget) {
+  $configs += @{ type = 'winget'; packages = @('jqlang.jq') }
+}
 if ($Elevated) {
   $configs += @{ type = 'windows-features'; features = @('TelnetClient') }
 }
@@ -61,7 +67,9 @@ EndStep
 
 Step 'Check the machine after the apply'
 Reload-Path
-Check ((winget list --id jqlang.jq --exact --accept-source-agreements --disable-interactivity | Out-String) -match 'jqlang.jq') 'jq is installed with winget'
+if ($hasWinget) {
+  Check ((winget list --id jqlang.jq --exact --accept-source-agreements --disable-interactivity | Out-String) -match 'jqlang.jq') 'jq is installed with winget'
+}
 $advanced = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 Check ($advanced.HideFileExt -eq 0) 'file extensions are shown'
 Check ($advanced.Hidden -eq 1) 'hidden files are shown'
@@ -99,7 +107,13 @@ EndStep
 
 Step 'Check the machine after the destroy'
 Reload-Path
-Check (-not ((winget list --id jqlang.jq --exact --accept-source-agreements --disable-interactivity | Out-String) -match 'jqlang.jq')) 'jq is uninstalled'
+if ($hasWinget) {
+  Check (-not ((winget list --id jqlang.jq --exact --accept-source-agreements --disable-interactivity | Out-String) -match 'jqlang.jq')) 'jq is uninstalled'
+}
+if ($Elevated) {
+  $feature = Get-WindowsOptionalFeature -Online -FeatureName TelnetClient
+  Check ($feature.State -ne 'Enabled') "TelnetClient is disabled again (state $($feature.State))"
+}
 Check ($null -eq [Environment]::GetEnvironmentVariable('CODIFY_E2E', 'User')) 'CODIFY_E2E is removed'
 Check (-not (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $binDir)) 'the folder is off the user Path'
 Check (-not ((Test-Path $profilePath) -and ((Get-Content -Raw $profilePath) -match 'function cgs'))) 'the alias is removed from the profile'
@@ -113,3 +127,4 @@ if ($failures.Count -gt 0) {
   exit 1
 }
 Write-Host "`nAll checks passed."
+exit 0
