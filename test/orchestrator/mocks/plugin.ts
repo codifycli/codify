@@ -33,7 +33,8 @@ export class MockPlugin implements IPlugin {
     // for older plugins: mock resources need xcode-tools on macOS, like most resources of the default plugin.
     return {
       ...response,
-      ...(MockPlugin.ignoresShellStartupOutput ? { ignoresShellStartupOutput: true } : {}),
+      // plugin-core >= 3.1 always reports it: the tests choose
+      ignoresShellStartupOutput: MockPlugin.ignoresShellStartupOutput,
       resourceDefinitions: response.resourceDefinitions.map((d) => ({
         ...d,
         requires: MockPlugin.requiresOverride[d.type] ?? (d.type === 'mock' && OsUtils.isMacOS() ? ['xcode-tools'] : []),

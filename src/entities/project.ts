@@ -15,6 +15,7 @@ import { ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { Host } from '../targets/host.js';
 import { resolveTarget, templateTarget } from '../targets/target-resolver.js';
 import {
+  DEFAULT_WSL_TARGET,
   isTargetMatchingQualifier,
   isWslTarget,
   parseQualifiedReference,
@@ -23,6 +24,7 @@ import {
   targetOs,
   WINDOWS_TARGET,
   WSL_RESOURCE_TYPE,
+  wslDistroOf,
 } from '../targets/target.js';
 import { DependencyGraphResolver } from '../utils/dependency-graph-resolver.js';
 import { groupBy } from '../utils/index.js';
@@ -73,6 +75,11 @@ export class Project {
   // Virtual resources (ex: node) that were resolved to other resources and removed from resourceConfigs. References to
   // them (dependsOn, requires) point to the resources they resolved to.
   virtualResolutions: VirtualResolution[] = [];
+  /**
+   * Windows hosts: the WSL distro resources without a distro go to (`wsl` becomes `wsl:<distro>`), whether it exists,
+   * and why it was picked (src/wsl/wsl-session.ts). Undefined until it is picked, and off Windows.
+   */
+  wslDistro?: { distro: string; exists: boolean; reason?: string };
 
   codifyFiles: string[];
   // Where this project was loaded from. Null for projects built in memory (empty projects, json configs, etc.)
@@ -358,12 +365,19 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       ctx.debug(`Adding "${resourceKey(type, target)}" because it is required by "${requiredBy}"`);
     };
 
-    // WSL itself, for the resources that go to WSL (Windows hosts). Skipped while no plugin defines it.
-    if (Host.isWindows() && resourceDefinitions.has(WSL_RESOURCE_TYPE)) {
+    // WSL itself, for the resources that go to WSL (Windows hosts). Skipped while no plugin defines it, and when the
+    // picked distro exists already (WSL is installed and has it). It installs the picked distro.
+    const picked = this.wslDistro;
+    if (Host.isWindows() && resourceDefinitions.has(WSL_RESOURCE_TYPE) && !picked?.exists) {
       for (const resource of this.resourceConfigs) {
-        if (isWslTarget(resource.target)) {
+        if (isWslTarget(resource.target) && (!picked || wslDistroOf(resource.target) === picked.distro)) {
           requireType(WSL_RESOURCE_TYPE, WINDOWS_TARGET, resource.id);
         }
+      }
+
+      const wsl = added.get(typeIn(WSL_RESOURCE_TYPE, WINDOWS_TARGET));
+      if (wsl && picked && wsl.parameters.distribution === undefined) {
+        wsl.setParameter('distribution', picked.distro);
       }
     }
 
@@ -437,6 +451,22 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
     }
 
     this.pruneDependsOnForRemovedResources(before);
+    this.planRequestsCache = undefined;
+  }
+
+  /**
+   * Windows hosts: the distro WSL resources without one go to, once it is picked (src/wsl/distro-selection.ts).
+   * `wsl` targets become `wsl:<distro>`; `wsl:` references in dependsOn still match every WSL target.
+   */
+  useWslDistro(selection: { distro: string; exists: boolean; reason?: string }): void {
+    this.wslDistro = selection;
+    const target = `${DEFAULT_WSL_TARGET}:${selection.distro}` as ResourceTarget;
+    for (const r of [...this.resourceConfigs, ...(this.stateConfigs ?? [])]) {
+      if (r.target === DEFAULT_WSL_TARGET) {
+        r.target = target;
+      }
+    }
+
     this.planRequestsCache = undefined;
   }
 

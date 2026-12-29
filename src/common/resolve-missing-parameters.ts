@@ -128,7 +128,7 @@ export const MissingParametersResolver = {
               resourceType: resource.type,
               parameter: p.path[0],
               local: (query: string, entered: Record<string, unknown>) => pluginManager.suggest(
-                resource.type, p.path[0] as string, query, { ...resource.parameters, ...entered },
+                resource.type, p.path[0] as string, query, { ...resource.parameters, ...entered }, resource.target,
               ),
             }
             : undefined,

@@ -274,3 +274,96 @@ export function fishScript(commands: CompletionCommand[], lists: CompletionLists
 
   return `${lines.join('\n')}\n`;
 }
+
+/** A single-quoted PowerShell string */
+function pq(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+/**
+ * PowerShell (Windows PowerShell 5.1 and PowerShell 7): a native argument completer for codify, dot-sourced from the
+ * user's profile. Returning nothing lets PowerShell complete files and folders.
+ */
+export function powershellScript(commands: CompletionCommand[], lists: CompletionLists, version: string): string {
+  const array = (values: string[]) => `@(${values.map((v) => pq(v)).join(', ')})`;
+  const commandEntries = commands.map((command) => {
+    const flags = command.flags.map((flag) => `@{ Names = ${array([`--${flag.name}`, ...(flag.char ? [`-${flag.char}`] : [])])}; Description = ${pq(flag.description)}; Options = ${array(flag.options ?? [])}; TakesValue = $${flag.takesValue} }`);
+    const first = command.args[0];
+    return `    @{ Name = ${pq(command.name)}; Description = ${pq(command.description)}; Kind = ${pq(first?.kind ?? 'none')}; Options = ${array(first?.options ?? [])}; Flags = @(\n${flags.map((f) => `        ${f}`).join(',\n')}\n      ) }`;
+  });
+
+  return `${header(version)}
+
+$global:CodifyCompletion = @{
+  Resources = ${pq(lists.resources)}
+  Templates = ${pq(lists.templates)}
+  Commands = @(
+${commandEntries.join(',\n')}
+  )
+}
+
+Register-ArgumentCompleter -Native -CommandName 'codify', 'codify.exe' -ScriptBlock {
+  param($wordToComplete, $commandAst, $cursorPosition)
+
+  $data = $global:CodifyCompletion
+  $result = {
+    param($name, $description, $type)
+    $tip = if ($description) { $description } else { $name }
+    [System.Management.Automation.CompletionResult]::new($name, $name, $type, $tip)
+  }
+
+  # The words before the cursor, without the one being completed
+  $words = @($commandAst.CommandElements | Where-Object { $_.Extent.EndOffset -le $cursorPosition } | ForEach-Object { $_.ToString() })
+  if ($wordToComplete -ne '' -and $words.Count -gt 0 -and $words[$words.Count - 1] -eq $wordToComplete) {
+    $words = @($words | Select-Object -First ($words.Count - 1))
+  }
+
+  if ($words.Count -le 1) {
+    foreach ($command in $data.Commands) {
+      if ($command.Name -like "$wordToComplete*") { & $result $command.Name $command.Description 'ParameterValue' }
+    }
+    return
+  }
+
+  $command = $data.Commands | Where-Object { $_.Name -eq $words[1] } | Select-Object -First 1
+  if (-not $command) { return }
+
+  $previous = $words[$words.Count - 1]
+  $flag = $command.Flags | Where-Object { $_.Names -contains $previous } | Select-Object -First 1
+  if ($flag -and $flag.TakesValue) {
+    foreach ($option in $flag.Options) {
+      if ($option -like "$wordToComplete*") { & $result $option $option 'ParameterValue' }
+    }
+    return
+  }
+
+  if ($wordToComplete.StartsWith('-')) {
+    foreach ($candidate in $command.Flags) {
+      foreach ($name in $candidate.Names) {
+        if ($name -like "$wordToComplete*") { & $result $name $candidate.Description 'ParameterName' }
+      }
+    }
+    return
+  }
+
+  switch ($command.Kind) {
+    'targets' {
+      foreach ($file in @($data.Resources, $data.Templates)) {
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        foreach ($line in Get-Content -LiteralPath $file -Encoding UTF8) {
+          $name, $description = $line -split "\`t", 2
+          if ($name -like "$wordToComplete*") { & $result $name $description 'ParameterValue' }
+        }
+      }
+    }
+    'options' {
+      if ($words.Count -eq 2) {
+        foreach ($option in $command.Options) {
+          if ($option -like "$wordToComplete*") { & $result $option $option 'ParameterValue' }
+        }
+      }
+    }
+  }
+}
+`;
+}

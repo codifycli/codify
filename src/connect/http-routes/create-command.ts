@@ -1,6 +1,7 @@
 import { IPty, spawn } from 'node-pty';
 import { chalk } from '../../ui/palette.js';
 import WebSocket from 'ws';
+import os from 'node:os';
 
 import { Router } from '../http-app.js';
 import { Session, SocketServer } from '../socket-server.js';
@@ -67,7 +68,7 @@ export function createCommandHandler({ name, command, spawnCommand, onExit }: Pa
       name: TERMINAL_NAME,
       cols: 80,
       rows: 30,
-      cwd: process.env.HOME,
+      cwd: os.homedir(),
       env: terminalEnv(),
     });
 

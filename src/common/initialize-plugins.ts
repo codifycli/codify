@@ -9,6 +9,7 @@ import { ResourceConfig } from '../entities/resource-config.js';
 import { CodifyResolver, type CodifySource, CodifySourceType, type TargetKind } from '../parser/resolver.js';
 import type { BrowseKind } from '../browse/browser.js';
 import { NothingSelectedError, ShellValidationError } from './errors.js';
+import { WslSession } from '../wsl/wsl-session.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { TemplateExpander, templateExpander, templateLoader } from '../templates/template-expander.js';
@@ -146,6 +147,8 @@ export class PluginInitOrchestrator {
 
     // Where each resource goes (Windows hosts), or whether it applies at all (target: windows off Windows)
     project.resolveTargets(definitions);
+    // Windows hosts with WSL resources: picks the distro (`wsl` becomes `wsl:<distro>`) and reaches it through the relay
+    await WslSession.prepare(project, pluginManager, reporter);
     project.removeResourcesUsingOsFilter();
     await project.removeResourcesUsingDistroFilter();
 

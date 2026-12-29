@@ -18,6 +18,7 @@ import path from 'node:path';
 
 import { Event, ctx } from '../events/context.js';
 import { ajv } from '../utils/ajv.js';
+import { killProcessTree } from '../utils/register-kill-listeners.js';
 import { CODIFY_SHELL_ENV } from '../utils/shell-env.js';
 import {
   COMMAND_FINISHED_MESSAGE_CMD,
@@ -34,6 +35,9 @@ export const ipcMessageValidator = ajv.compile(IpcMessageV2Schema);
 export const commandRequestValidator = ajv.compile(CommandRequestDataSchema);
 export const pressKeyToContinueRequestValidator = ajv.compile(PressKeyToContinueRequestDataSchema);
 export const applyNoteRequestValidator = ajv.compile(ApplyNoteRequestDataSchema);
+
+/** Plugin → CLI, no reply (plugin-core 3.9, `MessageCmd.REBOOT_REQUEST` of @codifycli/schemas 2.7) */
+export const REBOOT_REQUEST_MESSAGE_CMD = 'reboot_request';
 
 const DEFAULT_NODE_MODULES_DIR = '/usr/local/lib/codify/node_modules/'
 
@@ -54,35 +58,65 @@ export function returnMessageCmd(cmd: string) {
   return `${cmd}_Response`;
 }
 
+/**
+ * What the CLI talks to a plugin through: the forked process itself, or a plugin started by the WSL relay
+ * (RelayPluginChannel) that behaves the same (IPC messages, stdout and stderr).
+ */
+export interface PluginChannel {
+  readonly connected: boolean;
+  send(message: unknown): boolean;
+  on(event: 'message', listener: (message: unknown) => void): unknown;
+  removeListener(event: 'message', listener: (message: unknown) => void): unknown;
+  stdout: NodeJS.EventEmitter | null;
+  stderr: NodeJS.EventEmitter | null;
+}
+
+/**
+ * Runs the commands a plugin asks the CLI to run (root and stdin commands, COMMAND_REQUEST). Local plugins use this
+ * machine (spawn.ts); plugins in WSL use the relay, which runs them in the distro.
+ */
+export interface CommandRunner {
+  run(command: string, options: CommandRequestData['options'], pluginName: string, password?: string): Promise<CommandRequestResponseData>;
+  /** Root commands need no password (the target runs as root, or sudo has NOPASSWD) */
+  isPasswordless(): Promise<boolean>;
+}
+
+export type PluginRequestOptions = {
+  /** Commands the plugin asks for run here instead of on this machine */
+  commandRunner?: CommandRunner;
+  /** The name used in events and prompts (ex: `default (Ubuntu)`), the plugin's name by default */
+  label?: string;
+}
+
+/** Forks a plugin file with the environment plugins expect (NODE_PATH for node-pty). Also used by the WSL relay. */
+export function forkPlugin(pluginPath: string, secureMode: boolean): ChildProcess {
+  const isTypescript = pluginPath.endsWith('.ts');
+  if (isTypescript && !PluginProcess.isTsxInstalled()) {
+    throw new Error('Typescript plugins are only allowed for dev mode. TS plugins are not allowed for production');
+  }
+
+  return fork(pluginPath, [], {
+    detached: secureMode,
+    env: {
+      ...process.env,
+      ...CODIFY_SHELL_ENV,
+      DEBUG_COLORS: '1',
+      FORCE_COLOR: '1',
+      NODE_PATH: pluginNodePath,
+    },
+    silent: true,
+    ...(isTypescript && { execArgv: ['--import', 'tsx'] }),
+  });
+}
+
 export class PluginProcess {
-  process: ChildProcess;
+  process: PluginChannel;
+  private readonly killProcess: () => void;
 
   static async start(pluginPath: string, name: string, secureMode: boolean): Promise<PluginProcess> {
-    const isTypescript = pluginPath.endsWith('.ts');
-    const isTsxInstalled = PluginProcess.isTsxInstalled();
-
-    if (isTypescript && !isTsxInstalled) {
-      throw new Error('Typescript plugins are only allowed for dev mode. TS plugins are not allowed for production');
-    }
-
     ctx.log(`Starting plugin ${name}`);
 
-    const _process = fork(
-      pluginPath,
-      [],
-      {
-        detached: secureMode,
-        env: {
-          ...process.env,
-          ...CODIFY_SHELL_ENV,
-          DEBUG_COLORS: '1',
-          FORCE_COLOR: '1',
-          NODE_PATH: pluginNodePath,
-        },
-        silent: true,
-        ...(isTypescript && { execArgv: ['--import', 'tsx'] }),
-      },
-    );
+    const _process = forkPlugin(pluginPath, secureMode);
 
     // Note: stdin is not hooked up on purpose for security purposes. Interactive commands + sudo will have to run through the parent process.
     _process.stdout!.on('data', (message) => ctx.pluginStdout(name, message.toString('utf8')));
@@ -92,17 +126,26 @@ export class PluginProcess {
         throw new Error(`Plugin ${this.name} exited with code ${code}`);
       }
     })
+
+    // Windows: the plugin's shells and commands too (they don't end with it there)
+    return PluginProcess.attach(_process, name, () => killProcessTree(_process, 9));
+  }
+
+  /** A plugin reached through a channel that isn't a local child process (the WSL relay) */
+  static attach(channel: PluginChannel, name: string, kill: () => void, options: PluginRequestOptions = {}): PluginProcess {
     commandOutputMonitor.attach();
-    PluginProcess.handleRequests(_process, name);
-
-    return new PluginProcess(_process);
+    PluginProcess.handleRequests(channel, name, options);
+    return new PluginProcess(channel, kill);
   }
 
-  constructor(process: ChildProcess) {
+  constructor(process: PluginChannel, kill?: () => void) {
     this.process = process;
+    this.killProcess = kill ?? (() => killProcessTree(process as ChildProcess, 9));
   }
 
-  private static handleRequests(process: ChildProcess, pluginName: string) {
+  private static handleRequests(process: PluginChannel, name: string, options: PluginRequestOptions = {}) {
+    // Events and prompts name the plugin with its label (a WSL plugin and the host's plugin are both `default`)
+    const pluginName = options.label ?? name;
     // Listen for incoming sudo incoming sudo requests
     process.on('message', (message) => {
       if (!PluginProcess.isIpcMessage(message)) {
@@ -172,7 +215,7 @@ export class PluginProcess {
           }
         })
 
-        return ctx.commandRequested(pluginName, data as unknown as CommandRequestData);
+        return ctx.commandRequested(pluginName, data as unknown as CommandRequestData, options.commandRunner);
       }
 
       if (message.cmd === MessageCmd.PRESS_KEY_TO_CONTINUE_REQUEST) {
@@ -210,8 +253,18 @@ export class PluginProcess {
         return ctx.applyNoteRequested(pluginName, data as unknown as ApplyNoteRequestData);
       }
 
+      // The machine must restart before the apply can go on (plugin-core 3.9, schemas 2.7). No reply.
+      if (message.cmd === REBOOT_REQUEST_MESSAGE_CMD) {
+        const data = (message.data ?? {}) as { reason?: unknown; resourceType?: unknown };
+        ctx.rebootRequested(pluginName, {
+          reason: typeof data.reason === 'string' ? data.reason.slice(0, 500) : undefined,
+          resourceType: typeof data.resourceType === 'string' ? data.resourceType : undefined,
+        });
+        return;
+      }
+
       if (message.cmd === MessageCmd.CODIFY_CREDENTIALS_REQUEST) {
-        if (pluginName !== 'default') {
+        if (name !== 'default') {
           throw new Error(`Only the default Codify plugin is able to request Codify credentials. ${pluginName}`);
         }
 
@@ -238,7 +291,7 @@ export class PluginProcess {
   }
 
   // Tsx is only installed for dev builds. Only allow typescript plugins for testing.
-  private static isTsxInstalled(): boolean {
+  static isTsxInstalled(): boolean {
     try {
       require.resolve('tsx');
     } catch {
@@ -258,7 +311,7 @@ export class PluginProcess {
   }
 
   kill() {
-    this.process.kill(9)
+    this.killProcess();
   }
 }
 

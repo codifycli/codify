@@ -25,6 +25,8 @@ export interface ApplyResult {
   notices: Notice[];
   /** How long the whole apply took */
   durationMs?: number;
+  /** A resource asked for a restart: the apply stopped after it (PluginManager.apply) */
+  reboot?: { notApplied: string[]; reason?: string; resourceKey: string; resourceType?: string };
 
   isPartialFailure(): boolean;
 }

@@ -18,7 +18,17 @@ export type TargetPlugins = {
   dispose(): void;
 }
 
-export type TargetPluginsFactory = (target: ResourceTarget) => TargetPlugins;
+/** What a target's plugins need from the PluginManager that asks for them */
+export type TargetPluginsContext = {
+  /** How the plugin was declared: a registry version (latest, beta, 1.2.3) or a file path on this machine */
+  pluginSpec(pluginName: string): string | undefined;
+  /** The plugin this CLI started on its own machine (the optimistic plan uses its schemas) */
+  localPlugin(pluginName: string): IPlugin | undefined;
+  secureMode: boolean;
+  verbosityLevel: number;
+}
+
+export type TargetPluginsFactory = (target: ResourceTarget, context: TargetPluginsContext) => TargetPlugins;
 
 /**
  * Whether a target's resources are applied by the plugins the CLI started itself: everything off Windows (no target),
@@ -32,6 +42,6 @@ export class TargetNotAvailableError extends Error {
   name = 'TargetNotAvailableError';
 
   constructor(target: ResourceTarget) {
-    super(`Resources in ${target} can't be applied yet: Codify can't reach WSL from Windows in this version.`);
+    super(`Resources in ${target} can't be applied: Codify couldn't reach WSL from Windows.`);
   }
 }

@@ -1,9 +1,10 @@
 import { LinuxDistro, ResourceOs } from '@codifycli/schemas';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OsUtils } from '../utils/os-utils.js';
 import { Project } from './project.js';
 import { ResourceConfig } from './resource-config.js';
+import { Host } from '../targets/host.js';
 
 function makeResource(type: string, os?: ResourceOs[], distro?: LinuxDistro[]): ResourceConfig {
   return new ResourceConfig({ type, ...(os ? { os } : {}), ...(distro ? { distro } : {}) });
@@ -18,6 +19,19 @@ function makeProject(...configs: ResourceConfig[]): Project {
 }
 
 describe('Project Unit Tests', () => {
+  // The tests mock OsUtils for Linux or macOS. On a Windows machine the real host would send the resources to WSL
+  beforeEach(() => {
+    Host.use({
+      os: () => OsUtils.getOs(),
+      isWindows: () => false,
+      osReleaseOf: async () => OsUtils.getOsRelease(),
+    });
+  });
+
+  afterEach(() => {
+    Host.use(undefined);
+  });
+
   it('Can add unique names for duplicate resources', async () => {
     // const parser = Parser.supportedParsers['json']
     //

@@ -26,6 +26,28 @@ import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { commandOutputMonitor } from './command-output-monitor.js';
 import { isLocalTarget, TargetNotAvailableError, type TargetPlugins, type TargetPluginsFactory } from './target-plugins.js';
 
+/** A plugin asked for a restart during the apply (reboot_request): the apply stopped after that resource */
+export type RebootRequest = {
+  /** The resource that asked */
+  resourceKey: string;
+  resourceType?: string;
+  reason?: string;
+  /** The resources that were not applied because of it */
+  notApplied: string[];
+}
+
+/**
+ * Called after each resource applied successfully (in evaluation order). Can replace the plans of resources still to
+ * apply (the WSL resources planned for real once their distro exists) or skip some (the user declined the changes).
+ */
+export type AfterResourceApplied = (applied: ResourcePlan, run: {
+  autoApprove: boolean;
+  plan: Plan;
+  project: Project;
+  /** Keys of the resources still to apply */
+  remaining: string[];
+}) => Promise<{ replaced?: ResourcePlan[]; skip?: string[] } | void>;
+
 type PluginName = string;
 type ResourceTypeId = string;
 export type ResourceDefinitionMap = Map<ResourceTypeId, ResourceDefinition>;
@@ -52,10 +74,34 @@ export class PluginManager {
   // Plugins of the targets the CLI doesn't run on (WSL distros from Windows), see TargetPlugins
   private targetPluginsFactory: null | TargetPluginsFactory = null;
   private readonly targetPlugins = new Map<ResourceTarget, TargetPlugins>();
+  // How each plugin was declared (name → version or path), passed to the targets' plugins
+  private pluginSpecs: Record<string, string> = {};
+  private secureMode = false;
+  private verbosityLevel = 0;
+  private readonly afterApplyHooks: AfterResourceApplied[] = [];
+  // Run when the manager is disposed (ex: the WSL relays and the hooks of the WSL session)
+  private readonly disposeHooks: Array<() => void> = [];
 
   /** How to reach the plugins of a WSL target (the WSL relay). Without one, WSL resources can't be planned or applied. */
   setTargetPluginsFactory(factory: null | TargetPluginsFactory): void {
     this.targetPluginsFactory = factory;
+  }
+
+  /**
+   * Drops the plugins of a target so the next use asks the factory again (a WSL distro the apply just created: its
+   * resources were planned without plugins, the relay can start now).
+   */
+  resetTarget(target: ResourceTarget): void {
+    this.targetPlugins.get(target)?.dispose();
+    this.targetPlugins.delete(target);
+  }
+
+  onResourceApplied(hook: AfterResourceApplied): void {
+    this.afterApplyHooks.push(hook);
+  }
+
+  onDispose(hook: () => void): void {
+    this.disposeHooks.push(hook);
   }
 
   async initialize(project: Project | null, secureMode = false, verbosityLevel = 0): Promise<ResourceDefinitionMap> {
@@ -63,6 +109,8 @@ export class PluginManager {
     if (verbosityLevel === 0 && Settings.get('command-output') === 'verbose') verbosityLevel = 3;
     // The CLI decides what command output to show (CommandOutputMonitor): --verbose must reach it, not only the plugins
     VerbosityLevel.set(verbosityLevel);
+    this.secureMode = secureMode;
+    this.verbosityLevel = verbosityLevel;
     const plugins = await this.resolvePlugins(project);
 
     for (const plugin of plugins) {
@@ -72,6 +120,11 @@ export class PluginManager {
     this.unregisterKillListeners = registerKillListeners(() => {
       for (const plugin of plugins) {
         plugin.kill()
+      }
+
+      // The WSL relays: closing their stdin ends them and their plugins
+      for (const targetPlugins of this.targetPlugins.values()) {
+        targetPlugins.dispose();
       }
     });
     return this.initializePlugins(plugins, secureMode, verbosityLevel);
@@ -92,6 +145,7 @@ export class PluginManager {
     }
 
     this.targetPlugins.clear();
+    for (const hook of this.disposeHooks.splice(0)) hook();
     this.unregisterKillListeners?.();
     this.unregisterKillListeners = null;
   }
@@ -130,17 +184,12 @@ export class PluginManager {
     return Promise.all(typeIds.map((type) => this.getResourceInfo(type)))
   }
 
-  async getResourceInfo(type: string): Promise<ResourceInfo> {
-    const pluginName = this.resourceToPluginMapping.get(type);
-    if (!pluginName) {
-      throw new Error(`Unable to find plugin for resource: ${type}`);
-    }
-
-    const plugin = this.plugins.get(pluginName)
-    if (!plugin) {
-      throw new Error(`Unable to find plugin for resource ${type}`);
-    }
-
+  /**
+   * The schema and details of a type. Without a target the plugins on this machine answer: they describe every type,
+   * also the ones of other OSes, so WSL types are described without starting the relay.
+   */
+  async getResourceInfo(type: string, target?: ResourceTarget): Promise<ResourceInfo> {
+    const plugin = await this.pluginFor(type, target);
     const result = await plugin.getResourceInfo(type);
     return ResourceInfo.fromResponseData(result, this.resourceDefinitions.get(type));
   }
@@ -156,18 +205,9 @@ export class PluginManager {
   }
 
 
-  async importResource(config: ResourceJson, autoImportAll = false): Promise<ImportResponseData> {
-    const pluginName = this.resourceToPluginMapping.get(config.core.type);
-    if (!pluginName) {
-      throw new Error(`Unable to find plugin for resource: ${config.core.type}`);
-    }
-
-    const plugin = this.plugins.get(pluginName)
-    if (!plugin) {
-      throw new Error(`Unable to find plugin for resource ${config.core.type}`);
-    }
-
-    return plugin.import(config, autoImportAll);
+  /** Imports from the target's plugins (a WSL distro on Windows hosts), from this machine's without a target */
+  async importResource(config: ResourceJson, autoImportAll = false, target?: ResourceTarget): Promise<ImportResponseData> {
+    return (await this.pluginFor(config.core.type, target)).import(config, autoImportAll);
   }
 
   /**
@@ -175,9 +215,13 @@ export class PluginManager {
    * to let the user pick which instance to remove) and is separate from import.
    */
   /** Suggestions from the plugin that owns `type` for one of its parameters. [] when there's no such plugin. */
-  async suggest(type: string, parameter: string, query: string, parameters: Record<string, unknown>): Promise<string[]> {
-    const plugin = this.plugins.get(this.resourceToPluginMapping.get(type) ?? '');
-    return plugin ? plugin.suggest(type, parameter, query, parameters) : [];
+  async suggest(type: string, parameter: string, query: string, parameters: Record<string, unknown>, target?: ResourceTarget): Promise<string[]> {
+    try {
+      const plugin = await this.pluginFor(type, target);
+      return await plugin.suggest(type, parameter, query, parameters);
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -185,11 +229,7 @@ export class PluginManager {
    * `declared`: the project's resources of its provider types.
    */
   async resolve(resource: ResourceConfig, intent: 'apply' | 'destroy', declared: ResourceConfig[]): Promise<ResolveResponseData> {
-    const plugin = this.plugins.get(this.resourceToPluginMapping.get(resource.type) ?? '');
-    if (!plugin) {
-      throw new Error(`Unable to find plugin for resource: ${resource.type}`);
-    }
-
+    const plugin = await this.pluginFor(resource.type, resource.target);
     return plugin.resolve({
       resource: resource.toJson(),
       intent,
@@ -197,18 +237,8 @@ export class PluginManager {
     });
   }
 
-  async findInstances(type: string): Promise<FindInstancesResponseData> {
-    const pluginName = this.resourceToPluginMapping.get(type);
-    if (!pluginName) {
-      throw new Error(`Unable to find plugin for resource: ${type}`);
-    }
-
-    const plugin = this.plugins.get(pluginName)
-    if (!plugin) {
-      throw new Error(`Unable to find plugin for resource ${type}`);
-    }
-
-    return plugin.findInstances(type);
+  async findInstances(type: string, target?: ResourceTarget): Promise<FindInstancesResponseData> {
+    return (await this.pluginFor(type, target)).findInstances(type);
   }
 
   async plan(project: Project): Promise<Plan> {
@@ -252,7 +282,7 @@ export class PluginManager {
     )
   }
 
-  async apply(project: Project, plan: Plan): Promise<ApplyResult> {
+  async apply(project: Project, plan: Plan, options: { autoApprove?: boolean } = {}): Promise<ApplyResult> {
     const collectedErrors: PluginError[] = [];
     const skippedIds = new Set<string>();
     const succeededPlans: ResourcePlan[] = [];
@@ -265,7 +295,24 @@ export class PluginManager {
     };
     ctx.on(Event.APPLY_NOTE_REQUEST, noteListener);
 
-    for (const id of project.evaluationOrder ?? []) {
+    // A resource asks for a restart (ex: WSL needs one to be installed): the apply stops after it
+    let rebootRequested: { reason?: string; resourceType?: string } | null = null;
+    let reboot: RebootRequest | undefined;
+    const rebootListener = (_pluginName: string, data: { reason?: string; resourceType?: string }) => {
+      rebootRequested = data;
+    };
+    ctx.on(Event.REBOOT_REQUEST, rebootListener);
+
+    const order = project.evaluationOrder ?? [];
+    for (const [index, id] of order.entries()) {
+      if (reboot) {
+        reboot.notApplied.push(id);
+        skippedIds.add(id);
+        ctx.subprocessStarted(SubProcessName.APPLYING_RESOURCE, id);
+        ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, id, SubprocessFinishStatus.SKIPPED);
+        continue;
+      }
+
       if (skippedIds.has(id)) {
         ctx.subprocessStarted(SubProcessName.APPLYING_RESOURCE, id);
         ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, id, SubprocessFinishStatus.SKIPPED);
@@ -294,6 +341,16 @@ export class PluginManager {
         output.finish();
         succeededPlans.push(resourcePlan);
         ctx.subprocessFinished(SubProcessName.APPLYING_RESOURCE, resourcePlan.key, SubprocessFinishStatus.SUCCESS);
+
+        if (!rebootRequested) {
+          const remaining = order.slice(index + 1).filter((key) => !skippedIds.has(key));
+          for (const hook of this.afterApplyHooks) {
+            // eslint-disable-next-line no-await-in-loop
+            const outcome = await hook(resourcePlan, { autoApprove: options.autoApprove ?? false, plan, project, remaining });
+            if (outcome?.replaced) plan.replaceResourcePlans(outcome.replaced);
+            for (const key of outcome?.skip ?? []) skippedIds.add(key);
+          }
+        }
       } catch (err) {
         durations.set(resourcePlan.key, Date.now() - startedAt);
         const logs = output.finish();
@@ -304,16 +361,26 @@ export class PluginManager {
           const dependents = plan.computeTransitiveDependents(id);
           for (const depId of dependents) skippedIds.add(depId);
         } else {
+          ctx.emitter.removeListener(Event.APPLY_NOTE_REQUEST, noteListener);
+          ctx.emitter.removeListener(Event.REBOOT_REQUEST, rebootListener);
           throw err;
         }
+      }
+
+      if (rebootRequested) {
+        const { reason, resourceType: requestedBy } = rebootRequested as { reason?: string; resourceType?: string };
+        reboot = { notApplied: [], reason, resourceKey: id, resourceType: requestedBy ?? resourceType };
       }
     }
 
     ctx.emitter.removeListener(Event.APPLY_NOTE_REQUEST, noteListener);
-    return createApplyResult(succeededPlans, collectedErrors, skippedIds, collectedNotes, {
+    ctx.emitter.removeListener(Event.REBOOT_REQUEST, rebootListener);
+    const result = createApplyResult(succeededPlans, collectedErrors, skippedIds, collectedNotes, {
       durations,
       totalMs: Date.now() - applyStartedAt,
     });
+    result.reboot = reboot;
+    return result;
   }
 
   async setVerbosityLevel(verbosityLevel: number): Promise<void> {
@@ -348,7 +415,12 @@ export class PluginManager {
         throw new TargetNotAvailableError(target!);
       }
 
-      targetPlugins = this.targetPluginsFactory(target!);
+      targetPlugins = this.targetPluginsFactory(target!, {
+        localPlugin: (name) => this.plugins.get(name),
+        pluginSpec: (name) => this.pluginSpecs[name],
+        secureMode: this.secureMode,
+        verbosityLevel: this.verbosityLevel,
+      });
       this.targetPlugins.set(target!, targetPlugins);
     }
 
@@ -365,6 +437,7 @@ export class PluginManager {
       ...project?.projectConfig?.plugins,
     };
 
+    this.pluginSpecs = { ...pluginDefinitions };
     for (const [name, version] of Object.entries(pluginDefinitions)) {
       if (version.endsWith('.js') || version.endsWith('.ts')) {
         this.localPluginNames.add(name);

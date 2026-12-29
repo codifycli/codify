@@ -126,7 +126,8 @@ describe('extractTar', () => {
     expect(readFileSync(path.join(output, 'codify', 'package.json'), 'utf8')).toBe('{"version":"1.0.0"}');
     expect(readFileSync(path.join(output, 'codify', LONG_DIR, 'index.js'), 'utf8')).toBe(BIG_FILE);
     expect(readFileSync(path.join(output, 'codify', 'empty.txt'), 'utf8')).toBe('');
-    expect(statSync(path.join(output, 'codify', 'bin', 'codify')).mode & 0o111).not.toBe(0);
+    // Windows has no executable bit
+    if (process.platform !== 'win32') expect(statSync(path.join(output, 'codify', 'bin', 'codify')).mode & 0o111).not.toBe(0);
     expect(existsSync(path.join(output, 'codify', 'bin', 'link'))).toBe(false);
   }
 

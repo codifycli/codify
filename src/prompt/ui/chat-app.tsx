@@ -40,9 +40,9 @@ export interface ChatAppProps {
 
 /**
  * Config features this CLI supports that older CLIs don't. The agent only uses them when they are listed (ex: `exclude`
- * on template blocks, @codifycli/schemas 2.4).
+ * on template blocks, @codifycli/schemas 2.4; `target` on resources and templates, Windows hosts with WSL, 2.7).
  */
-export const AGENT_FEATURES = ['template-exclude'];
+export const AGENT_FEATURES = ['template-exclude', 'targets'];
 
 // The server owns tool schemas and descriptions (they're registered as client tools on the agent); the CLI only
 // executes them. A permissive schema keeps the AI SDK from rejecting arguments the server already validated.
