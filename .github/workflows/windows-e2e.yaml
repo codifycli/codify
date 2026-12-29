@@ -1,0 +1,61 @@
+# Applies a config with the Windows resources on a fresh Windows runner, with this branch's CLI and a default plugin
+# built from source: apply, plan again (nothing may change), check the machine, destroy, check again.
+# WSL isn't covered: GitHub's hosted Windows runners don't support WSL 2 (no nested virtualization).
+name: Windows end-to-end
+
+on:
+  # Pushes to the Windows branches run it too: a dispatched workflow must exist on the default branch first.
+  push:
+    branches: ['claude/windows-*']
+  workflow_dispatch:
+    inputs:
+      plugin_ref:
+        description: 'Branch, tag or commit of codifycli/default-plugin to build'
+        default: 'main'
+      elevated:
+        description: 'Also apply resources that need administrator rights (windows-features)'
+        type: boolean
+        default: true
+
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      DO_NOT_TRACK: '1'
+      CODIFY_TELEMETRY_DISABLED: '1'
+      CODIFY_DISABLE_AUTOUPDATE: '1'
+      CODIFY_DISABLE_UPDATE_NOTIFIER: '1'
+      CODIFY_DISABLE_DIAGNOSE: '1'
+      CODIFY_DISABLE_TEMPLATE_STATS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: codify
+      - uses: actions/checkout@v4
+        with:
+          repository: codifycli/default-plugin
+          # On a push, the plugin's Windows branch until it is merged
+          ref: ${{ inputs.plugin_ref || 'claude/confident-davinci-lf3o1x' }}
+          path: default-plugin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Build the CLI
+        working-directory: codify
+        run: |
+          npm ci
+          npm run build
+      - name: Build the default plugin
+        working-directory: default-plugin
+        run: |
+          npm ci
+          npm run build
+      - name: Apply, plan, destroy
+        shell: pwsh
+        run: ./codify/test/windows-e2e/run.ps1 -Cli "$PWD\codify\bin\run.js" -Plugin "$PWD\default-plugin\dist\index.js" -Elevated:$${{ inputs.elevated != false }}
