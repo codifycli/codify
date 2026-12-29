@@ -11,6 +11,7 @@ import { resourceKey } from '../targets/target.js';
 import { deepEqual } from '../utils/index.js';
 import { ConfigBlock, ConfigType } from './config.js';
 import { ResourceInfo } from './resource-info.js';
+import { RenamedParameter } from '../parser/renamed-parameters.js';
 
 /** Resource JSON supported format
  * {
@@ -65,6 +66,9 @@ export class ResourceConfig implements ConfigBlock {
   distro?: LinuxDistro[];
   // Only include the resource if the condition matches. Evaluated by the VariableResolver, never sent to plugins.
   when?: Condition;
+  // Parameters written with their old name and moved to the new one (src/parser/renamed-parameters.ts)
+  renamedParameters: RenamedParameter[] = [];
+
   // `target` as declared (windows, wsl or wsl:<distro>). A core property like os: never sent to plugins.
   declaredTarget?: ResourceTarget;
   // Where the resource is applied, resolved by Project.resolveTargets. Only set when the CLI runs on Windows.
