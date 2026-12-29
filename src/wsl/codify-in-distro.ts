@@ -173,9 +173,9 @@ export async function installCodify(distro: string, info: DistroCodify, channel:
   return { ...info, kind: 'tarball', path: `${info.home}/.local/bin/codify`, version: build.version };
 }
 
-/** Runs `codify update` in the distro (tarball installs) */
-export async function updateCodify(distro: string, info: DistroCodify): Promise<void> {
-  const result = await WslExe.run(['-d', distro, '-e', 'sh', '-lc', `"${info.path}" update`], { timeoutMs: 600_000 });
+/** Runs `codify update` in the distro (tarball installs): on its own channel, or switching it to `channel` */
+export async function updateCodify(distro: string, info: DistroCodify, channel?: string): Promise<void> {
+  const result = await WslExe.run(['-d', distro, '-e', 'sh', '-lc', `"${info.path}" update${channel ? ` ${channel}` : ''}`], { timeoutMs: 600_000 });
   if (result.code !== 0) {
     throw new Error(`Couldn't update Codify in the WSL distro ${distro}: ${(result.stderr || result.stdout).trim()}`);
   }

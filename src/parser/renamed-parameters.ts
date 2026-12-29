@@ -1,3 +1,5 @@
+import type { ResourceConfig } from '../entities/resource-config.js';
+
 /**
  * Parameters that plugins renamed because a core field took their name. A config written before the rename still
  * works: the old name is moved to the new one before the config is validated, and the plan asks to rename it.
@@ -39,4 +41,29 @@ export function migrateRenamedParameters(config: Record<string, unknown>): Renam
   }
 
   return applied;
+}
+
+/**
+ * Gives a plugin from before the rename the old name again: a released or pinned version may only know `target`. Runs
+ * once the plugins are started, only for resources whose config used the old name. `parametersOf` gives the parameters
+ * in the plugin's schema (undefined when it isn't known).
+ */
+export async function useNamesOfPlugin(
+  resources: ResourceConfig[],
+  parametersOf: (type: string) => Promise<Record<string, unknown> | undefined>,
+): Promise<void> {
+  for (const resource of resources.filter((r) => r.renamedParameters.length > 0)) {
+    // eslint-disable-next-line no-await-in-loop
+    const known = await parametersOf(resource.type);
+    if (!known) continue;
+
+    resource.renamedParameters = resource.renamedParameters.filter(({ from, to }) => {
+      if (to in known || !(from in known)) return true;
+
+      resource.parameters[from] = resource.parameters[to];
+      delete resource.parameters[to];
+      if (resource.sensitiveParameterKeys.delete(to)) resource.sensitiveParameterKeys.add(from);
+      return false;
+    });
+  }
 }
