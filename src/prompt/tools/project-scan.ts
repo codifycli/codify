@@ -265,6 +265,7 @@ async function readDirectory(dir: string): Promise<Dirent[]> {
   return fs.readdir(dir, { withFileTypes: true }).catch(() => []);
 }
 
+/** With forward slashes, also on Windows: these paths end up in configs that are used on other machines */
 function relative(root: string, target: string): string {
-  return path.relative(root, target) || '.';
+  return path.relative(root, target).replaceAll(path.sep, '/') || '.';
 }
