@@ -195,7 +195,7 @@ A page can show a run with its own UI instead of the terminal. It sends `nativeR
 the commands `GET /capabilities` lists in `nativeRuns` (`NATIVE_RUN_COMMANDS`: every command the
 dashboard starts except `test`). Pages that don't send it get the terminal like before.
 
-- **Protocol**: `src/run/protocol.ts`, a copy of `src/run` of `@codifycli/schemas` 2.8 until that is published. The
+- **Protocol**: `src/run` of `@codifycli/schemas` (2.8+): `RunEvent`, `RunMessage`, `RunMessageSchema`. The
   session's websocket carries it in text frames, one JSON object each (`RunEvent` to the page, `RunMessage` from it).
   Binary frames are the run's terminal. Version 1 only grows. `exit` is the last event, sent by the connect server.
 - **Channel**: the connect server opens a local socket per run (`RunServer`, `src/connect/run-server.ts`; a named pipe on

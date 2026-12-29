@@ -1,10 +1,11 @@
+import type { RunError, RunNotice, RunPlan, RunPlanResource, RunResult, RunValueField, RunVariableField } from '@codifycli/schemas';
+
 import { stripVTControlCharacters } from 'node:util';
 
 import type { ApplyResult } from '../entities/apply-result.js';
 import type { MissingParameterPrompt } from '../entities/missing-parameter.js';
 import type { Notice } from '../notices/notice-evaluator.js';
 import type { VariableFormField } from '../variables/variable-resolver.js';
-import type { RunError, RunNotice, RunPlan, RunPlanResource, RunResult, RunValueField, RunVariableField } from './protocol.js';
 
 import { CodifyError, PluginError } from '../common/errors.js';
 import { type Plan, ResourcePlan } from '../entities/plan.js';

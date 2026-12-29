@@ -1,4 +1,7 @@
-import { type CommandRequestData } from '@codifycli/schemas';
+import {
+  type CommandRequestData, RUN_PROTOCOL_VERSION, type RunMessage, type RunProgress, type RunQuery, type RunRequest, type RunStepStatus,
+  type RunValueField,
+} from '@codifycli/schemas';
 import fs from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 
@@ -13,7 +16,6 @@ import type { DestroyItemsRequest, DestroyItemsSelection } from '../../orchestra
 import type { ImportResult } from '../../orchestrators/import.js';
 import type { SlowResourceState } from '../../plugins/command-output-monitor.js';
 import type { RunningCommand } from '../../plugins/running-command.js';
-import type { RunMessage, RunProgress, RunQuery, RunRequest, RunStepStatus, RunValueField } from '../../run/protocol.js';
 import type { RunChannel } from '../../run/run-channel.js';
 import type { CommandOutcome } from '../../telemetry/run-stats.js';
 import type { TemplateCommandApprovalRequest } from '../../templates/template-command-approval.js';
@@ -25,7 +27,6 @@ import { ResourceConfig } from '../../entities/resource-config.js';
 import { ctx, Event, ProcessName, SubProcessName, SubprocessFinishStatus } from '../../events/context.js';
 import { commandOutputMonitor } from '../../plugins/command-output-monitor.js';
 import { TerminalLines } from '../../plugins/terminal-lines.js';
-import { RUN_PROTOCOL_VERSION } from '../../run/protocol.js';
 import {
   maskSensitive,
   toRunError,
@@ -66,7 +67,7 @@ const STEP_STATUS: Record<SubprocessFinishStatus, RunStepStatus> = {
 
 /**
  * Shows the run on a page of the dashboard (or the desktop app) instead of drawing in a terminal: what happens is sent
- * as events of the run protocol (src/run/protocol.ts), and prompts are requests the page answers. The page only shows
+ * as events of the run protocol (@codifycli/schemas), and prompts are requests the page answers. The page only shows
  * and asks: answers are checked here, so every prompt has the same rules as in the terminal.
  *
  * The run still has a terminal (the pty of `codify connect`), only used while a command needs one (setRawMode, or the

@@ -1,11 +1,10 @@
 import type { SchemaObject } from 'ajv';
 
+import { type RunEvent, type RunMessage, RunMessageSchema } from '@codifycli/schemas';
 import { connect, type Socket } from 'node:net';
 
-import type { RunEvent, RunMessage } from './protocol.js';
 import type { RunChannelAddress } from './run-address.js';
 
-import { RunMessageSchema } from './protocol.js';
 import { ajv } from '../utils/ajv.js';
 import { SecretRedactor } from '../utils/secret-redactor.js';
 import { JsonLines } from './json-lines.js';

@@ -1,7 +1,8 @@
+import type { RunEvent, RunMessage } from '@codifycli/schemas';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MissingParameterPrompt, ResourceMissingParameters } from '../../entities/missing-parameter.js';
-import type { RunEvent, RunMessage } from '../../run/protocol.js';
 import type { RunChannel } from '../../run/run-channel.js';
 
 import { ResourceConfig } from '../../entities/resource-config.js';

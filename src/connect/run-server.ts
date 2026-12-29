@@ -1,3 +1,4 @@
+import { RUN_PROTOCOL_VERSION } from '@codifycli/schemas';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
@@ -5,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { LineSplitter } from '../run/json-lines.js';
-import { RUN_PROTOCOL_VERSION } from '../run/protocol.js';
 import { RUN_CHANNEL_ENV, RUN_TOKEN_ENV } from '../run/run-address.js';
 
 const DRAIN_TIMEOUT_MS = 1000;

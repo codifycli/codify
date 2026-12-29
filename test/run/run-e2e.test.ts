@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import type { RunEvent, RunMessage } from '../../src/run/protocol.js';
+import type { RunEvent, RunMessage } from '@codifycli/schemas';
 
 /*
  * End-to-end: the real `codify connect --headless` starts real runs, and a fake page answers them over the session's
