@@ -66,6 +66,11 @@ on:
         description: 'Update the winget package when promoting the Windows CLI to stable'
         type: boolean
         default: true
+      runner:
+        description: 'Where the macOS release job runs: GitHub''s runner, or a self-hosted Mac (labels self-hosted, macOS)'
+        type: choice
+        options: [macos-latest, self-hosted]
+        default: macos-latest
 
 concurrency:
   group: release
@@ -78,7 +83,7 @@ jobs:
   release:
     name: Release ${{ inputs.version || '(package.json version)' }}${{ inputs.channel != 'none' && format(' to {0}', inputs.channel) || '' }}
     # Signing and notarizing need macOS (codesign, pkgbuild, xcrun)
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "macOS"]') || 'macos-latest' }}
     permissions:
       contents: read
     env:
