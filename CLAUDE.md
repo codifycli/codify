@@ -189,6 +189,27 @@ can come before it, so read lines until one parses with an `event`. It exits whe
 its stdin (inside WSL, where the Windows parent isn't visible). The routes are the same as `codify connect`, so every
 connection change lands in the desktop app with the CLI.
 
+## Runs shown by the dashboard (`src/run/`)
+
+A page can show a run with its own UI instead of the terminal. It sends `nativeRun: 1` in the start request's body, for
+the commands `GET /capabilities` lists in `nativeRuns` (`apply` and `plan` so far, `NATIVE_RUN_COMMANDS`). Pages that
+don't send it get the terminal like before.
+
+- **Protocol**: `src/run/protocol.ts`, a copy of `src/run` of `@codifycli/schemas` 2.8 until that is published. The
+  session's websocket carries it in text frames, one JSON object each (`RunEvent` to the page, `RunMessage` from it).
+  Binary frames are the run's terminal. Version 1 only grows. `exit` is the last event, sent by the connect server.
+- **Channel**: the connect server opens a local socket per run (`RunServer`, `src/connect/run-server.ts`; a named pipe on
+  Windows) and gives its path and a token to the run in its environment. The init hook takes both out of `process.env`
+  before anything is started, so plugins and commands never see them. One connection, then it stops listening.
+- **`DashboardReporter`** (`src/ui/reporters/dashboard-reporter.ts`): `BaseCommand.init` uses it whenever there is a
+  channel, whatever `--output` says. Prompts are `request` events. The page only shows and asks: answers are checked here
+  (`checkAnswer`, `VariableForm.validate`, `SudoUtils.validate`), and a bad one is `rejected` while the request stays open.
+  Events go through `SecretRedactor`, and sensitive values are left out. A new prompt on `Reporter` needs a request kind in
+  the protocol, or must be optional.
+- **Terminal**: only used while a command needs one (`setRawMode`, or the page's `interact`), between two `terminal` events.
+- Use the optional `Reporter` methods (`finish`, `displayError`, `setSleepPrevented`...) instead of checking for a class.
+- **Tests**: `test/run/run-e2e.test.ts` runs the real `codify connect --headless` and real runs with a fake page.
+
 ## Suggestions from the plugin
 
 Prompts for top level parameters (`MissingParametersResolver`) get suggestions from two places, merged by

@@ -4,7 +4,6 @@ import { Plan } from '../entities/plan.js';
 import { ProcessName, ctx } from '../events/context.js';
 import { type Notice, NoticeEvaluator } from '../notices/notice-evaluator.js';
 import { PluginManager } from '../plugins/plugin-manager.js';
-import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { SleepInhibitor } from '../utils/sleep-inhibitor.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
@@ -101,8 +100,8 @@ export const ApplyOrchestrator = {
     const filteredPlan = plan.filterNoopResources()
 
     const inhibitor = args.allowSleep ? null : SleepInhibitor.start();
-    if (inhibitor && reporter instanceof DefaultReporter) {
-      reporter.setSleepPrevented(true);
+    if (inhibitor) {
+      reporter.setSleepPrevented?.(true);
     }
 
     let succeeded = false;
