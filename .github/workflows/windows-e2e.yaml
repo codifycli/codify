@@ -17,6 +17,11 @@ on:
         type: boolean
         default: true
 
+# A newer push to the same branch cancels the older run, so stale runs don't hold runners
+concurrency:
+  group: windows-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # The plugin's build script runs Unix commands; its bundle is plain JavaScript, so it's built once on Linux.
   plugin:

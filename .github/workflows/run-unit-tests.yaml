@@ -5,6 +5,11 @@ name: Node.js CI
 
 on: ['push']
 
+# A newer push to the same branch cancels the older run, so stale runs don't hold runners
+concurrency:
+  group: node-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ${{ matrix.os }}
