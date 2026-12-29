@@ -34,15 +34,17 @@ New-Item -ItemType Directory -Force $binDir | Out-Null
 $file = Join-Path $HOME 'codify-e2e.txt'
 $link = Join-Path $HOME 'codify-e2e-link.txt'
 
+# Resources that also run on Linux go to WSL unless they say otherwise. The hosted runners have no WSL 2, so these
+# are all applied to Windows itself.
 $configs = @(
   @{ type = 'project'; plugins = @{ default = $Plugin } },
   @{ type = 'winget'; packages = @('jqlang.jq') },
   @{ type = 'windows-settings'; showFileExtensions = $true; showHiddenFiles = $true },
-  @{ type = 'env-var'; variable = 'CODIFY_E2E'; value = 'hello' },
-  @{ type = 'path'; path = $binDir },
-  @{ type = 'alias'; alias = 'cgs'; value = 'git status' },
-  @{ type = 'file'; path = $file; contents = 'written by codify' },
-  @{ type = 'symlink'; path = $link; source = $file; dependsOn = @('file') }
+  @{ type = 'env-var'; variable = 'CODIFY_E2E'; value = 'hello'; target = 'windows' },
+  @{ type = 'path'; path = $binDir; target = 'windows' },
+  @{ type = 'alias'; alias = 'cgs'; value = 'git status'; target = 'windows' },
+  @{ type = 'file'; path = $file; contents = 'written by codify'; target = 'windows' },
+  @{ type = 'symlink'; path = $link; source = $file; dependsOn = @('file'); target = 'windows' }
 )
 if ($Elevated) {
   $configs += @{ type = 'windows-features'; features = @('TelnetClient') }

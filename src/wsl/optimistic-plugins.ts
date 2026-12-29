@@ -98,6 +98,18 @@ export class OptimisticPlugin implements IPlugin {
   }
 
   async plan(request: PlanRequestData): Promise<ResourcePlan> {
+    // A destroy (no desired config) has nothing to remove: the distro and everything in it don't exist
+    if (!request.desired) {
+      return new ResourcePlan({
+        isStateful: request.isStateful,
+        operation: ResourceOperation.NOOP,
+        parameters: [],
+        planId: randomUUID(),
+        resourceName: request.core.name,
+        resourceType: request.core.type,
+      });
+    }
+
     return new ResourcePlan({
       isStateful: request.isStateful,
       operation: ResourceOperation.CREATE,

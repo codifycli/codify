@@ -138,6 +138,13 @@ describe('Optimistic plan', () => {
     await expect(plugin.apply(plan)).rejects.toThrow(/before the WSL distro Ubuntu exists/);
   });
 
+  it('has nothing to destroy in a distro that does not exist', async () => {
+    const plugin = new OptimisticPlugin('Ubuntu', host);
+    const plan = await plugin.plan({ core: { type: 'nvm' }, isStateful: true, state: { nodeVersions: ['lts'] } });
+    expect(plan.operation).toBe(ResourceOperation.NOOP);
+    expect(plan.parameters).toEqual([]);
+  });
+
   it('checks parameters against the schema of the host plugin', async () => {
     const plugin = new OptimisticPlugin('Ubuntu', host);
     const { resourceValidations } = await plugin.validate([
