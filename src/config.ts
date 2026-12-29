@@ -1,7 +1,8 @@
 export const VERSION = (await import("../package.json", { with: { type: "json" } })).default.version;
 
 export const config = {
-  loginServerPort: 51_039,
+  // The dashboard only knows the default port. CODIFY_LOGIN_PORT is for tests that log in at the same time
+  loginServerPort: Number(process.env.CODIFY_LOGIN_PORT) || 51_039,
   connectServerPort: 51_040,
 
   corsAllowedOrigins: [

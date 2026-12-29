@@ -367,11 +367,14 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
   });
 
   describe('when the login has expired', () => {
+    // Not the default: login.test.ts listens on that one at the same time
+    const LOGIN_PORT = '51139';
+
     /** What the dashboard's sign-in page does: posts a new token to the CLI, with the state of the link */
     async function logInInBrowser(terminal: Terminal, accessToken: string) {
       await terminal.waitFor('Log in in your browser');
       const state = /auth\/cli\?state=([\w-]{36})/.exec(terminal.screen())![1];
-      const res = await fetch('http://localhost:51039/', {
+      const res = await fetch(`http://localhost:${LOGIN_PORT}/`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessToken, state }),
       });
       expect(res.status).toBe(200);
@@ -387,6 +390,7 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
       const token = await agent.logIn(home, options.expires);
       terminal = new Terminal(options.args ?? ['prompt'], {
         HOME: home, PATH: `${bin}:${process.env.PATH}`, CODIFY_AGENT_URL: agent.url, CODIFY_SUPABASE_URL: agent.url,
+        CODIFY_LOGIN_PORT: LOGIN_PORT,
       });
       return { agent, terminal, token };
     }
