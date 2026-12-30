@@ -32,14 +32,14 @@ For more information, visit: https://codifycli.com/docs/commands/init`;
   public async run(): Promise<void> {
     const { flags } = await this.parse(Init)
 
-    await InitializeOrchestrator.run({
+    const outcome = await InitializeOrchestrator.run({
       verbosityLevel: flags.debug ? 3 : 0,
       path: flags.path,
       includeSensitive: flags.includeSensitive,
       skipBanner: flags.skipBanner,
     },this.reporter);
 
-    await this.trackCompleted('success');
+    await this.trackCompleted(outcome);
     process.exit(0)
   }
 }

@@ -8,12 +8,15 @@ import { randomUUID } from 'node:crypto';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import { config } from '../config.js';
+import type { RunServer } from './run-server.js';
 
 export interface Session {
   server: WebSocketServer;
   clientId: string;
   ws?: WebSocket;
   pty?: IPty;
+  /** The page shows the run itself (see RunServer) instead of its terminal */
+  run?: RunServer;
   additionalData: Record<string, unknown>;
 }
 

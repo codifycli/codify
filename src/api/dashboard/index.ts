@@ -1,6 +1,6 @@
 import { config } from '../../config.js';
 import { LoginHelper } from '../../connect/login-helper.js';
-import { RegistryResourceSummary, RemoteDocument, RegistryTemplate, DocumentSummary, TemplateList, TemplateSort } from './types.js';
+import { RegistryResourceSummary, RemoteDocument, RegistryTemplate, DocumentSummary, DocumentText, TemplateList, TemplateSort } from './types.js';
 import { UnauthorizedError } from '../../common/errors.js';
 import { parseTemplateRef } from '../../templates/template-ref.js';
 import { fetchWithRetry } from '../../utils/fetch-retry.js';
@@ -236,5 +236,54 @@ export const DashboardApiClient = {
     if (!login) {
       throw new Error('Not logged in');
     }
+  },
+
+  /** A document's text exactly as stored (comments and formatting kept). */
+  async getDocumentText(id: string): Promise<DocumentText> {
+    return documentRequest<DocumentText>(`/${encodeURIComponent(id)}/text`, { method: 'GET' });
+  },
+
+  /** Creates a document with exactly this text. Fails when the user's plan has no room for another one. */
+  async createDocument(name: string, text: string): Promise<{ id: string }> {
+    return documentRequest<{ id: string }>('', {
+      method: 'POST',
+      body: JSON.stringify({ name, initialContents: text, preserveText: true, enforceLimit: true }),
+    });
+  },
+
+  /** Replaces a document's text (connected editors see the change) and/or renames it. */
+  async updateDocument(id: string, changes: { name?: string; text?: string }): Promise<void> {
+    await documentRequest(`/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: changes.name, contents: changes.text, preserveText: true }),
+    });
+  },
+
+  /** Moves a document to the trash of the dashboard, where it can be restored for 30 days. */
+  async trashDocument(id: string): Promise<void> {
+    await documentRequest(`/${encodeURIComponent(id)}/trash`, { method: 'POST' });
+  },
+}
+
+async function documentRequest<T>(path: string, init: RequestInit): Promise<T> {
+  const login = LoginHelper.get()?.credentials;
+  if (!login) {
+    throw new Error('Not logged in');
   }
+
+  const res = await fetch(`${config.apiUrl}/v1/documents${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', 'authorization': `Bearer ${login.accessToken}` },
+  });
+
+  if (res.status === 401) {
+    throw new Error('Your Codify login has expired. Run `codify login` and try again.');
+  }
+
+  if (!res.ok) {
+    const message = (await res.text()).slice(0, 300);
+    throw new Error(message || `The Codify dashboard answered with an error (${res.status})`);
+  }
+
+  return await res.json() as T;
 }

@@ -70,6 +70,34 @@ function ToolCallDetail(props: { result: unknown; toolName: string }) {
       return <Text {...MUTED}>{'  ⎿ '}{resources.map((r) => `${r.id} (${r.operation.toLowerCase()})`).join(', ')}</Text>;
     }
 
+    case 'scan_project': {
+      const matches = Array.isArray(result.matches) ? result.matches as unknown[] : [];
+      if (matches.length > 0) return <Text {...MUTED}>{'  ⎿ '}{matches.length} folders match</Text>;
+      const envFiles = Array.isArray(result.envFiles) ? result.envFiles as Array<{ path: string }> : [];
+      const env = envFiles.length > 0 ? ` (env files, names only: ${envFiles.map((f) => f.path).join(', ')})` : '';
+      return typeof result.directory === 'string' ? <Text {...MUTED}>{'  ⎿ '}{result.directory}{env}</Text> : null;
+    }
+
+    case 'list_documents': {
+      const documents = Array.isArray(result.documents) ? result.documents as Array<{ name: string }> : [];
+      return <Text {...MUTED}>{'  ⎿ '}{documents.length === 0 ? 'No documents' : documents.slice(0, 5).map((d) => d.name).join(', ')}{documents.length > 5 ? `, … ${documents.length - 5} more` : ''}</Text>;
+    }
+
+    case 'save_document': {
+      if (result.status === 'no-changes') return <Text {...MUTED}>{'  ⎿ '}No changes needed</Text>;
+      const secrets = Array.isArray(result.savedSecrets) ? result.savedSecrets as string[] : [];
+      return (
+        <Box flexDirection="column">
+          <Text {...MUTED}>{'  ⎿ '}Saved to {String(result.url ?? result.path)}{secrets.length > 0 ? ` with ${secrets.join(', ')}` : ''}</Text>
+          {typeof result.secretsNotSaved === 'string' && <Text color="red">{'    '}The secrets were not saved</Text>}
+        </Box>
+      );
+    }
+
+    case 'delete_document': {
+      return <Text {...MUTED}>{'  ⎿ '}Moved to the trash on the dashboard</Text>;
+    }
+
     default: {
       return null;
     }
@@ -122,6 +150,11 @@ export function describeToolCall(toolName: string, args: Record<string, unknown>
       return types.length > 0 ? `Check what's installed: ${types.join(', ')}` : "Check what's installed on this machine";
     }
 
+    case 'scan_project': { return `Look at the project ${str('project')}`; }
+    case 'list_documents': { return str('query') ? `Search your Codify documents: ${str('query')}` : 'List your Codify documents'; }
+    case 'read_document': { return `Read the Codify document ${str('path') || str('document_id')}`; }
+    case 'save_document': { return str('summary') || (str('document_id') ? 'Update a Codify document' : `Create ${str('path') || str('name')}`); }
+    case 'delete_document': { return 'Delete a Codify document'; }
     case 'codify_plan': { return 'Check the plan against this machine'; }
     case 'codify_apply': { return str('summary') || 'Apply changes'; }
     case 'search_resources': { return `Search resources: ${list('queries', 'query')}`; }

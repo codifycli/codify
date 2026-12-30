@@ -30,7 +30,9 @@ describe('classifyCommand', () => {
     'ls /nonexistent 2>/dev/null',
     'ps aux 2>&1 | head -5',
     'find ~/projects -name package.json -maxdepth 2',
-    'grep -rn "nvm" ~/.zshrc',
+    'grep -n "nvm" ~/.zshrc',
+    'grep "a.*b" ~/.zshrc',
+    'ls *.json',
     'uname -a; sw_vers',
     'printenv PATH',
     'cat "my file.txt"',
@@ -60,6 +62,12 @@ describe('classifyCommand', () => {
     ['cat ~/.ssh/id_rsa', 'secrets'],
     ['cat ~/.codify/credentials.json', 'secrets'],
     ['cat .env', 'secrets'],
+    ['cat .dev.vars', 'secrets'],
+    ['cat production.env', 'secrets'],
+    ['cat .e*', 'secrets'],
+    ['cat app/{.env,x}', 'secrets'],
+    ['grep -rn KEY .', 'secrets'],
+    ['rg --hidden KEY', 'secrets'],
     ['echo $GITHUB_TOKEN', 'secret'],
     ['env', 'every environment variable'],
     ['printenv', 'every environment variable'],
@@ -133,6 +141,24 @@ describe('path guard', () => {
 
 describe('classifyCommand on Windows (PowerShell)', () => {
   const classify = (command: string) => classifyUnixOrWindows(command, { platform: 'win32' });
+
+  it.each([
+    'Get-Content .e*',
+    "gc '.e*'",
+    'gc production.env',
+    'gc README.md,.env',
+    'Get-Content -Path:.env',
+    'Select-String KEY *',
+    'findstr /s KEY *.*',
+    'Get-ChildItem -Force | Get-Content',
+    'gci -Recurse -Force | Select-Object -First 5 | sls KEY',
+  ])('asks before reading files that may be env files: %s', (command) => {
+    expect(classify(command)).toMatchObject({ kind: 'approval', reason: expect.stringContaining('secrets') });
+  });
+
+  it.each(['Get-Content package.json', 'Get-ChildItem -Recurse *.json', 'git log | sls fix'])('still runs %s', (command) => {
+    expect(classify(command)).toEqual({ kind: 'auto' });
+  });
 
   it.each([
     'Get-ChildItem C:\\Users',

@@ -1,7 +1,10 @@
 import type { UIMessage } from 'ai';
 
 /** Tools the CLI executes locally. Their results have to be sent back to the agent. */
-export const CLIENT_TOOL_NAMES = new Set(['read_file', 'list_directory', 'search_files', 'run_command', 'codify_inspect', 'codify_plan', 'codify_apply']);
+export const CLIENT_TOOL_NAMES = new Set([
+  'read_file', 'list_directory', 'search_files', 'run_command', 'codify_inspect', 'codify_plan', 'codify_apply',
+  'scan_project', 'list_documents', 'read_document', 'save_document', 'delete_document',
+]);
 
 type Part = UIMessage['parts'][number];
 

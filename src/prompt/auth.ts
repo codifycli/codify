@@ -65,9 +65,16 @@ export const PromptAuth = {
     }
   },
 
-  async getAnonymousSession(now = Date.now() / 1000): Promise<AnonymousSession> {
+  /** New credentials for a guest whose session the server doesn't accept anymore: the same guest when it can be refreshed */
+  async renewAnonymous(): Promise<AgentAuth> {
+    const session = await this.getAnonymousSession({ force: true });
+    return { token: session.accessToken, userId: session.userId, isAnonymous: true };
+  },
+
+  async getAnonymousSession(options: { force?: boolean } = {}): Promise<AnonymousSession> {
+    const now = Date.now() / 1000;
     const existing = await readAnonymousSession();
-    if (existing && existing.expiresAt - EXPIRY_MARGIN_SECONDS > now) {
+    if (!options.force && existing && existing.expiresAt - EXPIRY_MARGIN_SECONDS > now) {
       return existing;
     }
 

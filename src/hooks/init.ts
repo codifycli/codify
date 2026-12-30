@@ -23,6 +23,7 @@ import {
 } from '../update/update-notice.js';
 import { createDebug } from '../utils/debug.js';
 import { onFinalExit } from '../utils/on-final-exit.js';
+import { takeRunChannelAddress } from '../run/run-address.js';
 import { configureProxyFromEnv } from '../utils/proxy.js';
 import { Settings } from '../settings/settings.js';
 import { detectTerminalTheme } from '../ui/palette.js';
@@ -33,6 +34,8 @@ import { installedShells, regenerateOutdatedScripts } from '../completion/setup.
 const debug = createDebug('codify:update');
 
 const hook: Hook.Init = async function (opts) {
+  // Before anything is started: the token of a run started from the dashboard isn't passed on
+  takeRunChannelAddress();
   configureProxyFromEnv();
   // Hidden commands that talk a protocol on stdio (the WSL relay, the elevated helper): nothing may write to stdout
   if (opts.id === 'relay' || opts.id === 'elevated-helper') {

@@ -15,10 +15,12 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { DOTS_SPINNER } from '../../ui/components/progress/spinner.js';
 import type { AgentApi } from '../agent-api.js';
 import type { AgentAuth } from '../auth.js';
+import type { Relogin } from '../relogin.js';
 import { getMachineInfo } from '../machine-info.js';
 import { combineHistory, PromptHistoryFile } from '../prompt-history-file.js';
-import type { ToolHost } from '../tool-host.js';
+import type { ApprovalRequest, ToolHost } from '../tool-host.js';
 import { shouldSendToolResults } from './client-tools.js';
+import { LoginPrompt } from './login-prompt.js';
 import { formatError, LivePartsView, type MessageData, TranscriptItemView } from './message-view.js';
 import { browseFrom, type HistoryIndex, promptHistory, stepHistory } from './prompt-history.js';
 import { advanceTranscript, createCursor, liveParts, type TranscriptItem } from './transcript.js';
@@ -28,6 +30,8 @@ export interface ChatAppProps {
   api: AgentApi;
   auth: AgentAuth;
   host: ToolHost;
+  /** Asks to log in again when the login expires during the chat */
+  relogin: Relogin;
   initialMessages: UIMessage[];
   /** Existing thread when resuming */
   threadId?: string;
@@ -40,9 +44,10 @@ export interface ChatAppProps {
 
 /**
  * Config features this CLI supports that older CLIs don't. The agent only uses them when they are listed (ex: `exclude`
- * on template blocks, @codifycli/schemas 2.4; `target` on resources and templates, Windows hosts with WSL, 2.7).
+ * on template blocks, @codifycli/schemas 2.4; `documents`: the scan_project and *_document tools; `target` on resources and
+ * templates, Windows hosts with WSL, 2.7).
  */
-export const AGENT_FEATURES = ['template-exclude', 'targets'];
+export const AGENT_FEATURES = ['template-exclude', 'documents', 'targets'];
 
 // The server owns tool schemas and descriptions (they're registered as client tools on the agent); the CLI only
 // executes them. A permissive schema keeps the AI SDK from rejecting arguments the server already validated.
@@ -72,36 +77,64 @@ function buildToolkit(host: ToolHost): Toolkit {
     codify_inspect: tool('Inspect what is installed', (args) => host.codifyInspect(args)),
     codify_plan: tool('Plan a config', (args) => host.codifyPlan(args)),
     codify_apply: tool('Apply a config', (args, { toolCallId }) => host.codifyApply(args, toolCallId)),
+    scan_project: tool('Look at a project', (args) => host.scanProject(args)),
+    list_documents: tool('List Codify documents', (args) => host.listDocuments(args)),
+    read_document: tool('Read a Codify document', (args) => host.readDocument(args)),
+    save_document: tool('Create or edit a Codify document', (args) => host.saveDocument(args)),
+    delete_document: tool('Delete a Codify document', (args) => host.deleteDocument(args)),
   } as unknown as Toolkit;
 }
 
 export function ChatApp(props: ChatAppProps) {
   const threadIdRef = useRef<null | string>(props.threadId ?? null);
+  // Whose thread it is: logging in again can be with another account, which can't use it
+  const threadUserRef = useRef(props.api.auth.userId);
   props.host.threadId = threadIdRef.current;
   const [transportError, setTransportError] = useState<null | string>(null);
 
+  const messagesRef = useRef<UIMessage[]>([]);
+
+  async function startThread(titledBy: UIMessage | undefined) {
+    const firstText = titledBy?.parts.find((p) => p.type === 'text') as { text?: string } | undefined;
+    const thread = await props.api.createThread(titleFrom(firstText?.text));
+    threadIdRef.current = thread.id;
+    threadUserRef.current = props.api.auth.userId;
+    props.host.threadId = thread.id;
+  }
+
+  /** The request as it was, or on a new thread with the whole conversation once another user logged in */
+  async function forCurrentUser(init: RequestInit): Promise<RequestInit> {
+    if (threadUserRef.current === props.api.auth.userId) return init;
+    const messages = messagesRef.current;
+    await startThread(messages.find((m) => m.role === 'user'));
+    return {
+      ...init,
+      body: JSON.stringify({
+        ...JSON.parse(init.body as string),
+        messages,
+        memory: { thread: threadIdRef.current, resource: props.api.auth.userId },
+      }),
+    };
+  }
+
   const transport = useMemo(() => new DefaultChatTransport<UIMessage>({
     api: props.api.chatUrl(),
-    headers: props.api.authHeaders(),
+    fetch: ((url, init) => props.api.fetch(String(url), () => forCurrentUser(init!))) as typeof fetch,
     async prepareSendMessagesRequest({ messages }) {
       const last = messages.at(-1);
       if (last?.role === 'user') {
         props.host.stats.turns++;
       }
 
-      if (!threadIdRef.current) {
-        const firstText = last?.parts.find((p) => p.type === 'text') as { text?: string } | undefined;
-        const thread = await props.api.createThread(titleFrom(firstText?.text));
-        threadIdRef.current = thread.id;
-        props.host.threadId = thread.id;
-      }
+      messagesRef.current = messages;
+      if (!threadIdRef.current) await startThread(last);
 
       // Mastra memory holds the history: send only the newest message (a user prompt, or an assistant message
       // carrying client tool results).
       return {
         body: {
           messages: last ? [last] : [],
-          memory: { thread: threadIdRef.current, resource: props.auth.userId },
+          memory: { thread: threadIdRef.current, resource: props.api.auth.userId },
           ...(props.mode ? { mode: props.mode } : {}),
           // The OS, version, arch and shell, so the agent doesn't ask for them (added to its instructions)
           machine: await getMachineInfo(),
@@ -110,7 +143,7 @@ export function ChatApp(props: ChatAppProps) {
         },
       };
     },
-  }), [props.api, props.auth.userId, props.host, props.mode]);
+  }), [props.api, props.host, props.mode]);
 
   const runtime = useChatRuntime({
     transport,
@@ -135,6 +168,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const approval = useSyncExternalStore(host.approval.subscribe, host.approval.get);
   const busy = useSyncExternalStore(host.busy.subscribe, host.busy.get);
+  const loginRequest = useSyncExternalStore(props.relogin.request.subscribe, props.relogin.request.get);
   const artifacts = useSyncExternalStore(host.artifacts.subscribe, host.artifacts.get);
 
   const last = messages.at(-1);
@@ -165,7 +199,7 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
   const [otherSelected, setOtherSelected] = useState(false);
   useEffect(() => setOtherSelected(false), [last?.id]);
 
-  const showComposer = !isRunning && !busy && !approval && (!question || otherSelected);
+  const showComposer = !isRunning && !busy && !loginRequest && !approval && (!question || otherSelected);
 
   // Up / down browse previous prompts, like a shell: those of earlier sessions (~/.codify/prompt-history, read once
   // here), then this thread's. The single-line composer input ignores these keys, and the hook is inactive whenever a
@@ -199,22 +233,14 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
       {/* While a command waits for approval, the prompt below already shows it */}
       {live && live.parts.length > 0 && !approval && <LivePartsView parts={live.parts} startsMessage={!cursor.current.printedInMessage} />}
 
-      {isRunning && !approval && !busy && <Spinner label="Thinking" />}
+      {isRunning && !approval && !busy && !loginRequest && <Spinner label="Thinking" />}
 
       {props.transportError && !isRunning && !(last?.status?.type === 'incomplete' && last.status.reason === 'error') && (
         <Box marginTop={1}><Text color="red">{props.transportError}</Text></Box>
       )}
 
-      {approval && (
-        <Box flexDirection="column" marginTop={1}>
-          <Text><Text bold color={WARNING}>{approval.asRoot ? 'Run as root? ' : 'Allow this command? '}</Text><Text color={ACCENT}>{approval.command}</Text></Text>
-          <Text {...MUTED}>{approval.reason}</Text>
-          <SelectInput
-            items={[{ label: 'Yes, run it', value: 'yes' }, { label: 'No', value: 'no' }]}
-            onSelect={(item) => approval.resolve(item.value === 'yes')}
-          />
-        </Box>
-      )}
+      {approval && <ApprovalPrompt approval={approval} />}
+      <LoginPrompt relogin={props.relogin} />
 
       {/* The plan / confirmation / apply progress UI, sudo prompts, etc. */}
       {host.reporter.element}
@@ -258,6 +284,30 @@ function Chat(props: ChatAppProps & { clearTransportError: () => void; transport
   );
 }
 
+function ApprovalPrompt({ approval }: { approval: ApprovalRequest }) {
+  const accept = { label: approval.kind === 'command' ? 'Yes, run it' : approval.accept, value: 'yes' };
+  const decline = { label: 'No', value: 'no' };
+
+  return (
+    <Box flexDirection="column" marginTop={1}>
+      {approval.kind === 'command'
+        ? <>
+          <Text><Text bold color={WARNING}>{approval.asRoot ? 'Run as root? ' : 'Allow this command? '}</Text><Text color={ACCENT}>{approval.command}</Text></Text>
+          <Text {...MUTED}>{approval.reason}</Text>
+        </>
+        : <>
+          <Text bold color={WARNING}>{approval.title}</Text>
+          {approval.details.map((line) => <Text key={line}>{line}</Text>)}
+        </>}
+      <SelectInput
+        // Enter on a question that just appeared must not delete anything
+        items={approval.kind === 'change' && approval.destructive ? [decline, accept] : [accept, decline]}
+        onSelect={(item) => approval.resolve(item.value === 'yes')}
+      />
+    </Box>
+  );
+}
+
 function summarized<T extends Exclude<TranscriptItem, { kind: 'banner' }>>(item: T, props: ChatAppProps): T {
   if (item.kind !== 'user' || !props.initialPromptSummary || item.text !== props.initialPrompt) return item;
   return { ...item, text: props.initialPromptSummary };
@@ -270,7 +320,7 @@ function Banner(props: { auth: AgentAuth; diagnosing: boolean; resumed: boolean 
       <Text {...MUTED}>
         {props.diagnosing
           ? 'Looking into what failed. Ask follow-up questions here, or press Ctrl+C to leave. Nothing is applied without your approval.'
-          : `${props.resumed ? 'Resuming your conversation. ' : ''}Describe a change and Codify will plan it against this machine. Nothing is applied without your approval.`}
+          : `${props.resumed ? 'Resuming your conversation. ' : ''}Describe a change and Codify will plan it against this machine. It can also capture a project in a Codify document. Nothing is applied or saved without your approval.`}
       </Text>
       {props.auth.isAnonymous && !props.diagnosing && (
         <Text {...MUTED}>Not logged in: you have a few free prompts. Run `codify login` to keep going.</Text>
@@ -296,13 +346,12 @@ interface QuestionArgs {
   question: string;
 }
 
-/** The agent's last action was ask_question and the user hasn't answered yet */
+/** The run stopped on ask_question (maybe called next to lookups, in any order) and the user hasn't answered yet */
 function pendingQuestion(message: MessageData | undefined): QuestionArgs | undefined {
   if (message?.role !== 'assistant') return undefined;
-  const toolCalls = message.content.filter((p) => p.type === 'tool-call');
-  const lastCall = toolCalls.at(-1);
-  if (lastCall?.toolName !== 'ask_question') return undefined;
-  const args = lastCall.args as QuestionArgs | undefined;
+  const question = message.content.filter((p) => p.type === 'tool-call' && p.toolName === 'ask_question').at(-1);
+  if (question?.type !== 'tool-call') return undefined;
+  const args = question.args as QuestionArgs | undefined;
   return args && Array.isArray(args.options) ? args : undefined;
 }
 

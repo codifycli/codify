@@ -42,6 +42,8 @@ const BLOCKED_HOME_PATHS = [
 
 const BLOCKED_BASENAME_PATTERNS = [
   /^\.env(\..*)?$/, // .env, .env.local, ...
+  /^\.dev\.vars(\..*)?$/, // Cloudflare Workers' env file
+  /^[\w-]+\.env$/i, // production.env, ...
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/,
   /\.(pem|key|p12|pfx|keystore|jks)$/i,
   /^\.?credentials(\.json)?$/i,

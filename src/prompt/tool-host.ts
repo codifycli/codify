@@ -3,9 +3,12 @@ import type { ReactNode } from 'react';
 
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { codifyApplyTool, codifyPlanTool } from './tools/codify-tools.js';
+import { type ChangeRequest, DocumentTools, type SaveDocumentArgs } from './tools/document-tools.js';
 import { InspectTool } from './tools/inspect-tool.js';
 import { listDirectoryTool, readFileTool, searchFilesTool } from './tools/fs-tools.js';
+import { scanProjectTool } from './tools/project-scan.js';
 import { runCommandTool } from './tools/run-command.js';
+import { changePreview } from './ui/change-preview.js';
 
 /** Minimal observable value for useSyncExternalStore */
 export class Store<T> {
@@ -26,16 +29,23 @@ export class Store<T> {
   };
 }
 
-export interface ApprovalRequest {
+interface CommandApproval {
+  kind: 'command';
   command: string;
   reason: string;
   asRoot: boolean;
-  resolve: (approved: boolean) => void;
 }
+
+/** A change to a dashboard document or a codify file */
+interface ChangeApproval extends ChangeRequest {
+  kind: 'change';
+}
+
+export type ApprovalRequest = (ChangeApproval | CommandApproval) & { resolve: (approved: boolean) => void };
 
 /**
  * Everything the chat's client tools need from the CLI: the embedded reporter (plan/apply UI, sudo prompts), the
- * current thread, and UI state the tools wait on (command approvals). It also collects the reporter's permanent
+ * current thread, and UI state the tools wait on (approvals). It also collects the reporter's permanent
  * output (the plan and apply results) per codify_apply call so the chat can show it inside that tool's card.
  */
 export class ToolHost {
@@ -49,9 +59,14 @@ export class ToolHost {
   /** Counts for the session's telemetry (prompt_session_completed): never the prompts or configs */
   readonly stats = { applies: 0, appliesFailed: 0, plans: 0, turns: 0 };
   private artifactTarget: null | string = null;
+  /** The last approval asked for: the calls of one step run in parallel, and only one question shows at a time */
+  private lastApproval: Promise<unknown> = Promise.resolve();
 
   readonly reporter: DefaultReporter;
   private readonly inspectTool = new InspectTool();
+  private readonly documents = new DocumentTools({
+    requestApproval: (request) => this.askApproval({ kind: 'change', ...request }),
+  });
 
   constructor(reporter?: DefaultReporter) {
     this.reporter = reporter ?? new DefaultReporter({
@@ -71,12 +86,12 @@ export class ToolHost {
     this.artifacts.set(next);
   }
 
-  readFile = (args: { limit?: number; offset?: number; path: string; }) => readFileTool(args);
-  listDirectory = (args: { path: string }) => listDirectoryTool(args);
-  searchFiles = (args: { glob?: string; path: string; pattern: string; }) => searchFilesTool(args);
+  private askApproval(request: ChangeApproval | CommandApproval): Promise<boolean> {
+    const answer = this.lastApproval.then(() => new Promise<boolean>((resolve) => {
+      if (request.kind === 'change' && request.preview) {
+        this.addArtifact(changePreview(request.preview));
+      }
 
-  runCommand = (args: { command: string; reason?: string }) => runCommandTool(args, {
-    requestApproval: (request) => new Promise<boolean>((resolve) => {
       this.approval.set({
         ...request,
         resolve: (approved) => {
@@ -84,7 +99,23 @@ export class ToolHost {
           resolve(approved);
         },
       });
-    }),
+    }));
+    this.lastApproval = answer;
+    return answer;
+  }
+
+  readFile = (args: { limit?: number; offset?: number; path: string; }) => readFileTool(args);
+  listDirectory = (args: { path: string }) => listDirectoryTool(args);
+  searchFiles = (args: { glob?: string; path: string; pattern: string; }) => searchFilesTool(args);
+
+  scanProject = (args: { project: string }) => scanProjectTool(args);
+  listDocuments = (args: { query?: string }) => this.documents.list(args);
+  readDocument = (args: { document_id?: string; path?: string }) => this.documents.read(args);
+  saveDocument = (args: SaveDocumentArgs) => this.documents.save(args);
+  deleteDocument = (args: { document_id: string }) => this.documents.delete(args);
+
+  runCommand = (args: { command: string; reason?: string }) => runCommandTool(args, {
+    requestApproval: (request) => this.askApproval({ kind: 'command', ...request }),
     getSudoPassword: (command) => this.reporter.promptSudo('codify agent', {
       command,
       options: { requiresRoot: true },

@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type ScriptChunk, startFakeAgent } from './fixtures/fake-agent.js';
+import { DOCUMENT_ID, type ScriptChunk, startFakeAgent } from './fixtures/fake-agent.js';
 
 /*
  * End-to-end: runs the real CLI (`bin/dev.js prompt`) in a pseudo terminal against a fake agent server, and drives it
@@ -72,6 +72,8 @@ class Terminal {
 
 // The SelectInput pointer is "❯" when the terminal supports Unicode, ">" otherwise (TERM=linux)
 const selected = (label: string) => new RegExp(`[>❯] ${label.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`)}`);
+
+const ENV_CONTENTS = 'DATABASE_URL=postgres://me:hunter2@localhost/db\nSTRIPE_KEY="sk_test_123"\n';
 
 const ENTER = '\r';
 const DOWN = '\u001B[B';
@@ -154,7 +156,7 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
       expect(chat.body.memory).toEqual({ thread: 'thread-e2e', resource: 'anon-user' });
       expect(chat.body.messages).toHaveLength(1);
       expect(chat.body.machine).toMatchObject({ os: expect.any(String), arch: process.arch });
-      expect(chat.body.features).toEqual(['template-exclude', 'targets']);
+      expect(chat.body.features).toEqual(['template-exclude', 'documents', 'targets']);
     }
 
     const toolOutput = (request: number, toolCallId: string) => chats[request].body.messages[0].parts
@@ -170,6 +172,62 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
     const configPath = toolOutput(6, 'c6').configPath as string;
     expect(configPath.startsWith(path.join(home, '.codify', 'sessions', 'thread-e2e'))).toBe(true);
     expect(JSON.parse(await fs.readFile(configPath, 'utf8'))).toEqual(JSON.parse(CONFIG));
+
+    terminal.write(CTRL_C);
+    await terminal.exited;
+  });
+
+  it('captures a project in a document, with its env file as a secret, and deletes it only when asked twice', async () => {
+    const project = path.join(home, 'code', 'ovrtone');
+    await fs.mkdir(path.join(project, '.git'), { recursive: true });
+    await fs.writeFile(path.join(project, '.git', 'config'), '[remote "origin"]\n\turl = https://me:ghp_token@github.com/acme/ovrtone.git\n');
+    await fs.writeFile(path.join(project, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await fs.writeFile(path.join(project, '.env'), ENV_CONTENTS);
+    const document = JSON.stringify([
+      { type: 'git-repository', directory: '~/ovrtone', repository: 'https://github.com/acme/ovrtone.git' },
+      { type: 'file', path: '~/ovrtone/.env', contents: '${{ secrets.file.OVRTONE_ENV }}', dependsOn: ['git-repository'] },
+    ], null, 2);
+
+    agent = await startFakeAgent([
+      [{ type: 'tool', id: 'c1', name: 'scan_project', input: { project: 'ovrtone' } }],
+      [{ type: 'tool', id: 'c2', name: 'save_document', input: {
+        name: 'Ovrtone', config: document, summary: 'Set up the ovrtone project', env_files: [{ path: path.join(project, '.env'), secret: 'OVRTONE_ENV' }],
+      } }],
+      [{ type: 'tool', id: 'c3', name: 'delete_document', input: { document_id: DOCUMENT_ID } }],
+      [{ type: 'text', text: 'Kept your document.' }],
+    ]);
+    await agent.logIn(home);
+    terminal = new Terminal(['prompt', 'capture my ovrtone project in a codify file'], {
+      HOME: home, CODIFY_AGENT_URL: agent.url, CODIFY_SUPABASE_URL: agent.url, CODIFY_API_URL: agent.url,
+    });
+
+    await terminal.waitFor('Create the document "Ovrtone" on your Codify dashboard?', 120_000);
+    expect(terminal.screen()).toContain('+     "type": "git-repository"');
+    expect(terminal.screen()).toMatch(/Save ~\/code\/ovrtone\/\.env \(2 variables\) as the encrypted secret OVRTONE_ENV/);
+    expect(agent.requests.some((r) => r.url === '/v1/documents')).toBe(false);
+    terminal.write(ENTER);
+
+    // Deleting starts on "No"
+    await terminal.waitFor('Delete the document "Ovrtone"?');
+    await terminal.waitFor(selected('No'));
+    terminal.write(ENTER);
+    await terminal.waitFor('Kept your document.');
+
+    expect(agent.requests.find((r) => r.url === '/v1/documents')?.body).toMatchObject({ name: 'Ovrtone', initialContents: document });
+    expect(agent.requests.find((r) => r.url === '/rest/v1/rpc/create_variable')?.body).toMatchObject({
+      p_document_id: DOCUMENT_ID, p_kind: 'secret', p_name: 'OVRTONE_ENV', p_scope: 'document', p_value: ENV_CONTENTS,
+    });
+    expect(agent.requests.some((r) => r.url.endsWith('/trash'))).toBe(false);
+
+    // The agent sees the names of the variables, never a value or the token in the remote
+    const chats = agent.chatRequests();
+    const sent = JSON.stringify(chats.map((c) => c.body));
+    expect(sent).toContain('DATABASE_URL');
+    expect(sent).toContain('https://github.com/acme/ovrtone.git');
+    for (const secret of ['hunter2', 'sk_test_123', 'ghp_token']) {
+      expect(sent).not.toContain(secret);
+      expect(terminal.screen()).not.toContain(secret);
+    }
 
     terminal.write(CTRL_C);
     await terminal.exited;
@@ -306,5 +364,139 @@ describe.skipIf(process.platform === 'win32')('codify prompt (end to end)', { ti
 
     terminal.write(CTRL_C);
     await terminal.exited;
+  });
+
+  describe('when the login has expired', () => {
+    // Not the default: login.test.ts listens on that one at the same time
+    const LOGIN_PORT = '51139';
+
+    /** What the dashboard's sign-in page does: posts a new token to the CLI, with the state of the link */
+    async function logInInBrowser(terminal: Terminal, accessToken: string) {
+      await terminal.waitFor('Log in in your browser');
+      const state = /auth\/cli\?state=([\w-]{36})/.exec(terminal.screen())![1];
+      const res = await fetch(`http://localhost:${LOGIN_PORT}/`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessToken, state }),
+      });
+      expect(res.status).toBe(200);
+    }
+
+    // Nothing opens a real browser on the machine running the tests
+    async function startLoggedIn(script: ScriptChunk[][], options: { args?: string[]; expires?: string } = {}) {
+      const bin = path.join(home, 'bin');
+      await fs.mkdir(bin);
+      for (const opener of ['open', 'xdg-open']) await fs.writeFile(path.join(bin, opener), '#!/bin/sh\n', { mode: 0o755 });
+
+      agent = await startFakeAgent(script);
+      const token = await agent.logIn(home, options.expires);
+      terminal = new Terminal(options.args ?? ['prompt'], {
+        HOME: home, PATH: `${bin}:${process.env.PATH}`, CODIFY_AGENT_URL: agent.url, CODIFY_SUPABASE_URL: agent.url,
+        CODIFY_LOGIN_PORT: LOGIN_PORT,
+      });
+      return { agent, terminal, token };
+    }
+
+    async function send(terminal: Terminal, text: string) {
+      terminal.write(text);
+      await terminal.waitFor(text);
+      terminal.write(ENTER);
+    }
+
+    const savedToken = async () => JSON.parse(await fs.readFile(path.join(home, '.codify', 'credentials.json'), 'utf8')).accessToken;
+
+    it('asks to log in again during the chat and sends the message', async () => {
+      const { agent, terminal, token } = await startLoggedIn([
+        [{ type: 'text', text: 'First answer.' }],
+        [{ type: 'text', text: 'Second answer.' }],
+      ]);
+      await terminal.waitFor('Describe a change', 120_000);
+      await send(terminal, 'first message');
+      await terminal.waitFor('First answer.');
+
+      agent.revoke(token);
+      await send(terminal, 'second message');
+      await terminal.waitFor('Your Codify login has expired. Log in again?');
+
+      // Escape goes back from the browser step to the question
+      terminal.write(ENTER);
+      await terminal.waitFor('Log in in your browser');
+      terminal.write('\u001B');
+      await terminal.waitFor(selected('Log in'));
+      terminal.write(ENTER);
+
+      const newToken = await agent.cliToken('user-1', '1h');
+      await logInInBrowser(terminal, newToken);
+      await terminal.waitFor('Second answer.');
+
+      expect(terminal.screen()).not.toContain('Invalid or expired token');
+      expect(terminal.screen()).not.toContain('Log in again?');
+      expect(await savedToken()).toBe(newToken);
+      const [, refused, sent] = agent.chatRequests();
+      expect(sent.authorization).toBe(`Bearer ${newToken}`);
+      expect(sent.body).toEqual(refused.body);
+      expect(agent.chatRequests()).toHaveLength(3);
+    });
+
+    it('continues the conversation on a new thread for another account', async () => {
+      const { agent, terminal, token } = await startLoggedIn([
+        [{ type: 'text', text: 'First answer.' }],
+        [{ type: 'text', text: 'Second answer.' }],
+      ]);
+      await terminal.waitFor('Describe a change', 120_000);
+      await send(terminal, 'first message');
+      await terminal.waitFor('First answer.');
+
+      agent.revoke(token);
+      await send(terminal, 'second message');
+      await terminal.waitFor('Log in again?');
+      terminal.write(ENTER);
+      await logInInBrowser(terminal, await agent.cliToken('user-2', '1h'));
+      await terminal.waitFor('Second answer.');
+
+      const { body } = agent.chatRequests().at(-1)!;
+      expect(body.memory).toEqual({ thread: 'thread-user-2', resource: 'user-2' });
+      expect(body.messages.map((m: any) => m.role)).toEqual(['user', 'assistant', 'user']);
+    });
+
+    it('explains what to do when the user does not log in, and asks again on the next message', async () => {
+      const { agent, terminal, token } = await startLoggedIn([[{ type: 'text', text: 'An answer.' }]]);
+      agent.revoke(token);
+      await terminal.waitFor('Describe a change', 120_000);
+      // Creating the thread is what fails here
+      await send(terminal, 'hello there');
+      await terminal.waitFor('Log in again?');
+      terminal.write(DOWN);
+      await terminal.waitFor(selected('Not now'));
+      terminal.write(ENTER);
+      await terminal.waitFor('Send your message again to log in');
+      expect(agent.chatRequests()).toHaveLength(0);
+
+      await send(terminal, 'hello again');
+      await terminal.waitFor('Log in again?');
+      terminal.write(ENTER);
+      await logInInBrowser(terminal, await agent.cliToken('user-1', '1h'));
+      await terminal.waitFor('An answer.');
+    });
+
+    it('asks before the chat starts when the saved login is too old', async () => {
+      const { agent, terminal } = await startLoggedIn([[{ type: 'text', text: 'An answer.' }]], { args: ['prompt', 'hello'], expires: '-1h' });
+      await terminal.waitFor('Log in again?', 120_000);
+      expect(terminal.screen()).toContain('Continue as a guest');
+      terminal.write(ENTER);
+      await logInInBrowser(terminal, await agent.cliToken('user-1', '1h'));
+      await terminal.waitFor('An answer.');
+      expect(terminal.screen()).not.toContain('Not logged in');
+      expect(agent.requests.some((r) => r.url.startsWith('/auth/v1/signup'))).toBe(false);
+    });
+
+    it('asks when --resume is refused, and Ctrl+C leaves while it waits for the browser', async () => {
+      const { agent, terminal, token } = await startLoggedIn([], { args: ['prompt', '--resume'] });
+      agent.revoke(token);
+      await terminal.waitFor('Log in again?', 120_000);
+      terminal.write(ENTER);
+      await terminal.waitFor('Log in in your browser');
+      terminal.write(CTRL_C);
+      expect(await terminal.exited).toBe(130);
+      expect(await savedToken()).toBe(token);
+    });
   });
 });

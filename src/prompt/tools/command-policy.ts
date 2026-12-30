@@ -100,6 +100,21 @@ const READ_ONLY_COMMANDS: Record<string, ArgsCheck> = {
   gh: either(versionOnly, (args) => args[0] === 'auth' && args[1] === 'status'),
 };
 
+// Programs that print the contents of the files they are given
+const FILE_READERS = new Set(['cat', 'cmp', 'column', 'cut', 'diff', 'egrep', 'fgrep', 'grep', 'head', 'jq', 'nl', 'rg', 'sort', 'tail', 'uniq']);
+
+// The same on Windows, and the cmdlets whose files they read when piped into one of them
+const WINDOWS_FILE_READERS = new Set(['cat', 'findstr', 'gc', 'get-content', 'select-string', 'sls', 'type']);
+const WINDOWS_FILE_LISTERS = new Set(['dir', 'get-childitem', 'get-item', 'gci', 'gi', 'ls']);
+
+/** Whether a search goes through every file of a folder, hidden ones (.env) included. rg skips those by default. */
+function searchesHiddenFiles(program: string, args: string[]): boolean {
+  if (program === 'rg') return args.some((a) => ['--hidden', '--no-ignore', '--unrestricted'].includes(a) || /^-[A-Za-z]*[u.]/.test(a));
+  if (program === 'diff') return args.some((a) => a === '--recursive' || /^-[A-Za-z]*r/.test(a));
+  return ['egrep', 'fgrep', 'grep'].includes(program)
+    && args.some((a) => ['--dereference-recursive', '--directories=recurse', '--recursive'].includes(a) || /^-[A-Za-z]*[Rr]/.test(a));
+}
+
 /**
  * Windows: the agent's commands run in Windows PowerShell 5.1. Its read-only cmdlets (and their aliases), the read-only
  * programs that come with Windows, and the cross-platform tools of the list above. Unix programs are left out: their
@@ -202,7 +217,7 @@ export function classifyCommand(input: string, options: ClassifyOptions = {}): C
     return { kind: 'approval', reason: 'It reads an environment variable that may contain a secret.' };
   }
 
-  const segments: string[][] = [[]];
+  const segments: Array<string[] & { hasGlob?: boolean }> = [[]];
   for (const token of tokens) {
     if (token.type === 'operator') {
       if (token.value === '&') {
@@ -211,7 +226,9 @@ export function classifyCommand(input: string, options: ClassifyOptions = {}): C
 
       segments.push([]);
     } else {
-      segments.at(-1)!.push(token.value);
+      const segment = segments.at(-1)!;
+      segment.push(token.value);
+      if (token.type === 'word' && token.glob) segment.hasGlob = true;
     }
   }
 
@@ -237,9 +254,14 @@ export function classifyCommand(input: string, options: ClassifyOptions = {}): C
       return { kind: 'approval', reason: `"${[program, ...args].join(' ')}" may change something.` };
     }
 
-    const blockedArg = args.find((arg) => looksLikePath(arg) && isBlockedPath(path.resolve(expandHome(arg))));
+    const blockedArg = args.find((arg) => !arg.startsWith('-') && isBlockedPath(path.resolve(expandHome(arg))));
     if (blockedArg) {
       return { kind: 'approval', reason: `It reads ${blockedArg}, which may contain secrets.` };
+    }
+
+    // `cat .e*` or `grep -r KEY .` can print a file that is blocked by name
+    if (FILE_READERS.has(program) && (words.hasGlob || searchesHiddenFiles(program, args))) {
+      return { kind: 'approval', reason: 'It can read any file that matches, including ones that contain secrets.' };
     }
   }
 
@@ -282,6 +304,7 @@ function classifyWindowsCommand(command: string): CommandDecision {
     }
   }
 
+  let listsFiles = false;
   for (const words of segments) {
     if (words.length === 0) continue;
 
@@ -309,6 +332,21 @@ function classifyWindowsCommand(command: string): CommandDecision {
 
       if (looksLikeWindowsPath(expanded) && isBlockedPath(path.win32.resolve(expandHome(expanded, 'win32')), { platform: 'win32' })) {
         return { kind: 'approval', reason: `It reads ${arg}, which may contain secrets.` };
+      }
+    }
+
+    listsFiles ||= WINDOWS_FILE_LISTERS.has(program);
+    if (WINDOWS_FILE_READERS.has(program)) {
+      // `gc production.env`, `gc a.txt,.env` and `gc -Path:.env`
+      const files = args.flatMap((arg) => (arg.startsWith('-') ? arg.split(':').slice(1).join(':') : arg).split(',')).filter(Boolean);
+      const blocked = files.find((file) => isBlockedPath(path.win32.resolve(expandHome(expandWindowsVariables(file) ?? file, 'win32')), { platform: 'win32' }));
+      if (blocked) {
+        return { kind: 'approval', reason: `It reads ${blocked}, which may contain secrets.` };
+      }
+
+      // `gc .e*` (the cmdlets expand wildcards themselves, quoted ones too) and `gci -Force | sls KEY`
+      if (listsFiles || args.some((arg) => /[*?[]/.test(arg))) {
+        return { kind: 'approval', reason: 'It can read any file that matches, including ones that contain secrets.' };
       }
     }
   }
@@ -342,7 +380,8 @@ function looksLikePath(arg: string): boolean {
 type Token =
   | { type: 'operator'; value: string }
   | { type: 'unsafe'; value: string }
-  | { type: 'word'; value: string };
+  /** `glob`: the shell expands it (an unquoted `*`, `?`, `[` or `{`) */
+  | { glob: boolean; type: 'word'; value: string };
 
 /**
  * A small shell tokenizer: splits words (respecting quotes and escapes), command separators (| || && ; & newline),
@@ -354,10 +393,12 @@ function tokenize(input: string, windows = false): Token[] | null {
   const tokens: Token[] = [];
   let word = '';
   let inWord = false;
+  let glob = false;
   const pushWord = () => {
-    if (inWord) tokens.push({ type: 'word', value: word });
+    if (inWord) tokens.push({ glob, type: 'word', value: word });
     word = '';
     inWord = false;
+    glob = false;
   };
 
   for (let i = 0; i < source.length; i++) {
@@ -451,6 +492,7 @@ function tokenize(input: string, windows = false): Token[] | null {
       continue;
     }
 
+    if ('*?[{'.includes(char)) glob = true;
     word += char;
     inWord = true;
   }

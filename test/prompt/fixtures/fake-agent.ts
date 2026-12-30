@@ -1,5 +1,12 @@
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
+
+/** The id of the document created through the fake API */
+export const DOCUMENT_ID = '11111111-1111-4111-8111-111111111111';
 
 export type ScriptChunk =
   | { input: unknown; name: string; id: string; type: 'server-tool' | 'tool' }
@@ -17,12 +24,16 @@ export interface RecordedRequest {
 
 /**
  * Stands in for the services `codify prompt` talks to: Supabase anonymous sign-in, the Mastra memory API and the
- * agent's /chat endpoint, which plays back one scripted turn per request as an AI SDK UI message stream.
+ * agent's /chat endpoint, which plays back one scripted turn per request as an AI SDK UI message stream. For logged-in
+ * chats (`logIn`) also Supabase's keys, saved secrets and the API's documents.
  */
 export async function startFakeAgent(script: ScriptChunk[][]) {
   const requests: RecordedRequest[] = [];
   const encode = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const token = `${encode({ alg: 'none' })}.${encode({ sub: 'anon-user', exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
+  const keys = await generateKeyPair('ES256');
+  let document: { name: string; text: string } | undefined;
+  const revoked = new Set<string>();
   let turn = 0;
   let assistantCount = 0;
 
@@ -41,9 +52,31 @@ export async function startFakeAgent(script: ScriptChunk[][]) {
       return json({ access_token: token, refresh_token: 'refresh', expires_at: Math.floor(Date.now() / 1000) + 3600 });
     }
 
-    if (req.method === 'POST' && req.url!.startsWith('/api/memory/threads')) {
-      return json({ id: 'thread-e2e', title: body.title });
+    if (revoked.has(req.headers.authorization?.replace('Bearer ', '') ?? '')) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Invalid or expired token' }));
     }
+
+    if (req.method === 'GET' && req.url!.startsWith('/api/memory/threads')) return json({ threads: [] });
+
+    if (req.method === 'POST' && req.url!.startsWith('/api/memory/threads')) {
+      return json({ id: body.resourceId === 'user-2' ? 'thread-user-2' : 'thread-e2e', title: body.title });
+    }
+
+    if (req.url === '/auth/v1/.well-known/jwks.json') {
+      return json({ keys: [{ ...await exportJWK(keys.publicKey), alg: 'ES256', kid: 'test' }] });
+    }
+
+    if (req.method === 'POST' && req.url === '/v1/documents') {
+      document = { name: body.name, text: body.initialContents };
+      return json({ id: DOCUMENT_ID });
+    }
+
+    if (document && req.url === `/v1/documents/${DOCUMENT_ID}/text`) {
+      return json({ id: DOCUMENT_ID, owned: true, trashed: false, ...document });
+    }
+
+    if (req.url === '/rest/v1/rpc/create_variable') return json('secret-id');
 
     if (req.url!.startsWith('/chat/')) {
       const chunks = script[turn++] ?? [{ type: 'text', text: 'END OF SCRIPT' }];
@@ -102,9 +135,22 @@ export async function startFakeAgent(script: ScriptChunk[][]) {
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const url = `http://localhost:${(server.address() as AddressInfo).port}`;
 
+  const cliToken = (user: string, expires: string) => new SignJWT({ email: 'dev@example.com', jti: randomUUID() })
+    .setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject(user).setExpirationTime(expires).sign(keys.privateKey);
+
   return {
     url,
     requests,
+    cliToken,
+    /** The agent answers 401 to this token from now on */
+    revoke: (accessToken: string) => { revoked.add(accessToken); },
+    /** Writes the credentials file `codify login` would */
+    async logIn(home: string, expires = '1h') {
+      const accessToken = await cliToken('user-1', expires);
+      await fs.mkdir(path.join(home, '.codify'), { recursive: true });
+      await fs.writeFile(path.join(home, '.codify', 'credentials.json'), JSON.stringify({ accessToken }));
+      return accessToken;
+    },
     chatRequests: () => requests.filter((r) => r.url.startsWith('/chat/')),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };

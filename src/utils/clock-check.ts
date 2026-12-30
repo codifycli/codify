@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 
 import { config } from '../config.js';
+import { DashboardReporter } from '../ui/reporters/dashboard-reporter.js';
 import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { PlainReporter } from '../ui/reporters/plain-reporter.js';
 import { Reporter } from '../ui/reporters/reporter.js';
@@ -96,12 +97,14 @@ export function syncCommands(service: TimeService): string[] {
   }
 }
 
+let say = (message: string): void => { process.stderr.write(`${message}\n`); };
+
 function status(message: string): void {
-  process.stderr.write(chalk.dim(message) + '\n');
+  say(chalk.dim(message));
 }
 
 function warn(message: string): void {
-  process.stderr.write(chalk.yellow(message) + '\n');
+  say(chalk.yellow(message));
 }
 
 /**
@@ -158,12 +161,17 @@ export async function checkClock(reporter: Reporter, options: { autoApprove?: bo
   }
 
   checked = true;
+  // Nobody sees the terminal of a run shown by the dashboard
+  if (reporter instanceof DashboardReporter) {
+    say = (message) => { void reporter.displayMessage(message); };
+  }
+
   const offset = await serverClockOffset();
   if (offset === null || Math.abs(offset) <= MAX_CLOCK_OFFSET_MS) {
     return;
   }
 
-  const interactive = reporter instanceof DefaultReporter || reporter instanceof PlainReporter;
+  const interactive = reporter instanceof DefaultReporter || reporter instanceof PlainReporter || reporter instanceof DashboardReporter;
   if (!OsUtils.isLinux() || !interactive || options.autoApprove) {
     warn(`${clockMessage(offset)} ${clockFix()}`);
     return;

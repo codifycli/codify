@@ -48,13 +48,19 @@ export function parseRunContext(body: Record<string, unknown>): RunContext {
 export async function commandEnv(body: Record<string, unknown>, session: Session): Promise<NodeJS.ProcessEnv> {
   const variables = parseVariableValues(body);
   const context = parseRunContext(body);
+  const env = { ...process.env, ...runEnv(session) };
   if (variables.length === 0 && !context.documentId && !context.approvedSecrets) {
-    return terminalEnv();
+    return terminalEnv(env);
   }
 
   const { dir, file } = await MissingParametersResolver.writeValuesToTempDir([], variables, context);
   session.additionalData.valuesDir = dir;
-  return terminalEnv({ ...process.env, [PARAMETER_VALUES_FILE_ENV]: file });
+  return terminalEnv({ ...env, [PARAMETER_VALUES_FILE_ENV]: file });
+}
+
+/** The page shows the run itself: where the run connects to. Nothing is drawn, so there is no theme to detect or notice to print. */
+function runEnv(session: Session): NodeJS.ProcessEnv {
+  return session.run ? { ...session.run.env(), CODIFY_DISABLE_UPDATE_NOTIFIER: '1', CODIFY_THEME: 'light' } : {};
 }
 
 export async function removeVariableValues(session: Session): Promise<void> {
