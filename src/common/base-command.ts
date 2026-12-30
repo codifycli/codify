@@ -5,11 +5,13 @@ import { CommandRequestData, PressKeyToContinueRequestData } from '@codifycli/sc
 
 import { LoginHelper } from '../connect/login-helper.js';
 import { ctx, Event } from '../events/context.js';
+import { takeRunChannelAddress } from '../run/run-address.js';
+import { RunChannel } from '../run/run-channel.js';
 import { LoginOrchestrator } from '../orchestrators/login.js';
 import { Settings } from '../settings/settings.js';
 import { type CommandOutcome, RunStats, flagNamesFromArgv } from '../telemetry/run-stats.js';
 import { telemetry } from '../telemetry/telemetry.js';
-import { DefaultReporter } from '../ui/reporters/default-reporter.js';
+import { DashboardReporter } from '../ui/reporters/dashboard-reporter.js';
 import { Reporter, ReporterFactory, ReporterType } from '../ui/reporters/reporter.js';
 import { enableDebug, isDebugEnabled } from '../utils/debug.js';
 import { OsUtils } from '../utils/os-utils.js';
@@ -60,17 +62,24 @@ export abstract class BaseCommand extends Command {
       VerbosityLevel.set(3);
     }
 
-    const reporterType = this.getReporterType(flags)
-    this.reporter = this.createReporter(reporterType)
+    // Started from the dashboard with its own UI: the page shows the run and answers its prompts (run protocol)
+    const runAddress = takeRunChannelAddress();
+    this.reporter = runAddress
+      ? new DashboardReporter(
+        await RunChannel.connect(runAddress),
+        { command: this.id ?? 'unknown', version: this.config.version },
+        () => { this.catch(new NothingSelectedError('Cancelled.')); },
+      )
+      : this.createReporter(this.getReporterType(flags));
 
     let cachedSudoPassword: string | null = flags.sudoPassword ?? null;
     // --secure, or the "Ask every time" setting: the sudo password is never cached
     const askSudoEveryTime = flags.secure || Settings.get('sudo-password') === 'every-time';
 
     // Secure mode never caches the sudo password, so no cache is registered with the reporter
-    if (this.reporter instanceof DefaultReporter && !askSudoEveryTime) {
+    if (this.reporter.onSudoPasswordSubmitted && !askSudoEveryTime) {
       if (cachedSudoPassword !== null) {
-        this.reporter.setSudoPasswordCached();
+        this.reporter.setSudoPasswordCached?.();
       }
 
       this.reporter.onSudoPasswordSubmitted(async (password: string) => {
@@ -207,6 +216,7 @@ export abstract class BaseCommand extends Command {
   protected async trackCompleted(outcome: CommandOutcome, error?: unknown): Promise<void> {
     if (this.telemetrySent) return;
     this.telemetrySent = true;
+    await this.reporter?.finish?.(outcome);
 
     RunStats.commandCompleted(outcome, {
       durationMs: performance.now() - this.startedAt,
@@ -227,6 +237,13 @@ export abstract class BaseCommand extends Command {
       console.log(err.message);
       await this.trackCompleted('cancelled');
       process.exit(0);
+    }
+
+    // Shown before the run is reported as over
+    if (this.reporter?.displayError) {
+      await this.reporter.displayError(err);
+      await this.trackCompleted('failed', err);
+      process.exit(1);
     }
 
     await this.trackCompleted('failed', err);

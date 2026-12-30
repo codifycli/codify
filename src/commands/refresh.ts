@@ -37,7 +37,7 @@ For more information, visit: https://codifycli.com/docs/commands/refresh`;
 
     const cleanedArgs = await this.cleanupZshStarExpansion(args);
 
-    await RefreshOrchestrator.run({
+    const outcome = await RefreshOrchestrator.run({
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
       verbosityLevel: flags.debug ? 3 : 0,
@@ -46,7 +46,7 @@ For more information, visit: https://codifycli.com/docs/commands/refresh`;
       secureMode: (flags as { secure?: boolean }).secure,
     }, this.reporter)
 
-    await this.trackCompleted('success');
+    await this.trackCompleted(outcome);
     process.exit(0)
   }
 

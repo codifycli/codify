@@ -1,6 +1,7 @@
 import { Router } from '../../http-app.js';
 
 import { VERSION } from '../../../config.js';
+import { NATIVE_RUNS } from '../../run-server.js';
 import { SocketServer } from '../../socket-server.js';
 
 const router = new Router();
@@ -35,6 +36,9 @@ export const CAPABILITIES = {
   // POST /suggest { path, files? } → { suggestions }: folders (and files) that complete a path, listed by the CLI
   // without starting plugins. For template variables of type directory and file.
   pathSuggestions: true,
+  // The commands the page can show itself with `nativeRun: <protocol>` in the body: the session's websocket then carries
+  // the run protocol (@codifycli/schemas, src/run) in text frames, and the terminal in binary frames.
+  nativeRuns: NATIVE_RUNS,
 };
 
 /** The machine the CLI runs on, in the template schema's terms ('macOS' | 'linux'). Lets the dashboard show

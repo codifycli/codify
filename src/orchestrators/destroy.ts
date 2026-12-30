@@ -12,7 +12,6 @@ import { DestroyItemSelector, keepNeverDestroyed } from './destroy-items.js';
 import { chooseVirtualDestroy } from './virtual-destroy-choices.js';
 import { UninstallScan } from './uninstall-scan.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
-import { DefaultReporter } from '../ui/reporters/default-reporter.js';
 import { PromptType, Reporter } from '../ui/reporters/reporter.js';
 import { SleepInhibitor } from '../utils/sleep-inhibitor.js';
 import { wildCardMatch } from '../utils/wild-card-match.js';
@@ -144,8 +143,8 @@ export class DestroyOrchestrator {
     const filteredPlan = plan.filterNoopResources()
 
     const inhibitor = args.allowSleep ? null : SleepInhibitor.start();
-    if (inhibitor && reporter instanceof DefaultReporter) {
-      reporter.setSleepPrevented(true);
+    if (inhibitor) {
+      reporter.setSleepPrevented?.(true);
     }
 
     try {

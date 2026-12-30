@@ -14,6 +14,7 @@ import { ModificationType } from '../generators/index.js';
 import { FileUpdater } from '../generators/writer.js';
 import { CodifyParser } from '../parser/index.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import type { CommandOutcome } from '../telemetry/run-stats.js';
 import { prettyFormatFileDiff } from '../ui/file-diff-pretty-printer.js';
 import { PromptType, Reporter } from '../ui/reporters/reporter.js';
 import { FileUtils } from '../utils/file.js';
@@ -46,10 +47,11 @@ enum SaveType {
 }
 
 export class ImportOrchestrator {
+  /** Says how it ended: `no_changes` when the file already has it, `cancelled` when the user didn't want it saved */
   static async run(
     args: ImportArgs,
     reporter: Reporter
-  ) {
+  ): Promise<CommandOutcome> {
     const typeIds = args.typeIds?.filter(Boolean)
     ctx.processStarted(ProcessName.IMPORT)
 
@@ -59,12 +61,12 @@ export class ImportOrchestrator {
       reporter
     );
 
-    await (!typeIds || typeIds.length === 0
+    return (!typeIds || typeIds.length === 0
       ? ImportOrchestrator.autoImportAll(reporter, initializationResult, args)
       : ImportOrchestrator.runNewImport(typeIds, reporter, initializationResult, args));
   }
 
-  static async autoImportAll(reporter: Reporter, initializeResult: InitializationResult, args: ImportArgs) {
+  static async autoImportAll(reporter: Reporter, initializeResult: InitializationResult, args: ImportArgs): Promise<CommandOutcome> {
     const { project, pluginManager, resourceDefinitions } = initializeResult;
 
     ctx.subprocessStarted(SubProcessName.IMPORT_RESOURCE)
@@ -104,7 +106,7 @@ export class ImportOrchestrator {
       [...project.resourceConfigs, ...importedResources].map((r) => r.type),
     );
 
-    await ImportOrchestrator.saveResults(
+    return ImportOrchestrator.saveResults(
       reporter,
       { result: importedResources, errors: [] },
       project,
@@ -115,7 +117,7 @@ export class ImportOrchestrator {
   }
 
   /** Import new resources. Type ids supplied. This will ask for any required parameters */
-  static async runNewImport(typeIds: string[], reporter: Reporter, initializeResult: InitializationResult, args: ImportArgs): Promise<void> {
+  static async runNewImport(typeIds: string[], reporter: Reporter, initializeResult: InitializationResult, args: ImportArgs): Promise<CommandOutcome> {
     const { project, pluginManager, resourceDefinitions } = initializeResult;
 
     const matchedTypes = this.matchTypeIds(typeIds, [...resourceDefinitions.keys()])
@@ -137,7 +139,7 @@ export class ImportOrchestrator {
     resourceInfoList.push(...(await pluginManager.getMultipleResourceInfo(
       project.resourceConfigs.map((r) => r.type)
     )));
-    await ImportOrchestrator.saveResults(reporter, importResult, project, resourceInfoList, pluginManager, args)
+    return ImportOrchestrator.saveResults(reporter, importResult, project, resourceInfoList, pluginManager, args)
   }
 
   static async import(
@@ -185,7 +187,7 @@ export class ImportOrchestrator {
     resourceInfoList: ResourceInfo[],
     pluginManager: PluginManager,
     args: ImportArgs,
-  ): Promise<void> {
+  ): Promise<CommandOutcome> {
     // Special handling for remote-file resources. Offer to save them remotely if any changes are detected on import.
     await ImportOrchestrator.handleCodifyRemoteFiles(reporter, importResult);
 
@@ -197,15 +199,13 @@ export class ImportOrchestrator {
       const file = multipleCodifyFiles
         ? project.codifyFiles[await reporter.promptOptions('\nIf new resources are added, where to write them?', project.codifyFiles)]
         : project.codifyFiles[0];
-      await ImportOrchestrator.updateExistingFiles(reporter, project, importResult, resourceInfoList, file, pluginManager);
-      return;
+      return ImportOrchestrator.updateExistingFiles(reporter, project, importResult, resourceInfoList, file, pluginManager);
     }
 
     // Write to a new file
     if (saveType === SaveType.NEW) {
       const newFileName = await ImportOrchestrator.generateNewImportFileName();
-      await ImportOrchestrator.saveNewFile(reporter, newFileName, importResult);
-      return;
+      return ImportOrchestrator.saveNewFile(reporter, newFileName, importResult);
     }
 
     // No writes
@@ -213,6 +213,7 @@ export class ImportOrchestrator {
     await reporter.displayMessage('\n🎉 Imported completed 🎉')
 
     await sleep(100);
+    return 'success';
   }
 
   static async updateExistingFiles(
@@ -222,7 +223,7 @@ export class ImportOrchestrator {
     resourceInfoList: ResourceInfo[],
     preferredFile: string, // File to write any new resources (unknown file path)
     pluginManager: PluginManager,
-  ): Promise<void> {
+  ): Promise<CommandOutcome> {
     const groupedResults = groupBy(importResult.result, (r) =>
       existingProject.findSpecific(r.type, r.name)?.sourceMapKey?.split('#')?.[0] ?? 'unknown'
     )
@@ -266,7 +267,7 @@ export class ImportOrchestrator {
 
       // Wait for the message to display before we exit
       await sleep(100);
-      return;
+      return 'no_changes';
     }
 
     await reporter.displayFileModifications(diffs);
@@ -276,7 +277,7 @@ export class ImportOrchestrator {
 
       // Wait for the message to display before we exit
       await sleep(100);
-      return;
+      return 'cancelled';
     }
 
     for (const diff of diffs) {
@@ -287,6 +288,7 @@ export class ImportOrchestrator {
 
     // Wait for the message to display before we exit
     await sleep(100);
+    return 'success';
   }
 
   // Special handling for codify remote files. Import and refresh can automatically save file updates.
@@ -482,7 +484,7 @@ ${JSON.stringify(unsupportedTypeIds)}`);
     throw new Error('Unexpected response from prompt');
   }
 
-  private static async saveNewFile(reporter: Reporter, filePath: string, importResult: ImportResult): Promise<void> {
+  private static async saveNewFile(reporter: Reporter, filePath: string, importResult: ImportResult): Promise<CommandOutcome> {
     const newFile = JSON.stringify(importResult.result.map((r) => r.raw), null, 2);
     const diff = prettyFormatFileDiff('', newFile);
 
@@ -494,7 +496,7 @@ ${JSON.stringify(unsupportedTypeIds)}`);
 
       // Wait for the message to display before we exit
       await sleep(100);
-      return;
+      return 'cancelled';
     }
 
     await FileUpdater.write(filePath, newFile);
@@ -503,6 +505,7 @@ ${JSON.stringify(unsupportedTypeIds)}`);
 
     // Wait for the message to display before we exit
     await sleep(100);
+    return 'success';
   }
 
   private static async generateNewImportFileName(): Promise<string> {
