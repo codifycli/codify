@@ -99,7 +99,9 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
       '--no-warnings=ExperimentalWarning', path.join(ROOT, 'bin/dev.js'), 'connect', '--headless', '--port', '0',
     ], {
       cwd: ROOT,
-      env: { ...withoutCi(process.env), CODIFY_CONNECT_SECRET: SECRET, DO_NOT_TRACK: '1', FORCE_COLOR: '0', HOME: home },
+      env: { ...withoutCi(process.env), CODIFY_CONNECT_SECRET: SECRET, DO_NOT_TRACK: '1', FORCE_COLOR: '0', HOME: home,
+        // Runs are only saved for codify retry outside Vitest
+        VITEST: '' },
       stdio: ['pipe', 'pipe', 'inherit'],
     });
 
@@ -345,6 +347,35 @@ describe.skipIf(process.platform === 'win32')('runs shown by the dashboard (end 
     expect(await page.next('end')).toMatchObject({ outcome: 'success' });
     expect(JSON.parse(await fs.readFile(path.join(home, 'box.json'), 'utf8'))).toEqual(['a', 'c']);
   });
+
+  it('can be run again in the terminal with codify retry', async () => {
+    const documentId = '00000000-0000-4000-8000-000000000001';
+    const page = await start('apply', { config: [PROJECT, MOCK], documentId, nativeRun: 1 });
+    page.send({ answer: true, id: (await page.request('confirm')).id, type: 'answer' });
+    await page.next('exit');
+    await finished(page);
+
+    // The page's file is gone by now. Twice: the retry is saved as a run too
+    for (let i = 0; i < 2; i++) {
+      const { code, output } = await retry();
+      expect(output).toContain('the setup you ran from the dashboard');
+      expect(output).toContain('Finished applying');
+      expect(code).toBe(0);
+      const run = JSON.parse(await fs.readFile(path.join(home, '.codify/last-run.json'), 'utf8'));
+      // Without the retry's own flags
+      expect(run).toMatchObject({ argv: ['apply', '-p', path.join(home, '.codify/last-run.codify.jsonc')], documentId, status: 'succeeded' });
+    }
+  });
+
+  function retry(): Promise<{ code: number | null; output: string }> {
+    const child = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), [
+      '--no-warnings=ExperimentalWarning', path.join(ROOT, 'bin/dev.js'), 'retry', '-y', '-o', 'plain',
+    ], { cwd: ROOT, env: { ...withoutCi(process.env), DO_NOT_TRACK: '1', FORCE_COLOR: '0', HOME: home, VITEST: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (data) => { output += data; });
+    child.stderr.on('data', (data) => { output += data; });
+    return new Promise((resolve) => { child.on('close', (code) => resolve({ code, output })); });
+  }
 
   it('keeps drawing in the terminal for pages that don\'t ask for the protocol', async () => {
     const page = await start('apply', { config: [PROJECT, MOCK] });

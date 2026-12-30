@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 
 import { MissingParametersResolver, PARAMETER_VALUES_FILE_ENV, type RunContext } from '../common/resolve-missing-parameters.js';
+import { DASHBOARD_RUN_ENV } from '../runs/last-run.js';
 import { isSavedKey } from '../variables/saved-references.js';
 import { type Session } from './socket-server.js';
 import { terminalEnv } from './terminal.js';
@@ -48,7 +49,7 @@ export function parseRunContext(body: Record<string, unknown>): RunContext {
 export async function commandEnv(body: Record<string, unknown>, session: Session): Promise<NodeJS.ProcessEnv> {
   const variables = parseVariableValues(body);
   const context = parseRunContext(body);
-  const env = { ...process.env, ...runEnv(session) };
+  const env = { ...process.env, ...runEnv(session), [DASHBOARD_RUN_ENV]: '1' };
   if (variables.length === 0 && !context.documentId && !context.approvedSecrets) {
     return terminalEnv(env);
   }
