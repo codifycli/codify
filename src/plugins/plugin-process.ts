@@ -121,14 +121,20 @@ export class PluginProcess {
     // Note: stdin is not hooked up on purpose for security purposes. Interactive commands + sudo will have to run through the parent process.
     _process.stdout!.on('data', (message) => ctx.pluginStdout(name, message.toString('utf8')));
     _process.stderr!.on('data', (message) => ctx.pluginStderr(name, message.toString('utf8')));
+    // Codify ends plugins itself (dispose, exit): on Windows taskkill /F makes that exit code 1, which isn't a crash
+    let stopping = false;
     _process.on('exit', (code) => {
-      if (code && code !== 0) {
-        throw new Error(`Plugin ${this.name} exited with code ${code}`);
+      // Never throw here: an exception in an event listener takes the whole CLI down (the chat too)
+      if (code && !stopping) {
+        ctx.pluginStderr(name, `Plugin ${name} exited with code ${code}\n`);
       }
     })
 
     // Windows: the plugin's shells and commands too (they don't end with it there)
-    return PluginProcess.attach(_process, name, () => killProcessTree(_process, 9));
+    return PluginProcess.attach(_process, name, () => {
+      stopping = true;
+      killProcessTree(_process, 9);
+    });
   }
 
   /** A plugin reached through a channel that isn't a local child process (the WSL relay) */
