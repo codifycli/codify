@@ -23,6 +23,11 @@ case "$target" in
       [ "$(basename "$dir")" = "win10-$arch" ] || rm -rf "$dir"
     done
 
+    # npm's .bin links: nothing runs them, and Windows can't unpack a symlink without Developer Mode or admin rights
+    # (tar.exe stops with "Can't create" and the install fails)
+    rm -rf node_modules/.bin
+    find . -type l -print -delete | sed 's/^/pretarball.sh: removed symlink /' >&2
+
     # The launcher (windows/launcher): the install script and the updater copy it to the client's bin folder
     launcher="$root/windows/launcher/dist/codify-$arch.exe"
     if [ -f "$launcher" ]; then

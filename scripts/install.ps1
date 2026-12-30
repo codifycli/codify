@@ -53,7 +53,8 @@
 
     $extracted = Join-Path $temp 'extracted'
     New-Item -ItemType Directory -Force -Path $extracted | Out-Null
-    & tar.exe -xzf $tarball -C $extracted
+    # Tarballs before 2.2.0-beta.4 have npm's .bin symlinks, which Windows can't create without Developer Mode
+    & tar.exe -xzf $tarball -C $extracted --exclude 'codify/node_modules/.bin'
     if ($LASTEXITCODE -ne 0) { throw "Couldn't unpack $tarball (tar exited with $LASTEXITCODE)." }
 
     $versionDir = Join-Path $root $version
