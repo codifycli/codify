@@ -424,8 +424,11 @@ what failed, was skipped or wasn't applied because a resource asked for a restar
 before the apply (a run cut short can be resumed) and again when it ends; declined and no-change runs don't replace it.
 `codify retry` (`src/commands/retry.ts`) prints what it runs again and spawns the same node and entry script with those
 arguments in that folder, plus the flags given after `retry`. Everything is planned again, so applied resources are
-no-ops. Not saved under Vitest unless a test calls `LastRunStore.useFile`. A browse run is saved as `browse`, so a
-retry opens the browser again.
+no-ops. Not saved under Vitest unless a test calls `LastRunStore.useFile`. When the browser picked what to apply
+(`codify browse`, `install` without a target or with one it couldn't find, `apply` without a codify file),
+`CodifyResolver.browse` records the pick as its command (`commandOfSource`: `install <templates and types>` or
+`apply <setup id>`, `pickedCommand`) and the run is saved as that, with the original flags (`flagsOf`, without the
+browse-only ones), so a retry applies it again instead of opening the browser.
 
 ## Template Resource Architecture
 

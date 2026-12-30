@@ -57,6 +57,36 @@ export function withoutSecrets(argv: string[]): string[] {
 
 let fileOverride: null | string = null;
 
+// What the browser picked in this run, as the command it stands for (see pickedCommand)
+let picked: null | string[] = null;
+
+/** Flags whose value is the next argument: kept with it when the command is replaced */
+const VALUE_FLAGS = new Set(['--var', '-o', '--output']);
+
+/** Flags that only choose what the browser shows or how a target is read: the picked command doesn't take them */
+const PICK_FLAGS = new Set(['--templates', '--resources', '--resource', '-r', '--template', '-t']);
+
+/**
+ * The browser picked what to apply (codify browse, codify install without a target or with one it couldn't find, codify
+ * apply without a codify file): the run is saved as that command (`install @codify/nodejs nvm`, `apply <setup id>`)
+ * with the flags of the original one, so a retry applies it again instead of opening the browser.
+ */
+export function pickedCommand(command: string[]): void {
+  picked = command;
+}
+
+/** The flags of `argv` (with the values of VALUE_FLAGS), without its command and arguments */
+export function flagsOf(argv: string[]): string[] {
+  const flags: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    if (!argv[i].startsWith('-') || PICK_FLAGS.has(argv[i])) continue;
+    flags.push(argv[i]);
+    if (VALUE_FLAGS.has(argv[i]) && i + 1 < argv.length) flags.push(argv[++i]);
+  }
+
+  return flags;
+}
+
 export const LastRunStore = {
   /** Tests: where the run is kept. Under Vitest nothing is saved without one. */
   useFile(file: null | string): void {
@@ -114,6 +144,11 @@ export class RunRecorder {
   }
 
   started(): void {
+    if (picked) {
+      this.run = { ...this.run, argv: [...picked, ...flagsOf(this.run.argv)] };
+      picked = null;
+    }
+
     LastRunStore.write(this.run);
   }
 
