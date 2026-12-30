@@ -18,11 +18,14 @@ import { SleepInhibitor } from '../utils/sleep-inhibitor.js';
 import { wildCardMatch } from '../utils/wild-card-match.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 import { checkClock } from '../utils/clock-check.js';
+import type { RunRecorder } from '../runs/last-run.js';
 
 export interface DestroyArgs {
   // codify destroy: every resource of the codify file (no typeIds). codify uninstall: the resource types and templates
   // in typeIds (a codify file here, if any, gives the values that identify them).
   command: 'destroy' | 'uninstall';
+  // Saves the run for `codify retry`
+  recorder?: RunRecorder;
   typeIds: string[];
   // After failures, offer to diagnose them with the Codify agent (the destroy command, interactive only)
   offerDiagnosis?: boolean;
@@ -147,9 +150,11 @@ export class DestroyOrchestrator {
 
     try {
       await reporter.displayProgress();
+      args.recorder?.started();
       const applyResult = await ctx.process(ProcessName.DESTROY, () =>
         pluginManager.apply(destroyProject, filteredPlan)
       )
+      args.recorder?.finished(applyResult);
 
       await reporter.displayApplyComplete(applyResult);
       RunStats.recordApplyResult(filteredPlan, applyResult, pluginManager);

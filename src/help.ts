@@ -17,6 +17,7 @@ const HelpOrganization = {
     'browse',
     'install',
     'uninstall',
+    'retry',
   ],
   [HelpSection.CONFIG]: [
     'init',
