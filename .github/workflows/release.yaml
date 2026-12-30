@@ -617,6 +617,18 @@ jobs:
             --targets "$PKG_TARGETS" --xz
           echo "Promoted the Windows CLI to \`$CHANNEL\`" >> "$GITHUB_STEP_SUMMARY"
 
+      # irm https://releases.codifycli.com/install.ps1 | iex, next to install.sh. The script reads the channel's
+      # buildmanifest itself (CODIFY_CHANNEL picks beta), so one copy serves both channels
+      - name: Upload the install script
+        if: ${{ inputs.channel != 'none' }}
+        run: |
+          bucket="s3://$(node -p "require('./package.json').oclif.update.s3.bucket")"
+          endpoint=()
+          [ -n "${AWS_S3_ENDPOINT:-}" ] && endpoint=(--endpoint-url "$AWS_S3_ENDPOINT")
+          export AWS_REGION="${AWS_REGION:-$([ -n "${AWS_S3_ENDPOINT:-}" ] && echo auto || echo us-east-1)}"
+          aws s3 cp "${endpoint[@]}" --only-show-errors --cache-control no-cache --content-type text/plain \
+            scripts/install.ps1 "$bucket/install.ps1"
+
       - name: Upload the winget packages
         if: ${{ inputs.channel == 'stable' && inputs.winget }}
         run: |

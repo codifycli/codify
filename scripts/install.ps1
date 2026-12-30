@@ -1,6 +1,6 @@
 # Installs the Codify CLI on Windows, for the current user (no administrator rights needed):
 #
-#   irm https://codifycli.com/install.ps1 | iex
+#   irm https://releases.codifycli.com/install.ps1 | iex
 #
 # The PowerShell counterpart of install.sh. Downloads the latest release of the channel (CODIFY_CHANNEL, stable by
 # default) for this machine's architecture, checks its SHA-256 against the release's manifest, unpacks it into

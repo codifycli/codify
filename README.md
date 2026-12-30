@@ -1,6 +1,6 @@
 # Codify
 
-The ultimate installation tool. Install packages, apps, settings and whole setups on macOS and Linux with one command.
+The ultimate installation tool. Install packages, apps, settings and whole setups on macOS, Windows and Linux with one command.
 
 ![codify install @codify/nodejs-full asks a few questions, shows the plan and installs Node.js and Claude Code](.github/assets/install.gif)
 
@@ -8,6 +8,12 @@ The ultimate installation tool. Install packages, apps, settings and whole setup
 
 ```sh
 /bin/bash -c "$(curl -fsSL https://releases.codifycli.com/install.sh)"
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://releases.codifycli.com/install.ps1 | iex
 ```
 
 Or run `npm install -g codify` if you already have Node.js. Prefer an app? [Codify Desktop](https://codifycli.com/desktop) runs on macOS, Linux and Windows. The [installation guide](https://codifycli.com/docs/installation) has every other option.
