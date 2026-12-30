@@ -412,8 +412,20 @@ injectable host (`Host.simulate(ResourceOs.WINDOWS)` in tests).
   `ApplyResult.reboot`, shown as an apply note. On Windows, after asking (never with `-y`), `RebootResume.schedule`
   adds `HKCU\...\RunOnce\CodifyResume` (`src/utils/reboot-resume.ts`: PowerShell in the same directory with the same
   arguments, encoded); every apply on Windows removes it first. The next run plans everything again (the `wsl` resource
-  too, its distro doesn't exist yet). Saved runs and `codify retry` come later.
+  too, its distro doesn't exist yet). The RunOnce entry runs `codify resume` (see Retry and resume).
 - Kill listeners: relays (stdin closed, then wsl.exe killed) and the helper (pipe closed) end with the CLI.
+
+## Retry and resume (`codify retry`, alias `resume`)
+
+Every apply, install, browse, uninstall and destroy saves its run in `~/.codify/last-run.json` (`src/runs/last-run.ts`,
+`RunRecorder`, passed as `recorder` to `ApplyOrchestrator` / `DestroyOrchestrator`; the chat passes none): the
+arguments without a sudo password (`withoutSecrets`), the folder, `CODIFY_BETA` / `CODIFY_API_URL` (`CARRIED_ENV`), and
+what failed, was skipped or wasn't applied because a resource asked for a restart. It's written as `running` right
+before the apply (a run cut short can be resumed) and again when it ends; declined and no-change runs don't replace it.
+`codify retry` (`src/commands/retry.ts`) prints what it runs again and spawns the same node and entry script with those
+arguments in that folder, plus the flags given after `retry`. Everything is planned again, so applied resources are
+no-ops. Not saved under Vitest unless a test calls `LastRunStore.useFile`. A browse run is saved as `browse`, so a
+retry opens the browser again.
 
 ## Template Resource Architecture
 
