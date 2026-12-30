@@ -31,6 +31,17 @@ export function noticeOriginLabel(notice: Notice): string | undefined {
   return notice.template ? `(from template ${notice.template})` : undefined;
 }
 
+/** For a notice shown after a partly failed apply: what didn't get installed, and how to finish */
+export function incompleteLine(notice: Notice): string | undefined {
+  if (!notice.incomplete) return undefined;
+  const { failed, skipped } = notice.incomplete;
+  const parts = [
+    failed.length > 0 ? `${failed.join(', ')} failed` : '',
+    skipped.length > 0 ? `${skipped.join(', ')} ${skipped.length === 1 ? 'was' : 'were'} skipped` : '',
+  ].filter(Boolean);
+  return `Not everything is installed yet: ${parts.join(', ')}. Fix it and run \`codify resume\` to finish.`;
+}
+
 /**
  * Splits a message into text and `code` parts. Unmatched backticks are kept as text.
  */
@@ -64,6 +75,8 @@ export function formatNotices(notices: Notice[]): string {
       .map((p) => (p.code ? chalk.cyan(p.text) : p.text))
       .join('');
 
-    return [header, ...message.split('\n').map((line) => `  ${line}`)].join('\n');
+    const incomplete = incompleteLine(notice);
+    const warning = incomplete ? [`  ${chalk.yellow(`⚠ ${incomplete.replaceAll('`', '')}`)}`] : [];
+    return [header, ...message.split('\n').map((line) => `  ${line}`), ...warning].join('\n');
   }).join('\n\n');
 }

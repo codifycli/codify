@@ -15,6 +15,7 @@ import { formatNotices, splitInlineCode } from '../ui/notice-formatter.js';
 import { OsUtils } from '../utils/os-utils.js';
 import { VariablePromptRequest, VariableResolver } from '../variables/variable-resolver.js';
 import { NoticeEvaluator } from './notice-evaluator.js';
+import { incompleteLine } from '../ui/notice-formatter.js';
 
 vi.mock('../api/dashboard/index.js', () => ({
   DashboardApiClient: { getTemplate: vi.fn(), getDocument: vi.fn() },
@@ -221,22 +222,36 @@ describe('Notices', () => {
       expect(messages(NoticeEvaluator.forApply(project))).toEqual(['always']);
     });
 
-    it('hides notices if one of their resources failed or was skipped', async () => {
+    it('shows a template\'s notice when part of it failed, with what is left', async () => {
       const project = await expand([
         { type: 'git' },
         { type: 'template', source: 't' },
       ], { t: [{ type: 'node' }, { type: 'pnpm' }, { type: 'notice', message: 't', show: 'always' }] });
 
-      expect(messages(NoticeEvaluator.forApply(project, applyResult([
-        { id: 'node' }, { id: 'pnpm', status: 'failed' },
-      ])))).toEqual([]);
-      expect(messages(NoticeEvaluator.forApply(project, applyResult([
+      const failed = NoticeEvaluator.forApply(project, applyResult([{ id: 'node' }, { id: 'pnpm', status: 'failed' }]));
+      expect(messages(failed)).toEqual(['t']);
+      expect(failed[0].incomplete).toEqual({ failed: ['pnpm'], skipped: [] });
+      expect(incompleteLine(failed[0])).toBe('Not everything is installed yet: pnpm failed. Fix it and run `codify resume` to finish.');
+
+      const skipped = NoticeEvaluator.forApply(project, applyResult([
         { id: 'node' }, { id: 'pnpm', status: 'skipped', operation: ResourceOperation.NOOP },
-      ])))).toEqual([]);
+      ]));
+      expect(skipped[0].incomplete).toEqual({ failed: [], skipped: ['pnpm'] });
+
       // A failure elsewhere doesn't matter
-      expect(messages(NoticeEvaluator.forApply(project, applyResult([
-        { id: 'node' }, { id: 'git', status: 'failed' },
-      ])))).toEqual(['t']);
+      const elsewhere = NoticeEvaluator.forApply(project, applyResult([{ id: 'node' }, { id: 'git', status: 'failed' }]));
+      expect(messages(elsewhere)).toEqual(['t']);
+      expect(elsewhere[0].incomplete).toBeUndefined();
+    });
+
+    it('hides a notice whose dependsOn failed or was skipped', async () => {
+      const project = await expand([
+        { type: 'git' },
+        { type: 'node' },
+        { type: 'notice', message: 'git', dependsOn: ['git'] },
+      ]);
+
+      expect(messages(NoticeEvaluator.forApply(project, applyResult([{ id: 'node' }, { id: 'git', status: 'failed' }])))).toEqual([]);
     });
 
     it('uses dependsOn instead of the resources of the template', async () => {
