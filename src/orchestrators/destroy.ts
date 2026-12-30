@@ -149,7 +149,7 @@ export class DestroyOrchestrator {
 
     try {
       await reporter.displayProgress();
-      args.recorder?.started();
+      args.recorder?.started(args.documentId);
       const applyResult = await ctx.process(ProcessName.DESTROY, () =>
         pluginManager.apply(destroyProject, filteredPlan)
       )

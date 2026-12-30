@@ -109,7 +109,7 @@ export const ApplyOrchestrator = {
       if (!args.noProgress) ctx.processStarted(ProcessName.APPLY);
       if (!args.noProgress) await reporter.displayProgress();
 
-      args.recorder?.started();
+      args.recorder?.started(args.documentId);
       const applyResult = await pluginManager.apply(project, filteredPlan, { autoApprove: args.autoApprove || args.autoApproveAll });
       args.recorder?.finished(applyResult);
       succeeded = applyResult.errors.length === 0;

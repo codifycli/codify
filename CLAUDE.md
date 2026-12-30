@@ -457,6 +457,13 @@ no-ops. Not saved under Vitest unless a test calls `LastRunStore.useFile`. When 
 `apply <setup id>`, `pickedCommand`) and the run is saved as that, with the original flags (`flagsOf`, without the
 browse-only ones), so a retry applies it again instead of opening the browser.
 
+Runs from the dashboard: `commandEnv` sets `CODIFY_DASHBOARD_RUN` (`DASHBOARD_RUN_ENV`), since their codify file is a
+temporary one that is removed when they end. `RunRecorder` then keeps a copy (`~/.codify/last-run.codify.jsonc`, mode 600,
+removed once another run is saved) and saves the document's id, which `retry` passes on in a values file so that
+`secrets.file.*` resolve. Values sent by the dashboard and secrets approved there aren't saved: the retry asks again.
+`retry` doesn't parse its arguments: oclif refuses flags a command doesn't declare, even with `strict = false`. Its flags
+are for that retry only (`CODIFY_RETRY_FLAGS` counts them, `RunRecorder` drops them): a saved `-y` would skip the next approval.
+
 ## Template Resource Architecture
 
 `{ "type": "template", "source": "nvm" | "@profile/name" | "<dashboard document uuid>" }` is a core config block (like `project`). It lives in the CLI, is never sent to a plugin, and is replaced by the resources of the template.

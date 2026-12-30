@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -14,6 +14,8 @@ export interface LastRun {
   argv: string[];
   // Where it ran: a codify file is found relative to it
   cwd: string;
+  // The dashboard document a run started from the dashboard was made from (for secrets.file.*)
+  documentId?: string;
   // Variables that change what the run uses (CARRIED_ENV)
   env: Record<string, string>;
   // Resources that failed
@@ -31,6 +33,18 @@ export interface LastRun {
 
 /** Variables the resumed run needs to plan with the same plugins and services */
 export const CARRIED_ENV = ['CODIFY_BETA', 'CODIFY_API_URL'];
+
+/**
+ * Set for commands started from the dashboard: their codify file is a temporary one, removed when they end, so the run
+ * is saved with a copy of it (setupFile).
+ */
+export const DASHBOARD_RUN_ENV = 'CODIFY_DASHBOARD_RUN';
+
+/**
+ * How many arguments at the end were given to `codify retry`. They are only for that run: a saved -y would apply the
+ * next retry without asking.
+ */
+export const RETRY_FLAGS_ENV = 'CODIFY_RETRY_FLAGS';
 
 /** Flags whose value is a secret: never saved, the resumed run asks again */
 const SECRET_FLAGS = new Set(['-S', '--sudoPassword']);
@@ -99,6 +113,40 @@ export const LastRunStore = {
     return path.join(os.homedir(), '.codify', 'last-run.json');
   },
 
+  /** The copy of the setup of a run started from the dashboard */
+  setupFile(): null | string {
+    const file = this.file();
+    return file && path.join(path.dirname(file), 'last-run.codify.jsonc');
+  },
+
+  /** Copies the codify file of a run from the dashboard (`-p <file>`) and returns the arguments that use the copy */
+  keepSetup(argv: string[]): string[] {
+    const setupFile = this.setupFile();
+    const idx = argv.indexOf('-p') + 1;
+    if (!setupFile || idx === 0 || !argv[idx]) return argv;
+    try {
+      mkdirSync(path.dirname(setupFile), { recursive: true });
+      const temporary = `${setupFile}.${process.pid}.tmp`;
+      copyFileSync(argv[idx], temporary);
+      chmodSync(temporary, 0o600);
+      renameSync(temporary, setupFile);
+      return argv.map((arg, i) => (i === idx ? setupFile : arg));
+    } catch {
+      return argv;
+    }
+  },
+
+  /** The copy is only kept while the last run is the one that uses it */
+  removeUnusedSetup(argv: string[]): void {
+    const setupFile = this.setupFile();
+    if (!setupFile || argv.includes(setupFile)) return;
+    try {
+      rmSync(setupFile, { force: true });
+    } catch {
+      // Never a reason to stop an apply
+    }
+  },
+
   read(): LastRun | null {
     const file = this.file();
     if (!file) return null;
@@ -129,11 +177,17 @@ export const LastRunStore = {
 /** Records one run: `started()` before the apply, `finished(result)` once it's done */
 export class RunRecorder {
   private run: LastRun;
+  private readonly fromDashboard: boolean;
 
   constructor(argv = process.argv.slice(2), cwd = process.cwd(), env: NodeJS.ProcessEnv = process.env) {
+    this.fromDashboard = Boolean(env[DASHBOARD_RUN_ENV]);
+    const retryFlags = Number(env[RETRY_FLAGS_ENV] ?? 0);
+    // Not for what this run starts
+    delete env[DASHBOARD_RUN_ENV];
+    delete env[RETRY_FLAGS_ENV];
     this.run = {
       version: 1,
-      argv: withoutSecrets(argv),
+      argv: withoutSecrets(retryFlags > 0 ? argv.slice(0, -retryFlags) : argv),
       cwd,
       env: Object.fromEntries(CARRIED_ENV.flatMap((name) => (env[name] ? [[name, env[name] as string]] : []))),
       startedAt: new Date().toISOString(),
@@ -143,7 +197,12 @@ export class RunRecorder {
     };
   }
 
-  started(): void {
+  /** `documentId`: the dashboard document being run, when there is one */
+  started(documentId?: string): void {
+    if (documentId) this.run.documentId = documentId;
+    if (this.fromDashboard) this.run.argv = LastRunStore.keepSetup(this.run.argv);
+    LastRunStore.removeUnusedSetup(this.run.argv);
+
     if (picked) {
       this.run = { ...this.run, argv: [...picked, ...flagsOf(this.run.argv)] };
       picked = null;
