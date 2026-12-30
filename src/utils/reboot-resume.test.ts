@@ -8,9 +8,14 @@ function decode(commandLine: string): string {
 
 describe('Resuming after a restart', () => {
   it('opens a terminal in the same directory with the same command', () => {
-    const commandLine = resumeCommandLine(['apply', '--path', "C:\\Users\\O'Neil\\setup"], "C:\\Users\\O'Neil", ['C:\\codify\\bin\\codify.exe']);
+    const commandLine = resumeCommandLine(['apply', '--path', "C:\\Users\\O'Neil\\setup"], "C:\\Users\\O'Neil", ['C:\\codify\\bin\\codify.exe'], {});
     expect(commandLine.startsWith('powershell.exe -NoExit -EncodedCommand ')).toBe(true);
     expect(decode(commandLine)).toBe("Set-Location -LiteralPath 'C:\\Users\\O''Neil'; & 'C:\\codify\\bin\\codify.exe' 'apply' '--path' 'C:\\Users\\O''Neil\\setup'");
+  });
+
+  it('keeps the variables that choose the plugins (CODIFY_BETA)', () => {
+    const commandLine = resumeCommandLine(['apply'], 'C:\\setup', ['codify.exe'], { CODIFY_BETA: '1', PATH: 'C:\\Windows' });
+    expect(decode(commandLine)).toBe("$env:CODIFY_BETA = '1'; Set-Location -LiteralPath 'C:\\setup'; & 'codify.exe' 'apply'");
   });
 
   it('tells the user what is left', () => {

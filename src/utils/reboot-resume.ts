@@ -12,6 +12,16 @@ function quote(value: string): string {
 }
 
 /**
+ * Variables that change what the run uses (beta plugins, another API): the terminal opened after the restart doesn't
+ * have them, so the resumed run would plan with other plugins
+ */
+const CARRIED_ENV = ['CODIFY_BETA', 'CODIFY_API_URL'];
+
+function carriedEnv(env: NodeJS.ProcessEnv): Array<[string, string]> {
+  return CARRIED_ENV.flatMap((name) => (env[name] ? [[name, env[name] as string] as [string, string]] : []));
+}
+
+/**
  * The command line that opens a terminal in `cwd` running Codify again with the same arguments: the launcher
  * (CODIFY_BINPATH) when installed, else the node and entry script this process runs with. Encoded so that the registry
  * value has no quoting to get wrong.
@@ -20,8 +30,10 @@ export function resumeCommandLine(
   args: string[] = process.argv.slice(2),
   cwd = process.cwd(),
   command: string[] = process.env.CODIFY_BINPATH ? [process.env.CODIFY_BINPATH] : [process.execPath, process.argv[1]],
+  env: NodeJS.ProcessEnv = process.env,
 ): string {
   const script = [
+    ...carriedEnv(env).map(([name, value]) => `$env:${name} = ${quote(value)}`),
     `Set-Location -LiteralPath ${quote(cwd)}`,
     `& ${[...command, ...args].map((a) => quote(a)).join(' ')}`,
   ].join('; ');
