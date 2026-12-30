@@ -10,6 +10,7 @@ import { NothingSelectedError } from './errors.js';
 import { BaseCommand } from './base-command.js';
 import { MissingParametersResolver } from './resolve-missing-parameters.js';
 import { loadRunValues, varFlag } from './variable-flags.js';
+import { RunRecorder } from '../runs/last-run.js';
 
 /** The flags of every command that ends with an apply (`apply`, `install`, `browse`) */
 export const applyFlags = {
@@ -82,6 +83,7 @@ export abstract class ApplyCommand extends BaseCommand {
       ...(await loadRunValues(flags)),
       rememberAnswers: true,
       // secure: flags.secure,
+      recorder: new RunRecorder(),
     }, this.reporter).catch(async (error: unknown) => {
       if (!(error instanceof NothingSelectedError)) throw error;
 

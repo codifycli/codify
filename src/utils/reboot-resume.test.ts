@@ -20,7 +20,7 @@ describe('Resuming after a restart', () => {
 
   it('tells the user what is left', () => {
     expect(rebootMessage({ notApplied: ['wsl:Ubuntu:nvm', 'wsl:Ubuntu:git'], reason: 'Windows must restart to finish installing WSL', resourceType: 'wsl' }))
-      .toBe('wsl needs a restart. Windows must restart to finish installing WSL. 2 resources were not applied yet: restart, then run the same command again to apply them.');
-    expect(rebootMessage({ notApplied: [] })).toBe('A resource needs a restart. Restart, then run the same command again to finish.');
+      .toBe('wsl needs a restart. Windows must restart to finish installing WSL. 2 resources were not applied yet: restart, then run codify resume to apply them.');
+    expect(rebootMessage({ notApplied: [] })).toBe('A resource needs a restart. Restart, then run codify resume to finish.');
   });
 });

@@ -16,6 +16,7 @@ import type { BrowseKind } from '../browse/browser.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 import { checkClock } from '../utils/clock-check.js';
 import { OsUtils } from '../utils/os-utils.js';
+import type { RunRecorder } from '../runs/last-run.js';
 import { RebootResume, rebootMessage } from '../utils/reboot-resume.js';
 
 export interface ApplyArgs {
@@ -46,6 +47,8 @@ export interface ApplyArgs {
   offerBrowser?: boolean;
   // Open the browser right away (codify browse, codify install without arguments)
   browse?: { kinds: BrowseKind[]; query?: string };
+  // Saves the run for `codify retry` (the commands, not the chat)
+  recorder?: RunRecorder;
 }
 
 export type ApplyOutcome =
@@ -107,7 +110,9 @@ export const ApplyOrchestrator = {
       if (!args.noProgress) ctx.processStarted(ProcessName.APPLY);
       if (!args.noProgress) await reporter.displayProgress();
 
+      args.recorder?.started();
       const applyResult = await pluginManager.apply(project, filteredPlan, { autoApprove: args.autoApprove || args.autoApproveAll });
+      args.recorder?.finished(applyResult);
       succeeded = applyResult.errors.length === 0;
       if (applyResult.reboot) {
         applyResult.notes.push({ message: rebootMessage(applyResult.reboot), resourceType: applyResult.reboot.resourceType });
@@ -143,7 +148,7 @@ async function offerResumeAfterReboot(reporter: Reporter, autoApprove?: boolean)
 
   const agreed = await reporter.promptConfirmation('Open Codify here again after the restart to apply the rest?');
   if (agreed && !RebootResume.schedule()) {
-    await reporter.displayMessage('Codify couldn\'t schedule it: run the same command again after the restart.');
+    await reporter.displayMessage('Codify couldn\'t schedule it: run codify resume after the restart.');
   }
 }
 

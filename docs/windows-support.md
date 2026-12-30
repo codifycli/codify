@@ -329,7 +329,7 @@ Things in the CLI that assume macOS or Linux today:
 - Updater (`src/update/updater.ts`): `win32` platform and the launcher instead of the shell script and the `current`
   symlink. Pruning skips folders with locked files (a running `node.exe`, node-pty's `.node` files) and tries again on
   the next daily check (`pruneLeftovers`).
-- Install script: `irm https://codifycli.com/install.ps1 | iex`, the PowerShell counterpart of the current one.
+- Install script: `irm https://releases.codifycli.com/install.ps1 | iex`, the PowerShell counterpart of the current one.
 - winget: a manifest published to `microsoft/winget-pkgs` when promoting to stable (a Release workflow job, like the
   Homebrew one). winget installs turn off autoupdate and say `winget upgrade codify` (`notUpdatable`).
 - Signing: Azure Trusted Signing in the Release workflow on a Windows runner, for the launcher, the bundled `node.exe`

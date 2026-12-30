@@ -27,7 +27,8 @@ function carriedEnv(env: NodeJS.ProcessEnv): Array<[string, string]> {
  * value has no quoting to get wrong.
  */
 export function resumeCommandLine(
-  args: string[] = process.argv.slice(2),
+  // codify resume: runs the saved run again (LastRun) with its folder and variables
+  args: string[] = ['resume'],
   cwd = process.cwd(),
   command: string[] = process.env.CODIFY_BINPATH ? [process.env.CODIFY_BINPATH] : [process.execPath, process.argv[1]],
   env: NodeJS.ProcessEnv = process.env,
@@ -62,7 +63,7 @@ export const RebootResume = {
 export function rebootMessage(reboot: { notApplied: string[]; reason?: string; resourceType?: string }): string {
   const why = reboot.reason ? ` ${reboot.reason.replace(/\.?$/, '.')}` : '';
   const rest = reboot.notApplied.length > 0
-    ? ` ${reboot.notApplied.length} ${reboot.notApplied.length === 1 ? 'resource was' : 'resources were'} not applied yet: restart, then run the same command again to apply ${reboot.notApplied.length === 1 ? 'it' : 'them'}.`
-    : ' Restart, then run the same command again to finish.';
+    ? ` ${reboot.notApplied.length} ${reboot.notApplied.length === 1 ? 'resource was' : 'resources were'} not applied yet: restart, then run codify resume to apply ${reboot.notApplied.length === 1 ? 'it' : 'them'}.`
+    : ' Restart, then run codify resume to finish.';
   return `${reboot.resourceType ?? 'A resource'} needs a restart.${why}${rest}`;
 }

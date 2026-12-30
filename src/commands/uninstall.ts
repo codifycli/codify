@@ -6,6 +6,7 @@ import { BaseCommand, pathFlag } from '../common/base-command.js';
 import { loadRunValues } from '../common/variable-flags.js';
 import { DestroyOrchestrator } from '../orchestrators/destroy.js';
 import { sharedDestroyFlags } from './destroy.js';
+import { RunRecorder } from '../runs/last-run.js';
 
 export default class Uninstall extends BaseCommand {
   // Any number of resource types and templates can be passed
@@ -39,6 +40,7 @@ For more information, visit: https://codifycli.com/docs/commands/uninstall`;
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
       command: 'uninstall',
+      recorder: new RunRecorder(),
       rememberAnswers: true,
       offerDiagnosis: true,
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,
