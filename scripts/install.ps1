@@ -25,7 +25,10 @@
     default { throw "Codify runs on 64-bit Windows (x64 or arm64), not $machine." }
   }
 
-  if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {
+  # Windows' own tar (bsdtar), by its path: an earlier tar on the PATH, like Git's GNU tar (Git for Windows with its
+  # Unix tools, or a Git Bash prompt), reads C:\... as a remote host and fails with "Cannot connect to C: resolve failed"
+  $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+  if (-not (Test-Path -LiteralPath $tar)) {
     throw 'tar.exe is missing: Codify needs Windows 10 version 1803 or later.'
   }
 
@@ -54,7 +57,7 @@
     $extracted = Join-Path $temp 'extracted'
     New-Item -ItemType Directory -Force -Path $extracted | Out-Null
     # Tarballs before 2.2.0-beta.4 have npm's .bin symlinks, which Windows can't create without Developer Mode
-    & tar.exe -xzf $tarball -C $extracted --exclude 'codify/node_modules/.bin'
+    & $tar -xzf $tarball -C $extracted --exclude 'codify/node_modules/.bin'
     if ($LASTEXITCODE -ne 0) { throw "Couldn't unpack $tarball (tar exited with $LASTEXITCODE)." }
 
     $versionDir = Join-Path $root $version
