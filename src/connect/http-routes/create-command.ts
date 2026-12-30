@@ -4,6 +4,7 @@ import WebSocket from 'ws';
 import os from 'node:os';
 
 import { Router } from '../http-app.js';
+import { RunServer, wantsNativeRun } from '../run-server.js';
 import { Session, SocketServer } from '../socket-server.js';
 import { ShellUtils } from '../../utils/shell.js';
 import { removeVariableValues, withoutVariableValues } from '../variable-values.js';
@@ -64,28 +65,54 @@ export function createCommandHandler({ name, command, spawnCommand, onExit }: Pa
     // Values of variables can be sensitive
     console.log(withoutVariableValues(req.body));
 
-    const pty = spawnCommand ? await spawnCommand(req.body, ws, session) : spawn(ShellUtils.getDefaultShell(), command!, {
-      name: TERMINAL_NAME,
-      cols: 80,
-      rows: 30,
-      cwd: os.homedir(),
-      env: terminalEnv(),
-    });
+    if (wantsNativeRun(name, req.body)) {
+      session.run = await RunServer.start((line) => {
+        if (ws.readyState === ws.OPEN) ws.send(line);
+      });
+    }
 
+    let pty: IPty;
+    try {
+      pty = spawnCommand ? await spawnCommand(req.body, ws, session) : spawn(ShellUtils.getDefaultShell(), command!, {
+        name: TERMINAL_NAME,
+        cols: 80,
+        rows: 30,
+        cwd: os.homedir(),
+        env: terminalEnv(),
+      });
+    } catch (error) {
+      await session.run?.close();
+      session.run = undefined;
+      throw error;
+    }
+
+    const { run } = session;
     session.pty = pty;
 
     pty.onData((data) => {
       ws.send(Buffer.from(data, 'utf8'));
     });
 
-    ws.on('message', (message) => {
+    ws.on('message', (message, isBinary) => {
+      // Text frames are messages for the run (the run protocol), binary ones are typed into its terminal
+      if (run && !isBinary) {
+        run.send(message.toString('utf8'));
+        return;
+      }
+
       pty.write(message.toString('utf8'));
     })
 
     pty.onExit(async ({ exitCode, signal }) => {
       console.log(`Command ${name} ( ${sessionId} ) exited with exit code`, exitCode);
       await removeVariableValues(session);
-      ws.send(Buffer.from(chalk.blue(`Session ended exit code ${exitCode}`), 'utf8'))
+      if (run) {
+        await run.drained();
+        await run.close();
+        ws.send(JSON.stringify({ type: 'exit', exitCode }));
+      } else {
+        ws.send(Buffer.from(chalk.blue(`Session ended exit code ${exitCode}`), 'utf8'))
+      }
 
       const mainWs = SocketServer.get().getMainConnection(clientId);
       if (mainWs) {
@@ -100,6 +127,7 @@ export function createCommandHandler({ name, command, spawnCommand, onExit }: Pa
     ws.on('close', () => {
       console.log('Session ws closed. Shutting down pty');
       pty.kill();
+      run?.close().catch(() => {});
       removeVariableValues(session).catch(() => {});
       manager.removeSession(sessionId)
     })

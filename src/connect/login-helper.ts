@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
+import { createRemoteJWKSet, decodeJwt, errors, jwtVerify } from 'jose';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -21,7 +21,9 @@ export class LoginHelper {
 
   private constructor(
     public isLoggedIn: boolean,
-    public credentials?: Credentials
+    public credentials?: Credentials,
+    /** There is a login, but its token is too old to use */
+    public isExpired = false,
   ) {};
 
   static async load(): Promise<LoginHelper> {
@@ -30,13 +32,12 @@ export class LoginHelper {
     }
 
     const credentials = await LoginHelper.read();
-    if (!credentials) {
-      LoginHelper.instance = new LoginHelper(false);
+    if (credentials === 'expired') {
+      LoginHelper.instance = new LoginHelper(false, undefined, true);
       return LoginHelper.instance;
     }
 
-    // Expiry dates are in seconds, Date.now() is in milliseconds
-    if (new Date(credentials.expiry).getTime() < (Date.now() / 1000)) {
+    if (!credentials) {
       LoginHelper.instance = new LoginHelper(false);
       return LoginHelper.instance;
     }
@@ -45,18 +46,31 @@ export class LoginHelper {
     return LoginHelper.instance;
   }
 
+  /** Reads the credentials file again (ex: `codify login` ran in another terminal since) */
+  static async reload(): Promise<LoginHelper> {
+    const credentials = await LoginHelper.read();
+    if (credentials && credentials !== 'expired' && this.instance) {
+      this.instance.isLoggedIn = true;
+      this.instance.isExpired = false;
+      this.instance.credentials = credentials;
+    }
+
+    return LoginHelper.load();
+  }
+
   static get(): LoginHelper | undefined {
     return LoginHelper.instance;
   }
 
-  static async save(accessToken: string) {
+  static async save(accessToken: string, options: { quiet?: boolean } = {}) {
     const credentialsPath = path.join(os.homedir(), '.codify', 'credentials.json');
-    console.log(chalk.green(`Saving credentials to ${credentialsPath}`));
+    if (!options.quiet) console.log(chalk.green(`Saving credentials to ${credentialsPath}`));
 
     await fs.mkdir(path.dirname(credentialsPath), { recursive: true });
     await fs.writeFile(credentialsPath, JSON.stringify({ accessToken }));
 
     this.instance.isLoggedIn = true;
+    this.instance.isExpired = false;
     this.instance.credentials = LoginHelper.decodeToken(accessToken);
   }
 
@@ -67,10 +81,11 @@ export class LoginHelper {
     } catch {}
 
     this.instance.isLoggedIn = false;
+    this.instance.isExpired = false;
     this.instance.credentials = undefined;
   }
 
-  private static async read(): Promise<Credentials | undefined> {
+  private static async read(): Promise<'expired' | Credentials | undefined> {
     const credentialsPath = path.join(os.homedir(), '.codify', 'credentials.json');
     try {
       const credentialsStr = await fs.readFile(credentialsPath, 'utf8');
@@ -78,8 +93,8 @@ export class LoginHelper {
 
       await LoginHelper.verifyProjectJWT(accessToken);
       return LoginHelper.decodeToken(accessToken);
-    } catch {
-      return undefined;
+    } catch (error) {
+      return error instanceof errors.JWTExpired ? 'expired' : undefined;
     }
   }
 

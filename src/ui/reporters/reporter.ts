@@ -21,6 +21,7 @@ import { DefaultReporter } from './default-reporter.js';
 import { JsonReporter } from './json-reporter.js';
 import { PlainReporter } from './plain-reporter.js';
 import { StubReporter } from './stub-reporter.js';
+import type { CommandOutcome } from '../../telemetry/run-stats.js';
 import type { ApprovalMessage } from '../template-command-formatter.js';
 
 export enum RenderEvent {
@@ -168,6 +169,21 @@ export interface Reporter {
    * it (the chat started by a diagnosis). The reporter can't be used after.
    */
   release?(): Promise<void>;
+
+  /** Optional: asks to be told when the user gives a sudo password to keep for the run (not called in secure mode) */
+  onSudoPasswordSubmitted?(callback: (password: string) => Promise<boolean>): void;
+
+  /** Optional: the run already has the sudo password */
+  setSudoPasswordCached?(): void;
+
+  /** Optional: whether the computer is kept awake during the run */
+  setSleepPrevented?(value: boolean): void;
+
+  /** Optional: shows an error that ends the command. Reporters without it get it printed on the terminal. */
+  displayError?(error: Error): Promise<void>;
+
+  /** Optional: the command is over (called once, right before the process exits) */
+  finish?(outcome: CommandOutcome): Promise<void>;
 
   displayImportResult(importResult: ImportResult, showConfigs: boolean): Promise<void>;
 

@@ -1,4 +1,5 @@
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -32,6 +33,7 @@ export async function startFakeAgent(script: ScriptChunk[][]) {
   const token = `${encode({ alg: 'none' })}.${encode({ sub: 'anon-user', exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
   const keys = await generateKeyPair('ES256');
   let document: { name: string; text: string } | undefined;
+  const revoked = new Set<string>();
   let turn = 0;
   let assistantCount = 0;
 
@@ -50,8 +52,15 @@ export async function startFakeAgent(script: ScriptChunk[][]) {
       return json({ access_token: token, refresh_token: 'refresh', expires_at: Math.floor(Date.now() / 1000) + 3600 });
     }
 
+    if (revoked.has(req.headers.authorization?.replace('Bearer ', '') ?? '')) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Invalid or expired token' }));
+    }
+
+    if (req.method === 'GET' && req.url!.startsWith('/api/memory/threads')) return json({ threads: [] });
+
     if (req.method === 'POST' && req.url!.startsWith('/api/memory/threads')) {
-      return json({ id: 'thread-e2e', title: body.title });
+      return json({ id: body.resourceId === 'user-2' ? 'thread-user-2' : 'thread-e2e', title: body.title });
     }
 
     if (req.url === '/auth/v1/.well-known/jwks.json') {
@@ -126,15 +135,21 @@ export async function startFakeAgent(script: ScriptChunk[][]) {
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const url = `http://localhost:${(server.address() as AddressInfo).port}`;
 
+  const cliToken = (user: string, expires: string) => new SignJWT({ email: 'dev@example.com', jti: randomUUID() })
+    .setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject(user).setExpirationTime(expires).sign(keys.privateKey);
+
   return {
     url,
     requests,
+    cliToken,
+    /** The agent answers 401 to this token from now on */
+    revoke: (accessToken: string) => { revoked.add(accessToken); },
     /** Writes the credentials file `codify login` would */
-    async logIn(home: string) {
-      const accessToken = await new SignJWT({ email: 'dev@example.com' })
-        .setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject('user-1').setExpirationTime('1h').sign(keys.privateKey);
+    async logIn(home: string, expires = '1h') {
+      const accessToken = await cliToken('user-1', expires);
       await fs.mkdir(path.join(home, '.codify'), { recursive: true });
       await fs.writeFile(path.join(home, '.codify', 'credentials.json'), JSON.stringify({ accessToken }));
+      return accessToken;
     },
     chatRequests: () => requests.filter((r) => r.url.startsWith('/chat/')),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),

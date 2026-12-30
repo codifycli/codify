@@ -1,6 +1,7 @@
 import { PluginInitOrchestrator } from '../common/initialize-plugins.js';
 import { ResourceConfig } from '../entities/resource-config.js';
 import { ProcessName, ctx } from '../events/context.js';
+import type { CommandOutcome } from '../telemetry/run-stats.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { ImportOrchestrator } from './import.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
@@ -23,7 +24,7 @@ export class RefreshOrchestrator {
   static async run(
     args: RefreshArgs,
     reporter: Reporter
-  ) {
+  ): Promise<CommandOutcome> {
     const typeIds = args.typeIds?.filter(Boolean)
     ctx.processStarted(ProcessName.REFRESH)
 
@@ -53,7 +54,7 @@ export class RefreshOrchestrator {
       project.resourceConfigs.map((r) => r.type),
     );
 
-    await ImportOrchestrator.updateExistingFiles(
+    return ImportOrchestrator.updateExistingFiles(
       reporter,
       project,
       importResult,

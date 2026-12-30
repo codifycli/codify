@@ -189,6 +189,30 @@ can come before it, so read lines until one parses with an `event`. It exits whe
 its stdin (inside WSL, where the Windows parent isn't visible). The routes are the same as `codify connect`, so every
 connection change lands in the desktop app with the CLI.
 
+## Runs shown by the dashboard (`src/run/`)
+
+A page can show a run with its own UI instead of the terminal. It sends `nativeRun: 1` in the start request's body, for
+the commands `GET /capabilities` lists in `nativeRuns` (`NATIVE_RUN_COMMANDS`: every command the
+dashboard starts except `test`). Pages that don't send it get the terminal like before.
+
+- **Protocol**: `src/run` of `@codifycli/schemas` (2.8+): `RunEvent`, `RunMessage`, `RunMessageSchema`. The
+  session's websocket carries it in text frames, one JSON object each (`RunEvent` to the page, `RunMessage` from it).
+  Binary frames are the run's terminal. Version 1 only grows. `exit` is the last event, sent by the connect server.
+- **Channel**: the connect server opens a local socket per run (`RunServer`, `src/connect/run-server.ts`; a named pipe on
+  Windows) and gives its path and a token to the run in its environment. The init hook takes both out of `process.env`
+  before anything is started, so plugins and commands never see them. One connection, then it stops listening.
+- **`DashboardReporter`** (`src/ui/reporters/dashboard-reporter.ts`): `BaseCommand.init` uses it whenever there is a
+  channel, whatever `--output` says. Prompts are `request` events. The page only shows and asks: answers are checked here
+  (`checkAnswer`, `VariableForm.validate`, `SudoUtils.validate`), and a bad one is `rejected` while the request stays open.
+  Events go through `SecretRedactor`, and sensitive values are left out. A new prompt on `Reporter` needs a request kind in
+  the protocol, or must be optional.
+- **Files** (refresh, import, init): the `files` event has the file before (`previousFile`) and after, with the values the
+  user is about to save, then a `confirm` about `files`. The file goes back to the page as before, in the `finish` message
+  of the main websocket, unchanged when nothing was saved. The orchestrators return a `CommandOutcome` for the `end` event.
+- **Terminal**: only used while a command needs one (`setRawMode`, or the page's `interact`), between two `terminal` events.
+- Use the optional `Reporter` methods (`finish`, `displayError`, `setSleepPrevented`...) instead of checking for a class.
+- **Tests**: `test/run/run-e2e.test.ts` runs the real `codify connect --headless` and real runs with a fake page.
+
 ## Suggestions from the plugin
 
 Prompts for top level parameters (`MissingParametersResolver`) get suggestions from two places, merged by
@@ -210,6 +234,7 @@ dashboard's editor: `POST /suggest { type, parameter, query, parameters }` (`sug
 - **Env files as secrets**: the agent only gets the names of the variables (`tools/env-files.ts`; `path-guard.ts` blocks the files for the other tools). `save_document`'s `env_files` stores each whole file as one secret (`secrets.file.X` of the document, `secrets.user.X` for a local file), written back with a `file` resource: `env-file` drops empty and multi-line values. Its contents are never in a tool result, an error or the approval. `codify_plan` / `codify_apply` still refuse saved values, so a captured document is applied with `codify apply <id>`.
 - **Plan/apply**: the command supplies an *embedded* `DefaultReporter` (`createReporter` hook in `BaseCommand`) whose UI is rendered inside the chat's Ink app. Ink renders only one `<Static>` per app, so in embedded mode the reporter's permanent output goes through `StaticOutput` → `StaticSinkContext` and the chat places it in the `codify_apply` tool card. `ApplyOrchestrator` returns an outcome instead of exiting, and `PluginManager.dispose()` must be called after each plan/apply in long-lived processes.
 - **Auth**: logged-in users use their CLI token; otherwise a Supabase anonymous session (`~/.codify/anonymous-session.json`, refreshed automatically) gets a few free prompts.
+- **Expired logins** (`src/prompt/relogin.ts`, `ui/login-prompt.tsx`): `AgentApi.fetch` (also the chat transport's `fetch`) answers a 401 by renewing the credentials and sending the request once more. A guest session is refreshed; a login that was replaced by `codify login` in another terminal is read again; otherwise the user is asked to log in again in the chat and `LoginOrchestrator.waitForBrowserLogin` does it (never exits the process, esc goes back). Logging in as another user starts a new thread with the whole conversation, since threads belong to one user. A token past its date (`LoginHelper.isExpired`) is asked about before the chat starts, instead of silently becoming a guest.
 - **Keep the live area small** (`ui/transcript.ts`): Ink redraws the non-`<Static>` area every frame, and once it is taller than the terminal it redraws the whole screen, leaving a copy of every frame in the scrollback. Finished parts of the running message are moved into the `<Static>` transcript as soon as they are final; only the part in progress renders live, and streaming text is cut to the last lines that fit. Don't render whole messages (or the plan) in the live area.
 - **Markdown**: the agent's text is rendered by `src/ui/markdown.ts` (no dependency): headings, lists, quotes, rules, fenced code (shell blocks through `shell-highlight.ts`), tables (records when too wide) and inline styles. It wraps the text itself (hanging indents) and keeps single line breaks. Unclosed markers stay plain text and an unclosed fence runs to the end, so streaming text renders too. `tailLines` measures lines without escape codes.
 - **Mixed steps**: when the model calls a client tool and a server tool in the same step, Mastra ends the run without running the server tool. `shouldSendToolResults` (`ui/client-tools.ts`) only waits for the client tools' results; the skipped server call is shown as "(skipped)".

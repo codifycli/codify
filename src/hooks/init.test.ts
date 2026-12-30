@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { onFinalExit } from '../utils/on-final-exit.js';
 import hook from './init.js';
@@ -12,6 +12,11 @@ import hook from './init.js';
 vi.mock('../utils/on-final-exit.js', () => ({ onFinalExit: vi.fn() }));
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+// The first load imports every command from source, which takes about as long as a test may take on a Windows runner
+beforeAll(async () => {
+  await Config.load(REPO_ROOT);
+}, 60_000);
 
 describe('init hook (autoupdate)', () => {
   const env = { ...process.env };

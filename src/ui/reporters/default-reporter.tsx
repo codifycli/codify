@@ -13,6 +13,7 @@ import { Plan, ResourcePlan } from '../../entities/plan.js';
 import { ResourceConfig } from '../../entities/resource-config.js';
 import { ResourceInfo } from '../../entities/resource-info.js';
 import { ctx, Event, ProcessName, SubProcessName, SubprocessFinishStatus } from '../../events/context.js';
+import { ProgressLabelMapping } from '../progress-labels.js';
 import { commandOutputMonitor } from '../../plugins/command-output-monitor.js';
 import { FileModificationResult } from '../../generators/index.js';
 import { ImportResult } from '../../orchestrators/import.js';
@@ -66,36 +67,6 @@ process.once('exit', () => {
     onAlternateScreen = false;
   }
 });
-
-const ProgressLabelMapping = {
-  [ProcessName.TEST]: 'Codify test',
-  [ProcessName.APPLY]: 'Codify apply',
-  [ProcessName.PLAN]: 'Codify plan',
-  [ProcessName.DESTROY]: 'Codify destroy',
-  [ProcessName.REFRESH]: 'Codify refresh',
-  [ProcessName.IMPORT]: 'Codify import',
-  [ProcessName.INIT]: 'Codify init',
-  [ProcessName.TERMINATE]: 'Attempting to terminate existing instance',
-  [SubProcessName.APPLYING_RESOURCE]: 'Applying resource',
-  [SubProcessName.GENERATE_PLAN]: 'Refresh states and generating plan',
-  [SubProcessName.INITIALIZE_PLUGINS]: 'Initializing plugins',
-  [SubProcessName.PARSE]: 'Parsing configs',
-  [SubProcessName.CREATE_ROOT_FILE]: 'Creating root codify file',
-  [SubProcessName.VALIDATE]: 'Validating configs',
-  [SubProcessName.GET_REQUIRED_PARAMETERS]: 'Getting required parameters',
-  [SubProcessName.IMPORT_RESOURCE]: 'Importing resource',
-  [SubProcessName.FIND_EXISTING_RESOURCES]: 'Finding existing resources',
-  [SubProcessName.SCAN_SYSTEM]: 'Scanning this machine',
-  [SubProcessName.RESOLVE_VIRTUAL_RESOURCES]: 'Checking what is already installed',
-  [SubProcessName.SET_UP_WSL]: 'Setting up Codify in',
-  [SubProcessName.FIND_WSL_DISTRO]: 'Finding the WSL distro',
-  [SubProcessName.TEST_INITIALIZE_AND_VALIDATE]: 'Initializing and validating your configs',
-  [SubProcessName.TEST_CHECKING_VM_INSTALLED]: 'Checking if VM is installed',
-  [SubProcessName.TEST_STARTING_VM]: 'Starting VM',
-  [SubProcessName.TEST_COPYING_OVER_CONFIGS_AND_OPENING_TERMINAL]: 'Copying over configs and opening terminal (if a confirmation dialog appears within the VM, please confirm it.)',
-  [SubProcessName.TEST_USER_CONTINUE_ON_VM]: 'Done setup! Please continue on the VM UI',
-  [SubProcessName.TEST_DELETING_VM]: 'Deleting VM',
-}
 
 export class DefaultReporter implements Reporter {
   private renderEmitter = new EventEmitter();

@@ -7,7 +7,8 @@ import { WebSocket } from 'ws';
 import { codifyCommand } from '../../codify-command.js';
 import { Session, SocketServer } from '../../socket-server.js';
 import { ConnectCommand, createCommandHandler } from '../create-command.js';
-import { TERMINAL_NAME, terminalEnv } from '../../terminal.js';
+import { TERMINAL_NAME } from '../../terminal.js';
+import { commandEnv } from '../../variable-values.js';
 
 export function initHandler() {
   const spawnCommand = async (body: Record<string, unknown>, ws: WebSocket, session: Session) => {
@@ -23,7 +24,7 @@ export function initHandler() {
       cols: 80,
       rows: 30,
       cwd: os.homedir(),
-      env: terminalEnv(),
+      env: await commandEnv(body, session),
     });
   }
 
