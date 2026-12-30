@@ -111,7 +111,7 @@ describe('scripts', () => {
     } finally {
       rmSync(dir, { force: true, recursive: true });
     }
-  });
+  }, 60_000); // Starts Windows PowerShell several times: seconds each on a CI runner
 
   it('scriptVersion is undefined for a file Codify did not write', () => {
     expect(scriptVersion('# my own completion\n')).toBeUndefined();

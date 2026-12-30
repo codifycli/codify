@@ -61,7 +61,7 @@ describe('init hook (autoupdate)', () => {
     expect(existsSync(calls)).toBe(false);
 
     rmSync(tmp, { force: true, recursive: true });
-  });
+  }, 30_000); // Slow on Windows runners
 });
 
 describe('init hook (update notice)', () => {
