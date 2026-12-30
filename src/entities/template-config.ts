@@ -1,4 +1,11 @@
-import { Condition, LinuxDistro, ResourceOs, TemplateConfig as SchemaTemplateConfig, VariableValue } from '@codifycli/schemas';
+import {
+  Condition,
+  LinuxDistro,
+  ResourceOs,
+  type ResourceTarget,
+  TemplateConfig as SchemaTemplateConfig,
+  VariableValue,
+} from '@codifycli/schemas';
 
 import { ConfigBlock, ConfigType } from './config.js';
 
@@ -11,6 +18,7 @@ import { ConfigBlock, ConfigType } from './config.js';
  *   "dependsOn?": [],
  *   "os?": [],
  *   "distro?": [],
+ *   "target?": "windows" | "wsl" | "wsl:<distro>",
  *   "when?": { "siteType": "blog" },
  *   "variables?": { "projectName": "${{ projectName }}" },
  *   "exclude?": ["ssh-config", "ssh-add.macos", "notice.github-ready"],
@@ -30,6 +38,8 @@ export class TemplateConfig implements ConfigBlock {
   dependsOn: string[];
   os?: ResourceOs[];
   distro?: LinuxDistro[];
+  // Where every resource of the template goes on Windows, unless a resource declares its own target
+  target?: ResourceTarget;
   // Only include the template if the condition matches
   when?: Condition;
   // Values for the variables of the template, as declared (can reference the variables of the including config)
@@ -50,6 +60,7 @@ export class TemplateConfig implements ConfigBlock {
     this.dependsOn = config.dependsOn ?? [];
     this.os = config.os;
     this.distro = config.distro;
+    this.target = config.target;
     this.when = config.when;
     this.variables = config.variables;
     this.exclude = config.exclude ?? [];

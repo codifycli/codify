@@ -220,7 +220,7 @@ dashboard's editor: `POST /suggest { type, parameter, query, parameters }` (`sug
 
 - **Framework**: oclif CLI framework with manifest generation
 - **Module System**: ES modules with NodeNext resolution
-- **Packaging**: `oclif pack tarballs` for multi-platform binaries (`scripts/pkg.ts`, darwin and linux only)
+- **Packaging**: `oclif pack tarballs` for multi-platform binaries (`scripts/pkg.ts`: darwin and linux by default, `PKG_TARGETS=win32-x64,win32-arm64` for Windows, which needs 7z and the launcher; each Windows target is packed on its own so `scripts/pretarball.sh` keeps only its node-pty prebuilds and copies its launcher in as `bin\codify.exe`)
 - **Bundling**: `esbuild.ts` bundles every dependency into `dist/` (split chunks, one entry per command, hook and the help class). Only `RUNTIME_DEPENDENCIES` (`scripts/bundle-config.ts`: `@oclif/*`, found by oclif on disk, and `node-pty`, a native addon that plugins load through `NODE_PATH`) stay in `node_modules`; `pkg.ts` rewrites `.build/package.json` to those. oclif installs them again in its packing workspace (`.build/tmp/codify`), so changes to `node_modules` (removing node-pty's Windows files, codesigning) go in `scripts/pretarball.sh`. `bin/run.js` enables Node's compile cache before importing the CLI. To run the e2e suite against a bundle: `CODIFY_E2E_CLI=.build/bin/run.js npm test -- test/prompt`.
 - **Updates**: Self-updating via S3. `src/update/` + `src/commands/update.ts` + `src/hooks/init.ts` are a port of `@oclif/plugin-update` (MIT). The init hook also routes `fetch` through `HTTP(S)_PROXY` (`src/utils/proxy.ts`, undici's `EnvHttpProxyAgent`).
 - **Pruning**: after each update `Updater.prune` removes every other version directory of the client root (each ~200 MB), keeping the installed version, the one current before (to go back to, and it may still be running) and the one the process runs from; `.partial.*` downloads older than an hour go too. The daily background `codify update --check` also runs `Updater.pruneLeftovers` (keeps the bin's version, the running one and the newest other one) and `PluginCache.prune`, so versions left by updaters from before pruning are freed without waiting for the next update. Then `PluginCache.prune` (`src/plugins/plugin-cache.ts`), also run after a plugin download, removes old versions in `~/.codify/plugins/<name>/<version>`: keeps the 2 newest, the latest release and versions used (`markUsed`, directory mtime) in the last 7 days.
@@ -228,7 +228,8 @@ dashboard's editor: `POST /suggest { type, parameter, query, parameters }` (`sug
 - **Homebrew**: `brew install codifycli/tap/codify` installs the stable tarballs from releases.codifycli.com. `scripts/homebrew-formula.ts` writes the formula (sha256 from the release's buildmanifests) and the Release workflow's `homebrew` job pushes it to `codifycli/homebrew-tap` when promoting to stable (`HOMEBREW_TAP_TOKEN` deploy secret). The formula's wrapper sets `CODIFY_DISABLE_AUTOUPDATE`, `CODIFY_REDIRECTED`, `CODIFY_UPDATE_INSTRUCTIONS` (`notUpdatable` in `src/update/updater.ts`: `codify update` prints it and does nothing, even with a bin path) and `CODIFY_UPDATE_COMMAND` (the update notice says `brew upgrade codify`).
 - **apt**: releases.codifycli.com/apt is a signed apt repository (`deb [signed-by=/etc/apt/keyrings/codify.gpg] https://releases.codifycli.com/apt stable main`). `scripts/apt-repo.ts` builds the `.deb`s (amd64, arm64) from the stable Linux tarballs and the index (Acquire-By-Hash, so a cached index never mismatches its Release), and the Release workflow's `apt` job signs it with its own key (`APT_GPG_*` deploy secrets, not the AppImage key: users install what it signs as root) and uploads it under `apt/` of the releases bucket when promoting to stable. The package's `/usr/bin/codify` wrapper sets the same update variables as the Homebrew formula.
 - **Old plugins**: plugins built before the switch to node-pty `require('@homebridge/node-pty-prebuilt-multiarch')`; `shims/` re-exports node-pty under that name and is on the plugins' `NODE_PATH`.
-- **Code Signing**: macOS notarization via `scripts/notarize.sh`
+- **Code Signing**: macOS notarization via `scripts/notarize.sh`; on Windows the launcher is signed with Azure Trusted Signing (`AZURE_*` deploy secrets) in the Release workflow
+- **Windows**: `windows/launcher/` is `codify.exe`, a small Go program (`build.sh` cross-compiles x64 and arm64, `go test ./...`; README explains why a `.cmd` shim can't work: cmd reads a running batch file by offset). It runs `<client root>\<version>\bin\node.exe run.js` for the version named in the `current` file and sets `CODIFY_BINPATH`, `CODIFY_REDIRECTED`, `CODIFY_OCLIF_CLIENT_HOME` and the lines of an optional `launcher.env`. The updater (`Updater.createWindowsBin`) writes `current` atomically instead of the symlink and shell script, and `removeVersion` renames a version before deleting it, so one in use (EBUSY/EPERM) is left whole for the next daily `pruneLeftovers`. `scripts/install.ps1` (`irm https://releases.codifycli.com/install.ps1 | iex`, uploaded by the Release workflow when it promotes Windows) installs per user into `%LOCALAPPDATA%\codify\client` from the channel's buildmanifest (SHA-256 checked) and adds `bin` to the user's PATH. The Release workflow's `windows` input (off by default) builds and signs the launcher on a Windows runner, packs, uploads and promotes the Windows tarballs, and when promoting to stable uploads the winget zips (`scripts/winget-package.sh`: a `launcher.env` that turns off the self-update and says `winget upgrade`) and submits them to microsoft/winget-pkgs with wingetcreate (`WINGET_GITHUB_TOKEN`). The Node.js CI workflow runs the unit tests on `windows-latest` and starts the CLI through the launcher (`windows/launcher/smoke-test.ps1`). Commands run in Windows PowerShell 5.1 (`POWERSHELL_ARGS` in `src/utils/shell.ts`); root commands go to `spawnElevated` (`src/utils/windows-elevation.ts`, the elevated helper, see "WSL relay and elevation")
 - **Releases**: the Release workflow (`.github/workflows/release.yaml`, manual, macOS runner) runs `npm run pkg`, `notarize` and `upload` with credentials from the deploy secrets (`codify-infrastructure/scripts/deploy-secrets`), then `oclif promote` to the chosen channel (`channels/<beta|stable>`, read by `codify update` and the install scripts). A version input overrides `package.json`'s; stable releases from main also tag the commit `v<version>` and draft a GitHub release with the installers and tarballs attached (`github_release`: draft, tag or none; a separate job with `contents: write`, after the release succeeds; the draft is published by hand). Promoting also publishes to npm (`npm` input, on by default): stable under the dist-tag `latest`, beta under `beta`, through npm trusted publishing (workflow `release.yaml`, environment `npm`); a version already on npm only has its dist-tag moved, which needs the optional `NPM_TOKEN` deploy secret. A `/release <version> [none|beta|stable]` comment on a pull request runs it on the pull request's branch (`release-comment.yaml`: write access and same-repo branches only; it runs from the default branch, so changes to it take effect once merged)
 
 ### Dependencies
@@ -249,7 +250,7 @@ Keep dependencies few: they add risk and size. Prefer Node built-ins and the sma
 
 ## Tab completion (`src/completion/`, `codify completion`)
 
-zsh, bash and fish complete commands, flags, and resource types and template names after `install`, `uninstall` and
+zsh, bash, fish and PowerShell complete commands, flags, and resource types and template names after `install`, `uninstall` and
 `run`. Pressing Tab must stay instant, so the scripts only read local files: never run `codify` or the network there.
 
 - `scripts.ts`: `completionModel()` turns oclif's commands (visible ones and their aliases) into a small model, and
@@ -258,7 +259,9 @@ zsh, bash and fish complete commands, flags, and resource types and template nam
   `~/.cache/codify/completions/{resources,templates}.txt`, one `name<TAB>description` per line (first sentence, at most
   60 characters), plus `meta.json`. Written atomically.
 - `setup.ts`: where each shell loads a script from (zsh `~/.codify/completions/_codify`, bash
-  `~/.local/share/bash-completion/completions/codify`, fish `~/.config/fish/completions/codify.fish`). zsh gets a
+  `~/.local/share/bash-completion/completions/codify`, fish `~/.config/fish/completions/codify.fish`, PowerShell
+  `~/.codify/completions/codify.ps1`, a `Register-ArgumentCompleter -Native` script dot-sourced from the Windows PowerShell
+  and, when installed, PowerShell 7 profiles; not written when the execution policy doesn't run scripts). zsh gets a
   marked block in `~/.zshrc` (`fpath` + `compdef`, or `compinit` when no completion system runs yet); bash only when
   bash-completion isn't installed; fish never. `currentShellName()` is the shell codify runs from (parent processes),
   falling back to `$SHELL` for shells Codify can't complete in.
@@ -279,7 +282,7 @@ make the running time service set the clock now: chrony (Ubuntu 25.10+, Fedora) 
 systemd-timesyncd a restart, none `timedatectl set-ntp true` first. `set-ntp` alone isn't enough: chrony only jumps the
 clock in its first updates after it starts (`makestep 1 3`) and otherwise slews at most 1/12 faster, days for a VM resumed
 10 hours behind. It shows progress, waits up to 30 seconds, and if the clock is still off (NTP blocked) offers to set it
-from the server's time (`date -u -s @<time>`). With `-y`, on macOS or with the JSON reporter it only warns. It never changes anything without asking, and an unreachable server skips it. Tests that
+from the server's time (`date -u -s @<time>`). With `-y`, on macOS, on Windows (`clockFix`: the Date & time settings or `w32tm /resync` as administrator, which Codify can't run yet) or with the JSON reporter it only warns. It never changes anything without asking, and an unreachable server skips it. Tests that
 run the orchestrators mock it (it calls the network).
 
 ## Virtual resources (`src/common/virtual-resource-resolver.ts`)
@@ -312,6 +315,120 @@ project's resources of its `providers` types. The plugin answers what is already
 - `codify refresh` and `codify import node` report what is on the machine (plugin-core's `VirtualResource.current`: for
   node the version on PATH, `20` becomes `24`). Automatic imports (init, import all, `codify_inspect`) and the uninstall
   scan skip virtual types (`removeSupersededTypes`): their providers already import that state.
+
+## Targets (Windows)
+
+`target` (`windows`, `wsl`, `wsl:<distro>`) on resource and template declarations says where a resource is applied
+when the CLI runs on Windows (`docs/windows-support.md`, sections 1 and 5); `windows.distro` on the project block is
+kept in `ProjectConfig.windows` for the distro selection. Like `os` it is a core property: never in `core()` (never sent
+to plugins), kept by import/refresh write-back (`CORE_PROPERTY_KEYS`) and carried by templates through
+`TemplateRef.target` in `origins`. The CLI doesn't run on Windows yet: `Host` (`src/targets/host.ts`) is the
+injectable host (`Host.simulate(ResourceOs.WINDOWS)` in tests).
+
+- **Resolution** (`src/targets/target-resolver.ts`, pure): `Project.resolveTargets(definitions)` runs in
+  `PluginInitOrchestrator` before the os/distro filters. On Windows: the resource's `target`, else the innermost
+  template target of its first origin, else `windows` for definitions whose `operatingSystems` is Windows only, else
+  `wsl` (the default distro, unresolved: a later step names it `wsl:<distro>`). Required resources take the target of
+  what requires them. Off Windows nothing gets a target: `windows` resources (and template origins, notices) are left
+  out like an `os` mismatch, `wsl` means this machine on Linux and is left out on macOS, qualified `dependsOn` entries
+  are unqualified or dropped.
+- **Identity**: `ResourceConfig.declaredTarget` (as written) and `target` (resolved). `ResourceConfig.key` /
+  `ResourcePlan.key` are the id prefixed with the target (`windows:git`, `wsl:Ubuntu:git`), so the same type can be
+  declared once per target; off Windows the key is the id. The dependency graph, `evaluationOrder`, plan requests,
+  `Plan.getResourcePlan`, apply result entries, notices and `VirtualResolution.resourceIds` use keys. Duplicates are
+  named within a target. `dependsOn` takes `windows:<ref>`, `wsl:<ref>` (any WSL target) and `wsl:<distro>:<ref>`; a
+  plain reference prefers the same target, then any. Plugin `dependencies` and `requires` only order resources of the
+  same target. Every WSL resource depends on the `wsl` resources of the project. `TemplateResourceMerger` and the
+  virtual resource resolver only merge within a target.
+- **Required resources** on Windows use `ResourceDefinition.requiresByOs[linux|windows]` (`@codifycli/schemas` 2.7,
+  falls back to `requires`). When a resource goes to WSL and no `wsl` resource is declared, one is added on `windows`
+  (`requiredBy` those resources, AUTO-ADDED), only when a plugin defines the `wsl` type.
+- **Filters per target** (Windows): `os` filters see `linux` for WSL resources and `windows` for Windows ones (notices:
+  their template's target, else both); `validateOsAndDistro` checks a definition's `operatingSystems` against the
+  target. Distro filters and `linuxDistros` for WSL resources use `Host.osReleaseOf(target)`: the os-release the WSL
+  session read when it picked the distro (`Host.provideWslOsRelease`), none for a distro the apply creates (skipped).
+- **Plugins per target**: `PluginManager.pluginFor(type, target)` routes validate, match, plan and apply. No target or
+  `windows` (on Windows) uses the local plugins; other targets go through `TargetPlugins` (`src/plugins/target-plugins.ts`,
+  `setTargetPluginsFactory`), which the WSL relay implements. Without a factory a WSL resource throws
+  `TargetNotAvailableError`. Import, suggest, findInstances, resolve and getResourceInfo take the target too (without
+  one they go to the local plugins, which describe every type: schemas are read locally).
+- **Output**: `ResourcePlan.target` (set by the PluginManager). With more than one target (`Plan.hasMultipleTargets`)
+  the plan screen, the plain plan and the progress view group resources by environment (`Plan.groupByTarget`,
+  `src/ui/target-groups.ts`: Windows, then "WSL" / "Ubuntu (WSL)", each with its counts; the title counts everything).
+  Single target plans look like before. `-o json`, apply results and `codify_plan` / `codify_apply` include `target`.
+  `targets` is in `AGENT_FEATURES`.
+
+## WSL relay and elevation (Windows hosts)
+
+`docs/windows-support.md`, sections 2, 4 and 6. Nothing here runs off Windows except `codify relay` itself (Linux code).
+
+- **Distro** (`src/wsl/distro-selection.ts`, `wsl-exe.ts`): `WslSession.prepare` (`src/wsl/wsl-session.ts`, called by
+  `PluginInitOrchestrator` right after `resolveTargets`, only with WSL resources) picks `windows.distro` (or the
+  `distribution` of a declared `wsl` resource), else the default distro of `wsl --list --verbose`, else the first that
+  passes, else a new `Ubuntu`. The check (`wsl -d X -e sh -c 'cat /etc/os-release; command -v bash'`): WSL 2, bash, a
+  Debian, Red Hat or Arch based os-release (`OsUtils.distroMatches`). WSL 1 is refused. wsl.exe output is decoded from
+  UTF-16LE or UTF-8 (`decodeWslOutput`, `WSL_UTF8=1`). `Project.useWslDistro` turns `wsl` into `wsl:<distro>`; the
+  reason it isn't the default is a plan warning (`project.wslDistro.reason`). The `wsl` resource is only auto-added when
+  the picked distro doesn't exist, with `distribution` set. `WslExe.use` fakes wsl.exe in tests.
+- **Codify in the distro** (`src/wsl/codify-in-distro.ts`, `ensureCodifyInDistro`): `sh -lc` finds `codify` (ours,
+  `~/.local/bin/codify`, first) and its version. Missing: the host downloads the Linux tarball of its channel
+  (`channels/<channel>/codify-linux-<arch>-buildmanifest`, sha256 checked) into the user's home through
+  `\\wsl.localhost\<distro>\` (`\\wsl$\` fallback) and unpacks it in the distro into `~/.local/lib/codify` (per user, no
+  sudo; the install script uses /usr/local), links `~/.local/bin/codify` and adds a PATH line to `~/.bashrc` (and an
+  existing `~/.zshrc`). Older than the host: `codify update` inside; apt and Homebrew installs are updated after asking
+  (`wsl -u root`, so no sudo password). Still older after that (a beta host, a stable distro): the host's
+  channel (`codify update <channel>`, or our own install next to apt's or Homebrew's). A step of the progress view ("Setting up Codify in Ubuntu").
+- **Relay** (`codify relay`, hidden, `src/commands/relay.ts` + `src/wsl/relay-server.ts`): started once per distro per
+  run (`wsl.exe -d <distro> --cd ~ -e <codify> relay`, `startRelayProcess`). Protocol (`src/wsl/relay-protocol.ts`,
+  `RELAY_PROTOCOL_VERSION`, newline delimited JSON): host → relay `start`, `send`, `run`, `input`, `stop`,
+  `validateSudo`, `shutdown`; relay → host `ready { protocol, version, os, arch, distro, osRelease, passwordlessSudo }`,
+  `started`, `message`, `stdout`/`stderr`, `exit`, `runOutput`, `runExit`, `sudoValid`, `error`. A change stays backward
+  compatible or bumps the version (the host refuses another version). The relay forks plugins with `forkPlugin` (shared
+  with `PluginProcess`), runs `run` with `spawnSafe` and a `CommandTerminal` (output and keystrokes over the relay
+  instead of its own stdio), and exits when stdin closes; `console.log` goes to stderr there and the init hook does
+  nothing for it.
+- **Host side** (`src/wsl/relay-client.ts`, `wsl-target-plugins.ts`): `WslTargetPlugins` (the `TargetPlugins` of a
+  distro) creates `Plugin`s whose process is a `RelayPluginChannel` (`PluginChannel`: what `PluginProcess` and
+  `sendIpcMessageForResult` need from a child process) attached with `PluginProcess.attach` and a label
+  (`default (Ubuntu)`, used in events and prompts). Their COMMAND_REQUESTs carry a `CommandRunner`
+  (`relayCommandRunner`): `BaseCommand` asks the sudo password on the host as usual (checked in the distro through
+  `SudoUtils.useRemoteValidator`) and the relay runs the command, previewed, typed into and stopped like a local one.
+  Plugins declared as files are passed as `/mnt/<drive>/...`.
+- **Optimistic plan** (`src/wsl/optimistic-plugins.ts`): for a distro that doesn't exist, `OptimisticPlugin` plans
+  every resource as a create, validates parameters against the host plugin's schema (non-strict Ajv) and imports
+  nothing; the plan shows it as "Ubuntu (new)" (`markNewDistro`). `PluginManager.onResourceApplied`: after the `wsl`
+  resource creating it, the session resets the target (`resetTarget`), the relay starts and the distro's remaining
+  resources are planned again; all creates replace the plan silently, otherwise the differences are shown and asked
+  (`-y` continues, declining skips them). Virtual resources there are resolved by the host plugin (known gap).
+- **Elevation** (`src/utils/windows-elevation.ts`, `elevation-protocol.ts`, `codify elevated-helper`): the first root
+  command of a run starts the helper with `Start-Process -Verb RunAs -WindowStyle Hidden` (one UAC prompt), the same node
+  and entry script with `--pipe \\.\pipe\codify-<random> --secret <random>`. The CLI listens on the pipe, accepts only
+  the first connection whose `hello` has the secret, then stops listening. Commands (`run`, `input`, `stop`) run in
+  PowerShell 5.1 in the helper with output streamed back (`output`, `exit`). The helper exits when the pipe closes
+  (kill listeners close it). Sudo password "Ask every time": one helper (and UAC prompt) per command. The protocol is
+  tested on Linux over a Unix socket.
+- **Reboots**: `reboot_request { resourceType, reason }` from a plugin (`REBOOT_REQUEST_MESSAGE_CMD`, plugin-core 3.9,
+  schemas 2.7; `ctx.rebootRequested`) stops `PluginManager.apply` after that resource: the rest are skipped and listed in
+  `ApplyResult.reboot`, shown as an apply note. On Windows, after asking (never with `-y`), `RebootResume.schedule`
+  adds `HKCU\...\RunOnce\CodifyResume` (`src/utils/reboot-resume.ts`: PowerShell in the same directory with the same
+  arguments, encoded); every apply on Windows removes it first. The next run plans everything again (the `wsl` resource
+  too, its distro doesn't exist yet). The RunOnce entry runs `codify resume` (see Retry and resume).
+- Kill listeners: relays (stdin closed, then wsl.exe killed) and the helper (pipe closed) end with the CLI.
+
+## Retry and resume (`codify retry`, alias `resume`)
+
+Every apply, install, browse, uninstall and destroy saves its run in `~/.codify/last-run.json` (`src/runs/last-run.ts`,
+`RunRecorder`, passed as `recorder` to `ApplyOrchestrator` / `DestroyOrchestrator`; the chat passes none): the
+arguments without a sudo password (`withoutSecrets`), the folder, `CODIFY_BETA` / `CODIFY_API_URL` (`CARRIED_ENV`), and
+what failed, was skipped or wasn't applied because a resource asked for a restart. It's written as `running` right
+before the apply (a run cut short can be resumed) and again when it ends; declined and no-change runs don't replace it.
+`codify retry` (`src/commands/retry.ts`) prints what it runs again and spawns the same node and entry script with those
+arguments in that folder, plus the flags given after `retry`. Everything is planned again, so applied resources are
+no-ops. Not saved under Vitest unless a test calls `LastRunStore.useFile`. When the browser picked what to apply
+(`codify browse`, `install` without a target or with one it couldn't find, `apply` without a codify file),
+`CodifyResolver.browse` records the pick as its command (`commandOfSource`: `install <templates and types>` or
+`apply <setup id>`, `pickedCommand`) and the run is saved as that, with the original flags (`flagsOf`, without the
+browse-only ones), so a retry applies it again instead of opening the browser.
 
 ## Template Resource Architecture
 
@@ -444,7 +561,7 @@ schema's description that says what is allowed, else the pattern).
 `{ "type": "notice", "message": "...", "title"?, "level"?: "info" | "warning" | "success", "stage"?: "apply" | "plan", "show"?: "onChange" | "always", "dependsOn"?, "os"?, "distro"?, "when"? }` is a core config block (`ConfigType.NOTICE`, `src/entities/notice-config.ts`, validated against `NoticeSchema`). It is never sent to a plugin. Use it for getting started steps after a template, warnings and summaries.
 
 - **Pipeline**: parsed like variables. `VariableResolver` applies `when`, asks for variables only referenced by a notice and substitutes `${{ }}` in `title`/`message` (a `sensitive` variable is an error). `TemplateExpander` carries notices of templates through with `origins` (like resources); `Project.noticeConfigs` holds them in declaration order. The os/distro filters apply to notices too.
-- **`src/notices/notice-evaluator.ts`**: a notice is about its `dependsOn` resources, else the resources of the template it is declared in (nested templates included, matched by origin chain), else every resource. `stage: plan` notices go in `Plan.notices` (shown with the plan). `stage: apply` notices go in `ApplyResult.notices`: `onChange` only if one of its resources changed, `always` also when nothing changed (`ApplyOutcome.notices` for `no-changes`, shown with `Reporter.displayNotices`). Hidden if one of its resources failed or was skipped, or if its `dependsOn` only points to resources that don't apply here. Unknown `dependsOn` references throw during plan. ANSI/control characters are stripped.
+- **`src/notices/notice-evaluator.ts`**: a notice is about its `dependsOn` resources, else the resources of the template it is declared in (nested templates included, matched by origin chain), else every resource. `stage: plan` notices go in `Plan.notices` (shown with the plan). `stage: apply` notices go in `ApplyResult.notices`: `onChange` only if one of its resources changed, `always` also when nothing changed (`ApplyOutcome.notices` for `no-changes`, shown with `Reporter.displayNotices`). When some of its resources failed or were skipped, a notice with a `dependsOn` is hidden, but a template's (or the config's) notice is still shown with `Notice.incomplete` (what failed and was skipped), rendered as a yellow line pointing to `codify resume` (`incompleteLine`, `ui/notice-formatter.ts`): its getting started steps are often what the user needs. Hidden if its `dependsOn` only points to resources that don't apply here. Unknown `dependsOn` references throw during plan. ANSI/control characters are stripped.
 - **Rendering**: `ui/components/widgets/NoticeList.tsx` (Ink: plan, apply complete, chat apply card) and `ui/notice-formatter.ts` (plain text). `codify_plan`/`codify_apply` tool results include `notices` so the agent can repeat them. Not shown by `destroy`; `import`/`refresh` leave notice blocks untouched.
 
 **Resource library**: core blocks (`project`, `template`, `variable`, `notice`) are uploaded to the registry under the default plugin by `npm run upload:core-resources` (`scripts/upload-core-resources.ts`; description, keywords, default and example configs in `scripts/core-resources.ts`, the README shown on the registry pages in `scripts/core-resources/<type>.md`). They have no category: the registry pages leave them out of the popular resources and list them under All only (`CORE_BLOCK_TYPES` in main-site and the dashboard). A new `ConfigType` must be added there too (`scripts/core-resources.test.ts` fails otherwise); run it after publishing a schema change.

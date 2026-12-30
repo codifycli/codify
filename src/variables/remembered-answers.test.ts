@@ -32,7 +32,8 @@ describe('RememberedAnswers', () => {
     expect(again.get('template:@codify/astro', 'projectName')).toBe('blog');
     expect(again.get('template:@codify/astro', 'tools')).toEqual(['a', 'b']);
     expect(again.get('template:@codify/other', 'projectName')).toBeUndefined();
-    expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
+    // Windows has no Unix permissions
+    if (process.platform !== 'win32') expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
   });
 
   it('forgets answers after 3 days', async () => {

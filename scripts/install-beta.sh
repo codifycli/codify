@@ -22,7 +22,7 @@
   elif [ "\$(expr substr \$(uname -s) 1 5)" == "Linux" ]; then
     OS=linux
   else
-    echoerr "This installer is only supported on Linux and macOS"
+    echoerr "This installer is for macOS and Linux. On Windows, run this in PowerShell instead: irm https://releases.codifycli.com/install.ps1 | iex"
     exit 1
   fi
 

@@ -16,6 +16,8 @@ import { SessionStore } from '../session-store.js';
 
 export interface PlannedResource {
   id: string;
+  // Where it is applied on Windows: windows, wsl or wsl:<distro>. Not set on macOS and Linux.
+  target?: string;
   operation: string;
   details: string;
   // Set when the CLI added the resource because these resources require it (ex: homebrew for cursor)
@@ -38,7 +40,7 @@ export interface CodifyPlanResult {
 export interface CodifyApplyResult {
   status: 'applied' | 'declined' | 'error' | 'no-changes';
   configPath: string;
-  resources?: Array<{ error?: string; id: string; logs?: string; result: string; }>;
+  resources?: Array<{ error?: string; id: string; logs?: string; result: string; target?: string; }>;
   // Notices of the config for the user (ex: how to get started). Shown in the card; worth repeating in the answer.
   notices?: Notice[];
   error?: string;
@@ -105,6 +107,7 @@ export async function codifyApplyTool(
       configPath,
       resources: outcome.result.entries.map((entry) => ({
         id: entry.id,
+        ...(entry.target && { target: entry.target }),
         result: applyEntryLabel(entry),
         ...(entry.durationMs === undefined ? {} : { duration: formatDuration(entry.durationMs) }),
         ...(entry.error ? { error: errorMessage(entry.error) } : {}),
@@ -126,6 +129,7 @@ function summarizePlan(plan: Plan): PlannedResource[] {
       const resolvedFor = resolvedForOf(plan, r);
       return {
         id: r.id,
+        ...(r.target && { target: r.target }),
         operation: r.operation,
         details: stripAnsi(prettyFormatResourcePlan(r)),
         ...(requiredBy.length > 0 ? { requiredBy } : {}),

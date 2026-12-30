@@ -1,4 +1,5 @@
 import { vol } from 'memfs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MockReporter } from '../../test/orchestrator/mocks/reporter.js';
@@ -58,14 +59,14 @@ describe('CodifyResolver', () => {
     vol.fromJSON({ '/project/setup.codify.jsonc': '[]' });
     const result = await CodifyResolver.resolve({ location: '/project/setup.codify.jsonc' }, new MockReporter());
 
-    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: '/project/setup.codify.jsonc' });
+    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: path.normalize('/project/setup.codify.jsonc') });
   });
 
   it('resolves the single codify file in the current directory to an absolute path', async () => {
     vol.fromJSON({ '/project/codify.jsonc': '[]', '/project/README.md': '' });
     const result = await CodifyResolver.resolve({}, new MockReporter());
 
-    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: '/project/codify.jsonc' });
+    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: path.normalize('/project/codify.jsonc') });
   });
 
   it('prompts the user when a directory has multiple codify files', async () => {
@@ -75,7 +76,7 @@ describe('CodifyResolver', () => {
     const result = await CodifyResolver.resolve({}, new MockReporter({ promptOptions }));
 
     expect(promptOptions).toHaveBeenCalledWith(expect.any(String), ['a.codify.jsonc', 'b.codify.yaml']);
-    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: '/project/b.codify.yaml' });
+    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: path.normalize('/project/b.codify.yaml') });
   });
 
   it('resolves a directory named like a tool to its codify file', async () => {
@@ -83,7 +84,7 @@ describe('CodifyResolver', () => {
     const result = await CodifyResolver.resolve({ location: 'nvm' }, new MockReporter());
 
     expect(DashboardApiClient.getTemplate).not.toHaveBeenCalled();
-    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: '/project/nvm/codify.jsonc' });
+    expect(result).toEqual({ type: CodifySourceType.LOCAL, path: path.normalize('/project/nvm/codify.jsonc') });
   });
 
   it('never looks up templates: a name that is not a file points to codify install', async () => {
@@ -106,7 +107,7 @@ describe('CodifyResolver', () => {
     const error = await CodifyResolver.resolve({}, new MockReporter()).catch((e) => e);
 
     expect(error).toBeInstanceOf(NoCodifyFilesError);
-    expect(error.message).toBe('No codify files found in /project');
+    expect(error.message).toBe(`No codify files found in ${path.normalize('/project')}`);
     expect(error.formattedMessage()).toContain('codify install <name>');
     expect(error.formattedMessage()).toContain('codify browse');
   });
@@ -144,7 +145,7 @@ describe('CodifyResolver', () => {
     vi.mocked(DashboardApiClient.getDefaultDocumentId).mockResolvedValue('doc-id');
 
     await expect(CodifyResolver.resolve({ offerBrowser: true }, new MockReporter()))
-      .rejects.toThrow('No codify files found in /project');
+      .rejects.toThrow(`No codify files found in ${path.normalize('/project')}`);
     expect(DashboardApiClient.getDefaultDocumentId).not.toHaveBeenCalled();
   });
 
@@ -152,7 +153,7 @@ describe('CodifyResolver', () => {
     vi.mocked(LoginHelper.get).mockReturnValue({ isLoggedIn: false } as LoginHelper);
     const promptBrowse = vi.fn(() => null);
     await expect(CodifyResolver.resolve({ offerBrowser: true }, new MockReporter({ promptBrowse })))
-      .rejects.toThrow('No codify files found in /project');
+      .rejects.toThrow(`No codify files found in ${path.normalize('/project')}`);
 
     expect(promptBrowse).not.toHaveBeenCalled();
   });

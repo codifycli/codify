@@ -50,8 +50,10 @@ export const TemplateResourceMerger = {
 
     for (const resource of templateResources) {
 
-      // Project file resources first so that they win
-      const candidates = [...projectResources, ...keptTemplateResources].filter((c) => c.type === resource.type);
+      // Project file resources first so that they win. Only resources of the same target are the same resource (git on
+      // Windows and git in WSL are two resources).
+      const candidates = [...projectResources, ...keptTemplateResources]
+        .filter((c) => c.type === resource.type && c.target === resource.target);
       const match = candidates.length > 0
         ? await TemplateResourceMerger.findMatch(resource, candidates, pluginManager)
         : null;
@@ -76,6 +78,8 @@ export const TemplateResourceMerger = {
     // Names are not sent: whether two resources are the same is decided by their parameters. Candidates get temporary
     // names so the match can be mapped back.
     const desired = new ResourceConfig({ ...resource.core(true), ...resource.parameters });
+    // The plugins of the resource's target decide (candidates are in the same target)
+    desired.target = resource.target;
     const array = candidates.map((c, idx) => new ResourceConfig({
       ...c.core(true),
       ...c.parameters,
@@ -96,7 +100,7 @@ export const TemplateResourceMerger = {
 
     for (const [key, value] of Object.entries(loser.parameters)) {
       const merged = mergeValue(winner.parameters[key], value, (keptValue, droppedValue, path) =>
-        warnings.push({ resourceId: winner.id, parameter: [key, ...path].join('.'), keptValue, droppedValue })
+        warnings.push({ resourceId: winner.key, parameter: [key, ...path].join('.'), keptValue, droppedValue })
       );
 
       if (merged !== winner.parameters[key]) {

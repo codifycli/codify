@@ -2,8 +2,8 @@ import { Box, Text } from 'ink';
 import React from 'react';
 
 import { type Notice } from '../../../notices/notice-evaluator.js';
-import { noticeOriginLabel, noticeStyle, splitInlineCode } from '../../notice-formatter.js';
-import { ACCENT, MUTED } from '../../theme.js';
+import { incompleteLine, noticeOriginLabel, noticeStyle, splitInlineCode } from '../../notice-formatter.js';
+import { ACCENT, MUTED, WARNING } from '../../theme.js';
 
 /** Notices of the config. Shown with the plan (stage plan) and after the apply (stage apply). */
 export function NoticeList({ notices }: { notices: Notice[] }) {
@@ -28,6 +28,11 @@ export function NoticeList({ notices }: { notices: Notice[] }) {
                 part.code ? <Text color={ACCENT} key={i}>{part.text}</Text> : <Text key={i}>{part.text}</Text>
               ))}</Text>
             </Box>
+            {incompleteLine(notice) && (
+              <Box marginLeft={1} paddingLeft={2}>
+                <Text color={WARNING}>{`⚠ ${incompleteLine(notice)!.replaceAll('`', '')}`}</Text>
+              </Box>
+            )}
           </Box>
         );
       })}

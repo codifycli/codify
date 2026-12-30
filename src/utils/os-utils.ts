@@ -73,6 +73,8 @@ export enum Shell {
   KSH = 'ksh',
   CSH = 'csh',
   FISH = 'fish',
+  /** Windows PowerShell 5.1 (powershell.exe), the shell Codify runs commands in on Windows */
+  POWERSHELL = 'powershell',
 }
 const SHELLS_BY_NAME: Record<string, Shell> = {
   ash: Shell.SH,
@@ -87,6 +89,23 @@ const SHELLS_BY_NAME: Record<string, Shell> = {
   tcsh: Shell.CSH,
   zsh: Shell.ZSH,
 };
+
+/** Windows 11 kept the 10.0 version number: it starts at build 22000 */
+const WINDOWS_11_BUILD = 22_000;
+
+export interface WindowsVersion {
+  /** Windows 10 or Windows 11 */
+  name: string;
+  /** 10.0.22631 */
+  release: string;
+  build: number;
+}
+
+/** The Windows version from `os.release()` (10.0.22631): the build number tells Windows 10 and 11 apart */
+export function windowsVersion(release = os.release()): WindowsVersion {
+  const build = Number(release.split('.')[2]) || 0;
+  return { build, name: build >= WINDOWS_11_BUILD ? 'Windows 11' : 'Windows 10', release };
+}
 
 /**
  * The shell of a path like /opt/homebrew/bin/fish. Matches the file name exactly: fish, csh and ksh all end with "sh".
@@ -142,6 +161,11 @@ export const OsUtils = {
   },
 
   getShell(): Shell | undefined {
+    // Codify runs commands in Windows PowerShell on Windows, whatever shell it was started from
+    if (OsUtils.isWindows()) {
+      return Shell.POWERSHELL;
+    }
+
     return shellFromPath(process.env.SHELL);
   },
 
@@ -150,6 +174,10 @@ export const OsUtils = {
   },
 
   getShellRcFiles(): string[] {
+    if (OsUtils.isWindows()) {
+      return powerShellProfiles();
+    }
+
     const shell = shellFromPath(process.env.SHELL || os.userInfo().shell || '');
     const homeDir = os.homedir();
 
@@ -281,5 +309,20 @@ export const OsUtils = {
   }
 };
 
-
-
+/**
+ * The current user's PowerShell profiles on Windows: Windows PowerShell 5.1, then PowerShell 7. They are in the
+ * Documents folder, which OneDrive can move (`Documents` under %OneDrive%): the one with a profile folder wins, else
+ * the first that exists.
+ */
+export function powerShellProfiles(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+  const candidates = [env.OneDrive && path.join(env.OneDrive, 'Documents'), path.join(home, 'Documents')]
+    .filter((dir): dir is string => Boolean(dir));
+  const documents = candidates.find((dir) => fsSync.existsSync(path.join(dir, 'WindowsPowerShell'))
+    || fsSync.existsSync(path.join(dir, 'PowerShell')))
+    ?? candidates.find((dir) => fsSync.existsSync(dir))
+    ?? candidates.at(-1)!;
+  return [
+    path.join(documents, 'WindowsPowerShell', 'Microsoft.PowerShell_profile.ps1'),
+    path.join(documents, 'PowerShell', 'Microsoft.PowerShell_profile.ps1'),
+  ];
+}

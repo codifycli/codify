@@ -60,7 +60,7 @@ describe('Plugin resolver integration test', () => {
 
     await PluginResolver.resolveAll({ 'default': 'latest' })
 
-    expect(fs.readdirSync(pluginsFolder)).toMatchObject([
+    expect(fs.readdirSync(pluginsFolder).sort()).toMatchObject([
       '.DS_store',
       'default'
     ])
@@ -73,7 +73,7 @@ describe('Plugin resolver integration test', () => {
     fs.writeFileSync(path.resolve(defaultPluginFolder, '.DS_store'), 'ghjh');
 
     await PluginResolver.resolveAll({ 'default': 'latest' })
-    expect(fs.readdirSync(defaultPluginFolder)).toMatchObject([
+    expect(fs.readdirSync(defaultPluginFolder).sort()).toMatchObject([
       '.DS_store',
       versions[0],
     ])

@@ -151,7 +151,8 @@ export class ImportOrchestrator {
 
     await pluginManager.previewCommands(() => Promise.all(resources.map(async (resource) => {
       try {
-        const response = await pluginManager.importResource(resource.toJson());
+        // Windows hosts: from the resource's target (a WSL distro through its relay)
+        const response = await pluginManager.importResource(resource.toJson(), false, resource.target);
 
         if (response.result !== null && response.result.length > 0) {
           importedConfigs.push(...response

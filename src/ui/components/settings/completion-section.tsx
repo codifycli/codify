@@ -16,7 +16,7 @@ export type CompletionControls = {
   refresh(): Promise<ListsStatus>;
   /** The shell's name (zsh, nu...); undefined when unknown */
   shell: string | undefined;
-  /** Codify can complete in it (zsh, bash, fish) */
+  /** Codify can complete in it (zsh, bash, fish, PowerShell) */
   supported: boolean;
   uninstall(): Promise<string[]>;
 }
@@ -96,7 +96,7 @@ export function CompletionPanel(props: { action: CompletionAction; controls: Com
 
   let body: React.ReactNode;
   if (!controls.supported) {
-    body = muted('Codify can add Tab completion to zsh, bash and fish. Run codify settings from one of them to set it up there.');
+    body = muted('Codify can add Tab completion to zsh, bash, fish and PowerShell. Run codify settings from one of them to set it up there.');
   } else if (state.running === action) {
     body = <Text {...MUTED}>{action === 'install' ? 'Installing…' : action === 'refresh' ? 'Fetching the lists…' : 'Removing…'}</Text>;
   } else if (state.error && state.done?.action === action) {
@@ -111,7 +111,7 @@ export function CompletionPanel(props: { action: CompletionAction; controls: Com
   } else if (action === 'install' && !state.installed) {
     body = <>
       {muted(`Turn on Tab completion for codify in ${shell}: commands, flags, and resource types and template names after install, uninstall and run.`, 'd')}
-      <Box flexDirection="column" marginTop={1}>{plain(`Codify will write a completion script${shell === 'zsh' ? ', add 2 lines to ~/.zshrc' : ''} and save the lists of resources and templates in ~/.cache/codify.`, 'w')}</Box>
+      <Box flexDirection="column" marginTop={1}>{plain(`Codify will write a completion script${shell === 'zsh' ? ', add 2 lines to ~/.zshrc' : (shell === 'powershell' ? ', add a line to your PowerShell profile' : '')} and save the lists of resources and templates in ~/.cache/codify.`, 'w')}</Box>
     </>;
   } else if (action === 'install') {
     body = <>

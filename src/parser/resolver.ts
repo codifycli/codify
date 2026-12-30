@@ -12,6 +12,7 @@ import { Reporter } from '../ui/reporters/reporter.js';
 import { closestMatch } from '../utils/levenshtein.js';
 import { type CodifySource, CodifySourceType, templateSource, type TemplateSourceTarget } from './entities.js';
 import { CODIFY_FILE_REGEX } from './index.js';
+import { pickedCommand } from '../runs/last-run.js';
 
 export type { CodifySource } from './entities.js';
 export { CodifySourceType } from './entities.js';
@@ -326,6 +327,14 @@ export const CodifyResolver = {
    * made, like `codify install <a> <b>`. Resolves null if the browser can't be shown or the user cancels.
    */
   async browse(offer: BrowserOffer, options: { message?: string; query?: string } = {}): Promise<CodifySource | null> {
+    const source = await CodifyResolver.browsePick(offer, options);
+    const command = source && commandOfSource(source);
+    if (command) pickedCommand(command);
+    return source;
+  },
+
+  /** The browser's pick as a source (browse records it for codify retry) */
+  async browsePick(offer: BrowserOffer, options: { message?: string; query?: string } = {}): Promise<CodifySource | null> {
     const items = await Browser.select(offer.reporter, {
       getResourceDefinitions: offer.getResourceDefinitions
         ? async () => (await offer.getResourceDefinitions!()).values()
@@ -389,6 +398,27 @@ export const CodifyResolver = {
     return { type: CodifySourceType.TEMPLATE, targets, templateNameClashes: [] };
   },
 };
+
+/** The command that applies a source picked in the browser, for codify retry (pickedCommand) */
+export function commandOfSource(source: CodifySource): null | string[] {
+  switch (source.type) {
+    case CodifySourceType.REMOTE: {
+      return ['apply', source.documentId];
+    }
+
+    case CodifySourceType.RESOURCES: {
+      return ['install', ...source.resourceTypes];
+    }
+
+    case CodifySourceType.TEMPLATE: {
+      return ['install', ...source.targets.map((t) => ('resourceType' in t ? t.resourceType : t.location))];
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
 
 /** "a template or a resource", "one of your setups, a template or a resource" */
 function choiceList(kinds: BrowseKind[]): string {

@@ -14,6 +14,8 @@ export type Notice = {
   level: NoticeLevel;
   // The source of the template the notice comes from. Undefined for the config itself.
   template?: string;
+  // Shown after an apply where part of what the notice is about failed or was skipped (see forApply)
+  incomplete?: { failed: string[]; skipped: string[] };
 }
 
 // Control characters other than new lines and tabs (a template could move the cursor or clear the screen)
@@ -26,9 +28,11 @@ const CONTROL_CHARACTERS = /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}]/gu;
  * Every notice is about some resources: the resources of its dependsOn, or else the resources of the template it is
  * declared in (including nested templates), or else every resource when it is declared in the config itself.
  *   - stage plan: shown with the plan.
- *   - stage apply, show onChange: shown after the apply if one of its resources was changed and none of them failed or
- *     was skipped.
- *   - stage apply, show always: also shown when nothing needed to change (but not if one of its resources failed).
+ *   - stage apply, show onChange: shown after the apply if one of its resources was changed.
+ *   - stage apply, show always: also shown when nothing needed to change.
+ * When some of its resources failed or were skipped: a notice with a dependsOn is hidden (it's about those resources).
+ * A template's notice (or the config's) is still shown, with what failed (`incomplete`): its getting started steps are
+ * often what the user needs most, and `codify resume` shows it again in full once the rest is applied.
  * A notice whose dependsOn only points to resources that don't apply here (os, distro or when) is never shown.
  */
 export const NoticeEvaluator = {
@@ -56,7 +60,7 @@ export const NoticeEvaluator = {
 
       result.set(notice, project.resourceConfigs
         .filter((r) => notice.origins.some((n) => r.origins.some((o) => isWithin(o, n))))
-        .map((r) => r.id));
+        .map((r) => r.key));
     }
 
     return result;
@@ -81,10 +85,16 @@ export const NoticeEvaluator = {
       .map((e) => e.id));
     const notApplied = new Set(result?.entries.filter((e) => e.status !== 'success').map((e) => e.id));
 
+    const failed = new Set(result?.entries.filter((e) => e.status === 'failed').map((e) => e.id));
+
     return project.noticeConfigs
       .filter((notice) => {
         const ids = resources.get(notice)!;
-        if (notice.stage !== NoticeStage.APPLY || !isAboutThisMachine(notice, ids) || ids.some((id) => notApplied.has(id))) {
+        if (notice.stage !== NoticeStage.APPLY || !isAboutThisMachine(notice, ids)) {
+          return false;
+        }
+
+        if (notice.dependsOn.length > 0 && ids.some((id) => notApplied.has(id))) {
           return false;
         }
 
@@ -95,7 +105,12 @@ export const NoticeEvaluator = {
         // A notice that isn't about any resource (ex: a template that only has notices) is shown when anything was applied
         return ids.length === 0 ? result !== undefined : ids.some((id) => changed.has(id));
       })
-      .map((n) => toNotice(n));
+      .map((n) => {
+        const left = resources.get(n)!.filter((id) => notApplied.has(id));
+        return left.length === 0
+          ? toNotice(n)
+          : { ...toNotice(n), incomplete: { failed: left.filter((id) => failed.has(id)), skipped: left.filter((id) => !failed.has(id)) } };
+      });
   },
 };
 

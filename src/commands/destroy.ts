@@ -6,6 +6,7 @@ import { BaseCommand, pathFlag } from '../common/base-command.js';
 import { fileArgument } from '../common/target-flags.js';
 import { loadRunValues, varFlag } from '../common/variable-flags.js';
 import { DestroyOrchestrator } from '../orchestrators/destroy.js';
+import { RunRecorder } from '../runs/last-run.js';
 
 /** The flags of `codify destroy` and `codify uninstall` */
 export const sharedDestroyFlags = {
@@ -60,6 +61,7 @@ For more information, visit: https://codifycli.com/docs/commands/destroy`;
       // Values of variables, and the document and approved secrets of runs started from the dashboard
       ...(await loadRunValues(flags)),
       command: 'destroy',
+      recorder: new RunRecorder(),
       rememberAnswers: true,
       offerDiagnosis: true,
       verbosityLevel: flags.debug || flags.verbose ? 3 : 0,

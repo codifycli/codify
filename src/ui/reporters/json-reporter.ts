@@ -24,6 +24,7 @@ export class JsonReporter implements Reporter {
       const resolvedFor = resolvedForOf(plan, r);
       return {
         ...r.raw,
+        ...(r.target && { target: r.target }),
         ...(requiredBy.length > 0 ? { requiredBy } : {}),
         ...(resolvedFor.length > 0 ? { resolvedFor } : {}),
       };
@@ -130,6 +131,7 @@ export class JsonReporter implements Reporter {
       success: !result.isPartialFailure(),
       entries: result.entries.map((e) => ({
         id: e.id,
+        ...(e.target && { target: e.target }),
         operation: e.operation,
         status: e.status,
         durationMs: e.durationMs,

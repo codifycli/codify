@@ -7,7 +7,9 @@
  *   "[oh-my-zsh] Would you like to update? [Y/n]" and waits for a key, so the shell never finishes. In `auto` mode it
  *   prints the update log. `DISABLE_AUTO_UPDATE=true` turns the check off, unless the rc file sets
  *   `zstyle ':omz:update' mode` itself (that setting wins over the variable).
+ *
+ * Unix only: on Windows commands run in PowerShell without a profile (`-NoProfile`), so nothing is added.
  */
-export const CODIFY_SHELL_ENV: Record<string, string> = {
+export const CODIFY_SHELL_ENV: Record<string, string> = process.platform === 'win32' ? {} : {
   DISABLE_AUTO_UPDATE: 'true',
 };

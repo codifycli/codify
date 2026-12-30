@@ -1,13 +1,14 @@
 // Port of @oclif/plugin-update (MIT, Copyright (c) 2018 Salesforce.com), see ./LICENSE.
 // Changes: fetch (with the HTTP(S)_PROXY support of src/utils/proxy.ts) instead of got and proxy-agent, our tar
-// extractor instead of tar-fs, chalk instead of ansis, no Windows support. The channel comes from the `channel` file
+// extractor instead of tar-fs, chalk instead of ansis, Windows through our own launcher (windows/launcher: a `current`
+// file instead of the symlink and the shell script). The channel comes from the `channel` file
 // only: the upstream npm dist-tags lookup always failed (the body was never parsed) and fell back to that file.
 
 import { Config, Interfaces, ux } from '@oclif/core';
 import { chalk } from '../ui/palette.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -45,10 +46,14 @@ export class Updater {
   readonly clientRoot: string;
   // The installation this process runs from: kept while pruning
   private readonly runningRoot: string;
+  // The launcher layout (windows/launcher). Kept here: refreshConfig replaces the config
+  private readonly windows: boolean;
 
   constructor(private config: Interfaces.Config) {
     this.clientRoot = config.scopedEnvVar('OCLIF_CLIENT_HOME') ?? path.join(config.dataDir, 'client');
-    this.clientBin = path.join(this.clientRoot, 'bin', config.bin);
+    this.windows = config.platform === 'win32';
+    // Windows: the launcher (windows/launcher), which reads the version to run from `current`
+    this.clientBin = path.join(this.clientRoot, 'bin', this.windows ? `${config.bin}.exe` : config.bin);
     this.runningRoot = config.root;
   }
 
@@ -72,7 +77,7 @@ export class Updater {
     await ensureClientDir(this.clientRoot);
     const dirOrFiles = await readdir(this.clientRoot);
     return dirOrFiles
-      .filter((dirOrFile) => dirOrFile !== 'bin' && dirOrFile !== 'current')
+      .filter((dirOrFile) => dirOrFile !== 'bin' && dirOrFile !== 'current' && VERSION_DIR.test(dirOrFile) && !PARTIAL_DOWNLOAD.test(dirOrFile) && !REMOVING.test(dirOrFile))
       .map((f) => path.join(this.clientRoot, f));
   }
 
@@ -146,6 +151,11 @@ export class Updater {
   }
 
   private async createBin(version: string): Promise<void> {
+    if (this.windows) {
+      await this.createWindowsBin(version);
+      return;
+    }
+
     const dst = this.clientBin;
     const { bin } = this.config;
     const binPathEnvVar = this.config.scopedEnvVarKey('BINPATH');
@@ -178,6 +188,25 @@ ${binPathEnvVar}="\$DIR/${bin}" ${redirectedEnvVar}=1 exec "$DIR/../${version}/b
     await rename(tmp, dst);
     await rm(path.join(this.clientRoot, 'current'), { force: true, recursive: true });
     await symlink(`./${version}`, path.join(this.clientRoot, 'current'));
+  }
+
+  /**
+   * Windows: the launcher never changes, only `current` (the version it runs) does. A new file renamed over it, so the
+   * launcher never reads half of it. Windows refuses the rename while another process has the file open (a launcher
+   * reading it, an antivirus scan): retried for a few seconds. The launcher comes with every version (bin\codify.exe):
+   * copied when the client has none yet.
+   */
+  private async createWindowsBin(version: string): Promise<void> {
+    await mkdir(path.dirname(this.clientBin), { recursive: true });
+    const current = path.join(this.clientRoot, 'current');
+    const tmp = `${current}.${process.pid}.tmp`;
+    await writeFile(tmp, version, 'utf8');
+    await retryLocked(() => rename(tmp, current));
+
+    const launcher = path.join(this.clientRoot, version, 'bin', `${this.config.bin}.exe`);
+    if (!existsSync(this.clientBin) && existsSync(launcher)) {
+      await copyFile(launcher, this.clientBin);
+    }
   }
 
   private async fetchVersionManifest(version: string, url: string): Promise<Manifest> {
@@ -221,12 +250,14 @@ ${binPathEnvVar}="\$DIR/${bin}" ${redirectedEnvVar}=1 exec "$DIR/../${version}/b
             return Date.now() - Number(entryStat.mtimeMs) > PARTIAL_MAX_AGE_MS;
           }
 
+          // Windows: what an earlier prune moved aside and couldn't finish removing
+          if (REMOVING.test(name)) {
+            return true;
+          }
+
           return VERSION_DIR.test(name) && !kept.has(name) && entryStat.isDirectory();
         })
-        .map(({ path: entry }) => {
-          debug('removing', entry);
-          return rm(entry, { force: true, recursive: true });
-        }));
+        .map(({ path: entry }) => removeVersion(entry, this.windows)));
     } catch (error) {
       ux.warn(error as Error);
     }
@@ -443,6 +474,61 @@ async function downloadAndExtract(output: string, manifest: Manifest, channel: s
 const VERSION_DIR = /^\d+\.\d+\.\d+(?:[-.][\w.-]+)?$/;
 // downloadAndExtract extracts to <version>.partial.<random>
 const PARTIAL_DOWNLOAD = /\.partial\.\d+$/;
+// Windows: removeVersion moves a version to <version>.removing.<random> before deleting it
+const REMOVING = /\.removing\.\d+$/;
+
+/** Windows refuses to delete or rename files a process has open: EBUSY, EPERM or EACCES */
+export function isLockedError(error: unknown): boolean {
+  return ['EACCES', 'EBUSY', 'EPERM'].includes((error as NodeJS.ErrnoException | undefined)?.code ?? '');
+}
+
+async function retryLocked(action: () => Promise<void>, attempts = 10, delayMs = 300): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await action();
+      return;
+    } catch (error) {
+      if (!isLockedError(error) || attempt >= attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
+/**
+ * Removes a version folder. On Windows a version still running (its node.exe, node-pty's .node files) can't be
+ * removed: it is renamed first, which fails as a whole while a file in it is in use, so a version is either removed or
+ * left complete (to go back to). What a rename moved aside but couldn't delete is removed by the next prune
+ * (pruneLeftovers runs once a day).
+ */
+export async function removeVersion(entry: string, windows: boolean): Promise<void> {
+  debug('removing', entry);
+  if (!windows) {
+    await rm(entry, { force: true, recursive: true });
+    return;
+  }
+
+  let target = entry;
+  if (!REMOVING.test(path.basename(entry))) {
+    target = `${entry}.removing.${Math.random().toString().split('.')[1].slice(0, 5)}`;
+    try {
+      await rename(entry, target);
+    } catch (error) {
+      if (isLockedError(error)) {
+        debug(`${entry} is in use, trying again with the next prune`);
+        return;
+      }
+
+      throw error;
+    }
+  }
+
+  try {
+    await rm(target, { force: true, maxRetries: 3, recursive: true });
+  } catch (error) {
+    if (!isLockedError(error)) throw error;
+    debug(`${target} is in use, removing the rest with the next prune`);
+  }
+}
 
 /** Orders version directories (2.1.0-beta.5-85e40ab) by their version. Unparseable names come first. */
 function compareVersionDirs(a: string, b: string): number {

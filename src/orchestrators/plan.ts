@@ -87,8 +87,11 @@ export class PlanOrchestrator {
 
     const plan = await PlanOrchestrator.plan(project, pluginManager, args.noProgress);
     plan.warnings = [
+      // Windows hosts: why the WSL distro isn't the default one
+      ...(project.wslDistro?.reason ? [project.wslDistro.reason] : []),
       ...PlanOrchestrator.templateNameClashWarnings(project),
       ...PlanOrchestrator.implicitVariablesWarning(project),
+      ...PlanOrchestrator.renamedParameterWarnings(project),
       ...templateMergeWarnings.map((w) => PlanOrchestrator.formatMergeWarning(w)),
       ...virtualWarnings,
     ];
@@ -121,6 +124,12 @@ export class PlanOrchestrator {
     );
   }
 
+  static renamedParameterWarnings(project: Project): string[] {
+    return project.resourceConfigs.flatMap((resource) => resource.renamedParameters.map(({ from, to }) =>
+      `${resource.id}: "${from}" is now called "${to}" (${from} says where a resource goes on Windows). Rename it in your config.`
+    ));
+  }
+
   static implicitVariablesWarning(project: Project): string[] {
     if (project.implicitVariables.length === 0) {
       return [];
@@ -137,7 +146,7 @@ export class PlanOrchestrator {
         continue;
       }
 
-      for (const parameter of plan.getResourcePlan(resource.id)?.parameters ?? []) {
+      for (const parameter of plan.getResourcePlan(resource.key)?.parameters ?? []) {
         if (resource.sensitiveParameterKeys.has(parameter.name)) {
           parameter.isSensitive = true;
         }

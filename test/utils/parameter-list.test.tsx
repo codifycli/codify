@@ -382,6 +382,13 @@ describe('ParameterList', () => {
     const values = ['ripgrep', 'ripgrep-all', 'ripsecrets', 'git', 'jq'];
     const suggest = vi.fn(async (_field: unknown, query: string) => values.filter((v) => v.startsWith(query)));
     const wait = () => new Promise((resolve) => setTimeout(resolve, 250));
+    // Suggestions are looked up after each keystroke: slower machines (Windows runners) need more than one wait
+    const until = async (check: () => boolean, timeoutMs = 5000) => {
+      const end = Date.now() + timeoutMs;
+      while (!check() && Date.now() < end) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
 
     it('shows suggestions for the item being typed and puts the marked one in the field with Tab', async () => {
       const { stdin, lastFrame, onSubmit } = await setup({ resources: homebrew, suggest });
@@ -449,7 +456,7 @@ describe('ParameterList', () => {
       expect(lineAfter(lastFrame()!, 'Formulae')).toContain('Looking up suggestions…');
       await wait();
       resolve(['ripgrep']);
-      await wait();
+      await until(() => (lineAfter(lastFrame()!, 'Formulae') ?? '').includes('ripgrep'));
       expect(lineAfter(lastFrame()!, 'Formulae')).toContain('ripgrep');
       expect(lastFrame()).not.toContain('Looking up suggestions…');
 
@@ -548,7 +555,7 @@ describe('ParameterList', () => {
         const { stdin, lastFrame } = await setup({ resources: directory, suggest: suggestPaths });
 
         await type(stdin, '~/pro');
-        await wait();
+        await until(() => (lineAfter(lastFrame()!, 'Directory') ?? '').includes('~/projects/'));
         expect(lineAfter(lastFrame()!, 'Directory')).toContain('~/projects/');
 
         await type(stdin, KEYS.tab);
@@ -668,7 +675,7 @@ describe('ParameterList', () => {
         const { stdin, lastFrame, onSubmit } = await setup({ resources: apps, suggest: async () => ['my-application'] });
 
         await type(stdin, 'my-app');
-        await wait();
+        await until(() => (lineAfter(lastFrame()!, 'Name') ?? '').includes('my-application'));
         expect(lineAfter(lastFrame()!, 'Name')).toContain('my-application');
         await type(stdin, KEYS.enter, KEYS.enter, KEYS.enter);
         expect(onSubmit).toHaveBeenCalledWith(['my-app', '']);
