@@ -11,6 +11,7 @@ import { killProcessTree } from '../utils/register-kill-listeners.js';
 import { spawnSafe } from '../utils/spawn.js';
 import { SudoUtils } from '../utils/sudo.js';
 import { RelayServer } from '../wsl/relay-server.js';
+import { useWindowsBrowser } from '../wsl/windows-browser.js';
 
 /**
  * The WSL side of Codify on a Windows host (docs/windows-support.md, section 2). The CLI on Windows starts it with
@@ -28,6 +29,8 @@ export default class Relay extends Command {
     // stdout is the protocol: anything printed by mistake goes to stderr, which the host shows as plugin stderr
     console.log = console.error;
     console.info = console.error;
+    // Logins of commands run here (gh auth login) open the Windows browser
+    useWindowsBrowser();
 
     const server = new RelayServer(process.stdin, process.stdout, {
       async readyInfo() {
