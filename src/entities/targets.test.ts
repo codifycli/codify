@@ -251,6 +251,20 @@ describe('Targets', () => {
       await expect(ok.project.validateOsAndDistro(DEFS)).resolves.toBeUndefined();
     });
 
+    it('leaves out resources that don\'t run on their target, with a warning, and keeps those named on the command line', async () => {
+      const { project } = await prepare(ResourceOs.WINDOWS, [{ type: 'winget', target: 'wsl' }, { type: 'nvm' }]);
+      const warnings = await project.removeUnsupportedResources(DEFS);
+      expect(keys(project)).not.toContain('wsl:winget');
+      expect(keys(project)).toContain('wsl:nvm');
+      expect(warnings).toEqual(['winget was skipped: winget doesn\'t run on Linux.']);
+      await expect(project.validateOsAndDistro(DEFS)).resolves.toBeUndefined();
+
+      const named = await prepare(ResourceOs.WINDOWS, [{ type: 'winget', target: 'wsl' }]);
+      named.project.resourceConfigs.find((r) => r.type === 'winget')!.namedOnCommandLine = true;
+      expect(await named.project.removeUnsupportedResources(DEFS)).toEqual([]);
+      await expect(named.project.validateOsAndDistro(DEFS)).rejects.toThrow(OperatingSystemNotSupportedError);
+    });
+
     it("skips distro checks for WSL resources until the distro's os-release is known", async () => {
       const { project } = await prepare(ResourceOs.WINDOWS, [
         { type: 'pyenv' },
