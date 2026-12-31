@@ -24,8 +24,8 @@ describe('TemplateUsage', () => {
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toMatch(/\/rest\/v1\/rpc\/record_template_event$/);
-    expect(JSON.parse(init.body as string)).toEqual({ p_template_id: 't-1', p_kind: 'apply_succeeded', p_surface: 'cli', p_version_id: 'v-1' });
+    expect(url).toMatch(/\/v1\/registry\/templates\/t-1\/events$/);
+    expect(JSON.parse(init.body as string)).toEqual({ kind: 'apply_succeeded', surface: 'cli', versionId: 'v-1' });
   });
 
   it('sends nothing when turned off or without templates', async () => {
