@@ -74,7 +74,7 @@ export class TemplateUsage {
             versionId: t.versionId ?? null,
           }),
           headers: {
-            ...(token ? { authorization: `Bearer ${token}` } : {}),
+            ...(token && { authorization: `Bearer ${token}` }),
             'content-type': 'application/json',
           },
           method: 'POST',
