@@ -7,7 +7,9 @@
  * Schemas come from @codifycli/schemas: bump it first when a schema changes. Default and example configs are in
  * ./core-resources.ts.
  *
- * Usage (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY from the environment or .env):
+ * The registry is in D1 (codify-infrastructure d1/registry), written through the Codify API with the template sync key.
+ *
+ * Usage (TEMPLATE_SYNC_API_KEY from the environment or .env; CODIFY_API_URL overrides the API):
  *   npm run upload:core-resources                 # stable resources
  *   npm run upload:core-resources -- --prerelease # beta resources
  *   npm run upload:core-resources -- --dry-run    # print the rows, upload nothing
@@ -44,7 +46,6 @@ const rows = CORE_RESOURCES.map((resource) => {
     // Same columns and encoding as default-plugin/scripts/deploy.ts
     resource: {
       type: resource.type,
-      prerelease,
       schema: JSON.stringify(schema),
       documentation_url: readme.url,
       // Registry pages (codifycli.com/resources and the dashboard) and the agent's search. No category: core blocks
@@ -63,7 +64,6 @@ const rows = CORE_RESOURCES.map((resource) => {
       .map(([name, property]) => ({
         name,
         type: parameterType(property),
-        prerelease,
         schema: property,
         is_sensitive: false,
       })),
@@ -75,55 +75,20 @@ if (dryRun) {
   process.exit(0);
 }
 
-const supabaseUrl = process.env.SUPABASE_URL;
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!supabaseUrl || !serviceRoleKey) {
-  throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set (environment or .env)');
+const apiUrl = process.env.CODIFY_API_URL || 'https://api.codifycli.com';
+const apiKey = process.env.TEMPLATE_SYNC_API_KEY;
+if (!apiKey) {
+  throw new Error('TEMPLATE_SYNC_API_KEY must be set (environment or .env, from codify-infrastructure/scripts/deploy-secrets)');
 }
 
-/** A request to Supabase's REST API (PostgREST). Throws on errors. */
-async function rest<T>(path: string, init: { body?: unknown; method?: string; prefer?: string } = {}): Promise<T> {
-  const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
-    method: init.method ?? 'GET',
-    headers: {
-      apikey: serviceRoleKey!,
-      Authorization: `Bearer ${serviceRoleKey}`,
-      'Content-Type': 'application/json',
-      ...(init.prefer ? { Prefer: init.prefer } : {}),
-    },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  });
-
-  if (!response.ok) {
-    throw new Error(`${init.method ?? 'GET'} ${path} failed (HTTP ${response.status}): ${await response.text()}`);
-  }
-
-  return response.json() as Promise<T>;
-}
-
-const upsert = <T>(table: string, onConflict: string, body: unknown) => rest<T>(
-  `${table}?on_conflict=${encodeURIComponent(onConflict)}`,
-  { method: 'POST', body, prefer: 'resolution=merge-duplicates,return=representation' },
-);
-
-const plugins = await rest<Array<{ id: string; name: string }>>(`registry_plugins?name=eq.${PLUGIN_NAME}&select=id,name`);
-if (plugins.length === 0) {
-  throw new Error(`The "${PLUGIN_NAME}" plugin is not in the registry. Deploy the default plugin first.`);
-}
-
-const { id: pluginId, name: pluginName } = plugins[0];
-
-for (const { resource, parameters } of rows) {
-  console.log(`Uploading core resource ${resource.type} (prerelease=${prerelease})`);
-  const [{ id: resourceId }] = await upsert<Array<{ id: string }>>('registry_resources', 'type,plugin_id,prerelease', {
-    ...resource,
-    plugin_id: pluginId,
-    plugin_name: pluginName,
-  });
-
-  if (parameters.length > 0) {
-    await upsert('registry_resource_parameters', 'name,resource_id,prerelease', parameters.map((p) => ({ ...p, resource_id: resourceId })));
-  }
+console.log(`Uploading core resources ${rows.map((r) => r.resource.type).join(', ')} (prerelease=${prerelease})`);
+const response = await fetch(`${apiUrl}/v1/registry/plugins/${PLUGIN_NAME}/resources?channel=${prerelease ? 'beta' : 'stable'}`, {
+  method: 'PUT',
+  headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ resources: rows.map(({ parameters, resource }) => ({ ...resource, parameters })) }),
+});
+if (!response.ok) {
+  throw new Error(`Uploading the core resources failed (HTTP ${response.status}): ${await response.text()}`);
 }
 
 console.log(`Uploaded ${rows.length} core resources: ${rows.map((r) => r.resource.type).join(', ')}`);

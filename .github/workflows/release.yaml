@@ -457,7 +457,7 @@ jobs:
       - run: npm ci
 
       - name: Load registry credentials
-        run: node .github/scripts/deploy-secrets.mjs env SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY 'REINDEX_API_KEY?'
+        run: node .github/scripts/deploy-secrets.mjs env TEMPLATE_SYNC_API_KEY 'REINDEX_API_KEY?'
 
       - name: Upload
         env:
