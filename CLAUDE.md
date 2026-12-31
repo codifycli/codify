@@ -190,6 +190,15 @@ its stdin (inside WSL, where the Windows parent isn't visible). `--detached` kee
 (cloud test machines, which also set `CODIFY_CLOUD_MACHINE=1` so `GET /capabilities` reports `cloud: true`). The routes are the same as `codify connect`, so every
 connection change lands in the desktop app with the CLI.
 
+## Cloud test machines (`codify cloud ssh`, `src/cloud/ssh.ts`)
+
+"Test in the cloud" on the dashboard runs a setup on a Fly.io Sprite (codify-infrastructure `cloud-tests/`,
+`workers/api/src/cloud-tests`). `codify cloud ssh <test id>` logs in as its `codify` user: it makes a key in
+`~/.codify/cloud-ssh` (ssh-keygen), asks `POST /v1/cloud-tests/:id/ssh-key` (login needed) for the machine's URL and a
+token for its `/ssh`, and runs the user's ssh with the hidden `codify cloud ssh-proxy <url>` as ProxyCommand (the same
+node and entry script; the token in `CODIFY_CLOUD_SSH_TOKEN`, never on a command line). The proxy carries the
+connection over the URL's websocket (undici's WebSocket, so `HTTPS_PROXY` applies) and prints nothing on stdout.
+
 ## Runs shown by the dashboard (`src/run/`)
 
 A page can show a run with its own UI instead of the terminal. It sends `nativeRun: 1` in the start request's body, for
