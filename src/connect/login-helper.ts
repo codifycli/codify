@@ -58,6 +58,33 @@ export class LoginHelper {
     return LoginHelper.load();
   }
 
+  /**
+   * Runs started from the dashboard send the token of the person signed in there (`accessToken` in the values file),
+   * so saved variables and secrets resolve even when this CLI isn't logged in (the desktop app never runs `codify
+   * login`), its login expired, or it is logged in as someone else. Kept in memory for this run only, never saved. A
+   * valid login of the same user is kept (it lasts longer). An invalid token is ignored.
+   */
+  static async useRunLogin(accessToken: string): Promise<LoginHelper> {
+    const current = await LoginHelper.load();
+
+    let credentials: Credentials;
+    try {
+      await LoginHelper.verifyProjectJWT(accessToken);
+      credentials = LoginHelper.decodeToken(accessToken);
+    } catch {
+      return current;
+    }
+
+    if (current.isLoggedIn && current.credentials?.userId === credentials.userId) {
+      return current;
+    }
+
+    current.isLoggedIn = true;
+    current.isExpired = false;
+    current.credentials = credentials;
+    return current;
+  }
+
   static get(): LoginHelper | undefined {
     return LoginHelper.instance;
   }

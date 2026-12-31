@@ -32,6 +32,9 @@ export const CAPABILITIES = {
   // The CLI resolves saved variables and secrets (${{ secrets.user.NAME }}) itself: the dashboard sends the raw config
   // with "documentId" and the secrets approved on the dashboard ("approvedSecrets"), never secret values.
   secrets: true,
+  // Runs take the dashboard user's token (`accessToken` in the body) for saved variables and secrets. Older CLIs log
+  // the body, so the dashboard only sends it when this is set.
+  runLogin: true,
   // POST /suggest { type, parameter, query, parameters } → { suggestions }: values from this machine for the editor
   suggestions: true,
   // POST /suggest { path, files? } → { suggestions }: folders (and files) that complete a path, listed by the CLI

@@ -20,6 +20,7 @@ import type { CommandRunner } from '../plugins/plugin-process.js';
 import { SudoUtils } from '../utils/sudo.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { NothingSelectedError, PluginError, prettyPrintError, ShellValidationError } from './errors.js';
+import { MissingParametersResolver } from './resolve-missing-parameters.js';
 
 /** --path, for the commands that read a codify file. `description` says what it is for that command. */
 export const pathFlag = (description = 'The codify file or folder to use, same as FILE.') => Flags.string({ char: 'p', description });
@@ -179,6 +180,11 @@ export abstract class BaseCommand extends Command {
     })
 
     await LoginHelper.load();
+    // Runs started from the dashboard: saved variables and secrets resolve as the person signed in there
+    const { accessToken } = await MissingParametersResolver.readValuesFile().catch(() => ({ accessToken: undefined }));
+    if (accessToken) {
+      await LoginHelper.useRunLogin(accessToken);
+    }
 
     RunStats.reset();
     telemetry.start(this.id ?? 'unknown', { outputMode: flags.output ?? (process.stdin.isTTY ? 'default' : 'plain') });
