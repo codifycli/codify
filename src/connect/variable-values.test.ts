@@ -55,6 +55,22 @@ describe('Variable values sent by the dashboard', () => {
   it('never logs the values', () => {
     expect(withoutVariableValues({ config: [1], variables: { token: 'secret' } })).toEqual({ config: [1], variables: ['token'] });
     expect(withoutVariableValues({ config: [1] })).toEqual({ config: [1] });
+    expect(withoutVariableValues({ config: [1], accessToken: 'a.b.c' })).toEqual({ config: [1], accessToken: '[hidden]' });
+  });
+
+  it('passes the token of the person signed in to the dashboard through the values file', async () => {
+    const accessToken = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1In0.c2ln';
+    expect(parseRunContext({ accessToken })).toEqual({ accessToken });
+    expect(parseRunContext({ accessToken: 'not a token' })).toEqual({});
+    expect(parseRunContext({ accessToken: 3 })).toEqual({});
+
+    const env = await commandEnv({ accessToken }, session);
+    process.env[PARAMETER_VALUES_FILE_ENV] = env[PARAMETER_VALUES_FILE_ENV];
+    try {
+      expect((await MissingParametersResolver.readValuesFile()).accessToken).toBe(accessToken);
+    } finally {
+      delete process.env[PARAMETER_VALUES_FILE_ENV];
+    }
   });
 
   it('passes the document being run and the secrets approved on the dashboard', async () => {

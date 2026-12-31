@@ -42,12 +42,15 @@ interface ValuesFile {
   // Sent by the dashboard (codify connect): the document being run and the saved secrets approved for this run
   documentId?: string;
   approvedSecrets?: string[];
+  // The token of the person signed in to the dashboard, used for this run when the CLI isn't logged in as them
+  accessToken?: string;
 }
 
 /** What the dashboard sends with a run (codify connect), besides the values */
 export interface RunContext {
   documentId?: string;
   approvedSecrets?: string[];
+  accessToken?: string;
 }
 
 /**
@@ -280,10 +283,11 @@ export const MissingParametersResolver = {
         variables: parsed?.variables ?? [],
         documentId: typeof parsed?.documentId === 'string' ? parsed.documentId : undefined,
         approvedSecrets: Array.isArray(parsed?.approvedSecrets) ? parsed.approvedSecrets.filter((s: unknown) => typeof s === 'string') : undefined,
+        accessToken: typeof parsed?.accessToken === 'string' ? parsed.accessToken : undefined,
       };
 
     const isObjectFormat = parsed !== null && typeof parsed === 'object'
-      && ['parameters', 'variables', 'documentId', 'approvedSecrets'].some((key) => key in parsed);
+      && ['parameters', 'variables', 'documentId', 'approvedSecrets', 'accessToken'].some((key) => key in parsed);
     const isValid = (Array.isArray(parsed) || isObjectFormat)
       && Array.isArray(file.parameters)
       && Array.isArray(file.variables)
