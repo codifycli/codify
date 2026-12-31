@@ -8,13 +8,14 @@ import { Project } from '../entities/project.js';
 import { ProcessName, SubProcessName, ctx } from '../events/context.js';
 import { NoticeEvaluator } from '../notices/notice-evaluator.js';
 import { PluginManager, ResourceDefinitionMap } from '../plugins/plugin-manager.js';
+import { displayPath } from '../templates/local-template.js';
 import { TemplateCommandApproval } from '../templates/template-command-approval.js';
 import { MergeWarning } from '../templates/template-resource-merger.js';
 import { Reporter } from '../ui/reporters/reporter.js';
 import { createStartupShellScriptsIfNotExists } from '../utils/file.js';
 import { RunStats } from '../telemetry/run-stats.js';
 import { ValidateOrchestrator } from './validate.js';
-import { CodifySourceType, type TargetKind } from '../parser/resolver.js';
+import { type CodifySource, CodifySourceType, type TargetKind } from '../parser/resolver.js';
 import type { BrowseKind } from '../browse/browser.js';
 import type { ResolvedVariable } from '../variables/variable-resolver.js';
 
@@ -46,12 +47,17 @@ export interface PlanArgs {
   offerBrowser?: boolean;
   // Open the browser right away (codify browse, codify install without arguments)
   browse?: { kinds: BrowseKind[]; query?: string };
+  // Where the config comes from, already resolved (the next round of an apply). Used instead of path, targets and browse.
+  source?: CodifySource;
 }
 
 export interface PlanOrchestratorResponse {
   plan: Plan,
   pluginManager: PluginManager;
   project: Project;
+  // What was asked while planning: forwarded to the next round of an apply so nothing is asked twice
+  resolvedParameters: ResolvedParameter[];
+  resolvedVariables: ResolvedVariable[];
 }
 
 export class PlanOrchestrator {
@@ -62,7 +68,7 @@ export class PlanOrchestrator {
       ...args,
       expandTemplates: true,
     }, reporter);
-    const { resourceDefinitions, pluginManager, project, templateMergeWarnings } = initializationResult;
+    const { resourceDefinitions, pluginManager, project, templateMergeWarnings, resolvedVariables } = initializationResult;
 
     await createStartupShellScriptsIfNotExists();
 
@@ -75,7 +81,7 @@ export class PlanOrchestrator {
     project.addRequiredResources(resourceDefinitions);
 
     // Prompt for missing required values and dashboard placeholders. Must happen before validation.
-    await MissingParametersResolver.run(initializationResult, reporter, args.presetParameterValues);
+    const resolvedParameters = await MissingParametersResolver.run(initializationResult, reporter, args.presetParameterValues);
 
     // Ex: node becomes nvm with Node 22 added, or nothing when Node 22 is installed. Adds the required resources of
     // what they resolve to.
@@ -95,6 +101,7 @@ export class PlanOrchestrator {
       ...(project.wslDistro?.reason ? [project.wslDistro.reason] : []),
       ...PlanOrchestrator.templateNameClashWarnings(project),
       ...PlanOrchestrator.implicitVariablesWarning(project),
+      ...PlanOrchestrator.deferredTemplateWarnings(project),
       ...PlanOrchestrator.renamedParameterWarnings(project),
       ...templateMergeWarnings.map((w) => PlanOrchestrator.formatMergeWarning(w)),
       ...virtualWarnings,
@@ -115,6 +122,8 @@ export class PlanOrchestrator {
       plan,
       pluginManager,
       project,
+      resolvedParameters,
+      resolvedVariables,
     };
   }
 
@@ -127,6 +136,14 @@ export class PlanOrchestrator {
     return project.source.templateNameClashes.map((name) =>
       `"${name}" is both a resource type and a template. Using the resource. Pass --template to use the template instead (ex: codify install --template ${name}).`
     );
+  }
+
+  /** Local includes whose file doesn't exist yet: `codify apply` plans them in another round, after these changes */
+  static deferredTemplateWarnings(project: Project): string[] {
+    return project.deferredTemplates.map(({ path, source }) => {
+      const where = displayPath(path);
+      return `${source}: there is no codify file at ${where} yet. It is planned after these changes are applied (ex: once the repository that holds it is cloned).`;
+    });
   }
 
   static renamedParameterWarnings(project: Project): string[] {

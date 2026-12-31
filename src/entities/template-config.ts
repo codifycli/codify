@@ -13,7 +13,7 @@ import { ConfigBlock, ConfigType } from './config.js';
  * {
  *   "type": "template",
  *   "name?": "optional-name",
- *   "source": "nvm" | "@profile/nvm" | "<dashboard document uuid>",
+ *   "source": "nvm" | "@profile/nvm" | "<dashboard document uuid>" | "./api/codify.jsonc" | "~/code/app",
  *   "version?": "1.0.0",
  *   "dependsOn?": [],
  *   "os?": [],
@@ -51,6 +51,9 @@ export class TemplateConfig implements ConfigBlock {
   // Names of the resolvedVariables whose value comes from a secret or a sensitive variable
   resolvedSensitiveVariables?: Set<string>;
   sourceMapKey?: string;
+  // A local source (./api, ~/code/app/codify.jsonc): the absolute path of the codify file. Set by the TemplateExpander
+  // once the file is found.
+  localFile?: string;
 
   constructor(config: SchemaTemplateConfig, sourceMapKey?: string) {
     this.raw = config;
@@ -73,6 +76,10 @@ export class TemplateConfig implements ConfigBlock {
 
   /** Identifies the template contents (not the declaration). Used to detect cycles and repeated inclusions. */
   get sourceKey(): string {
+    if (this.localFile) {
+      return `file:${this.localFile}`;
+    }
+
     return this.version ? `${this.source}@${this.version}` : this.source;
   }
 }

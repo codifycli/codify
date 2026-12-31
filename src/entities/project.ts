@@ -1,3 +1,4 @@
+import type { DeferredTemplate } from '../templates/local-template.js';
 import { LinuxDistro, OS, PlanRequestData, type ResourceDefinition, ResourceOperation, ResourceOs, type ResourceTarget, ValidateResponseData } from '@codifycli/schemas';
 import * as os from 'node:os'
 
@@ -69,6 +70,9 @@ export class Project {
   removedResourceIds = new Set<string>();
   // Qualified names of the variables that are referenced (${{ name }}) but not declared. Shown as a warning.
   implicitVariables: string[] = [];
+  // Local includes (./api/codify.jsonc) whose file doesn't exist yet, ex: in a repository this apply clones. The apply
+  // plans them in another round once the file is there. Set by the TemplateExpander.
+  deferredTemplates: DeferredTemplate[] = [];
   templatesExpanded = false;
   // Ids of every template declaration (including nested ones). Set by the TemplateExpander.
   templateIds = new Set<string>();
