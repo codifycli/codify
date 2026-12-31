@@ -66,6 +66,8 @@ export interface InitializeArgs {
   // --auto-approve-all: approves template commands and saved secrets
   autoApproveTemplateCommands?: boolean;
   autoApproveAll?: boolean;
+  // Where the config comes from, already resolved (the next round of an apply). Used instead of path, targets and browse.
+  source?: CodifySource;
 }
 
 export interface InitializationResult {
@@ -224,6 +226,10 @@ export class PluginInitOrchestrator {
     reporter: Reporter,
     getResourceDefinitions: () => Promise<ResourceDefinitionMap>,
   ): Promise<CodifySource | null> {
+    if (args.source) {
+      return args.source;
+    }
+
     if (args.browse) {
       const source = await CodifyResolver.browse({ getResourceDefinitions, kinds: args.browse.kinds, reporter }, { query: args.browse.query });
       if (!source) {

@@ -1,4 +1,7 @@
 import { ResourceOs } from '@codifycli/schemas';
+import * as fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DashboardApiClient } from '../api/dashboard/index.js';
@@ -219,7 +222,7 @@ describe('TemplateExpander', () => {
 
   it('validates template declarations', async () => {
     await expect(CodifyParser.parseJson([{ type: 'template' }] as never)).rejects.toThrow(/invalid template config/);
-    await expect(CodifyParser.parseJson([{ type: 'template', source: './local/codify.jsonc' }] as never)).rejects.toThrow(/invalid template config/);
+    await expect(CodifyParser.parseJson([{ type: 'template', source: 'https://example.com/codify.jsonc' }] as never)).rejects.toThrow(/invalid template config/);
   });
 
   it('keeps the resources of projects without templates', async () => {
@@ -533,5 +536,105 @@ describe('ApiTemplateLoader', () => {
   it('does not accept versions for dashboard documents', async () => {
     await expect(new ApiTemplateLoader().load(new TemplateConfig({ type: 'template', source: '2c8a3c38-5c0a-4a52-9a4c-3d3f4c0d1a11', version: '1.0.0' })))
       .rejects.toThrow(/don't have versions/);
+  });
+});
+
+describe('TemplateExpander: codify files on this machine', () => {
+  let dir: string;
+
+  async function write(file: string, contents: string): Promise<string> {
+    const full = path.join(dir, file);
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    await fs.writeFile(full, contents);
+    return full;
+  }
+
+  async function expandFile(file: string, templates: Record<string, string> = {}, variables?: VariableResolver): Promise<Project> {
+    const project = await CodifyParser.parse(file);
+    await new TemplateExpander(fakeLoader(templates)).expand(project, variables);
+    return project;
+  }
+
+  afterEach(async () => {
+    if (dir) await fs.rm(dir, { force: true, recursive: true });
+  });
+
+  async function setup(): Promise<void> {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'codify-local-include-'));
+  }
+
+  it('includes a codify file relative to the including file, and the codify file of a folder', async () => {
+    await setup();
+    const main = await write('main/codify.jsonc', `[
+      { "type": "alpha" },
+      { "type": "template", "source": "../repos/api/codify.jsonc" },
+      { "type": "template", "source": "../repos/web" },
+    ]`);
+    // Relative to the api file, not to main
+    await write('repos/api/codify.jsonc', '[{ "type": "beta" }, { "type": "template", "source": "../shared.codify.json" }]');
+    await write('repos/shared.codify.json', '[{ "type": "gamma" }]');
+    await write('repos/web/codify.yaml', '- type: delta\n');
+
+    const project = await expandFile(main);
+
+    expect(project.resourceConfigs.map((r) => r.id)).toEqual(['alpha', 'beta', 'gamma', 'delta']);
+    expect(origins(project, 'gamma')).toEqual(['../repos/api/codify.jsonc > ../shared.codify.json']);
+    expect(project.deferredTemplates).toEqual([]);
+  });
+
+  it('defers a local file that does not exist yet and expands the rest', async () => {
+    await setup();
+    const main = await write('codify.jsonc', `[
+      { "type": "alpha" },
+      { "type": "template", "source": "./repo/codify.jsonc", "exclude": ["beta"] },
+      { "type": "template", "source": "./empty" },
+    ]`);
+    await fs.mkdir(path.join(dir, 'empty'));
+
+    const project = await expandFile(main);
+
+    expect(project.resourceConfigs.map((r) => r.id)).toEqual(['alpha']);
+    expect(project.deferredTemplates).toEqual([
+      { source: './repo/codify.jsonc', path: path.join(dir, 'repo', 'codify.jsonc') },
+      { source: './empty', path: path.join(dir, 'empty') },
+    ]);
+  });
+
+  it('scopes the variables of a local file by its folder name', async () => {
+    await setup();
+    const main = await write('codify.jsonc', '[{ "type": "template", "source": "./api" }]');
+    await write('api/codify.jsonc', `[
+      { "type": "variable", "name": "port", "valueType": "number" },
+      { "type": "alpha", "port": "\${{ port }}" },
+    ]`);
+
+    const project = await expandFile(main, {}, new VariableResolver(undefined, [{ name: 'port', scope: ['api'], value: 8080 }]));
+
+    expect(project.findSpecific('alpha')!.parameters).toMatchObject({ port: 8080 });
+  });
+
+  it('does not let registry templates include files of this machine', async () => {
+    await setup();
+    const main = await write('codify.jsonc', '[{ "type": "template", "source": "@someone/sneaky" }]');
+
+    await expect(expandFile(main, { '@someone/sneaky': '[{ "type": "template", "source": "~/.ssh" }]' }))
+      .rejects.toThrow(/Only codify files on this machine can include other local files/);
+  });
+
+  it('refuses a version on a local file', async () => {
+    await setup();
+    const main = await write('codify.jsonc', '[{ "type": "template", "source": "./api", "version": "1.0.0" }]');
+
+    await expect(expandFile(main)).rejects.toThrow(/Local files don't have versions/);
+  });
+
+  it('adds nothing when a local file includes the project file', async () => {
+    await setup();
+    const main = await write('codify.jsonc', '[{ "type": "alpha" }, { "type": "template", "source": "./api" }]');
+    await write('api/codify.jsonc', '[{ "type": "beta" }, { "type": "template", "source": "../codify.jsonc" }]');
+
+    const project = await expandFile(main);
+
+    expect(project.resourceConfigs.map((r) => r.id)).toEqual(['alpha', 'beta']);
   });
 });
