@@ -47,7 +47,7 @@ export interface ChatAppProps {
  * on template blocks, @codifycli/schemas 2.4; `documents`: the scan_project and *_document tools; `target` on resources and
  * templates, Windows hosts with WSL, 2.7).
  */
-export const AGENT_FEATURES = ['template-exclude', 'documents', 'targets'];
+export const AGENT_FEATURES = ['template-exclude', 'documents', 'targets', 'document-edits'];
 
 // The server owns tool schemas and descriptions (they're registered as client tools on the agent); the CLI only
 // executes them. A permissive schema keeps the AI SDK from rejecting arguments the server already validated.

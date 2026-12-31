@@ -60,6 +60,8 @@ interface DocumentTarget {
 
 export interface SaveDocumentArgs extends DocumentTarget {
   config?: string;
+  /** Changes to the text the agent last read, instead of the whole config (the `document-edits` feature) */
+  edits?: Array<{ find: string; replace: string }>;
   env_files?: Array<{ path: string; secret: string }>;
   name?: string;
   summary?: string;
@@ -117,6 +119,7 @@ export class DocumentTools {
       }
     }
 
+    if (args.edits?.length) args = await this.withEdits(args);
     if (args.path) return this.saveFile(args, args.path);
     return args.document_id ? this.updateDocument(args) : this.createDocument(args);
   }
@@ -273,6 +276,22 @@ export class DocumentTools {
     };
   }
 
+  /** Turns `edits` into the whole config, applied to the text the agent last read. The save checks it is still current. */
+  private async withEdits(args: SaveDocumentArgs): Promise<SaveDocumentArgs> {
+    if (args.config !== undefined) throw new Error('Pass config or edits, not both.');
+    if (!args.document_id && !args.path) throw new Error('Edits change an existing document: pass its document_id or path. A new one needs the whole config.');
+    for (const { find, replace } of args.edits!) {
+      if (HIDDEN_CHARACTERS.test(find) || HIDDEN_CHARACTERS.test(replace)) {
+        throw new Error('The edits contain control characters. Write them as escapes (\\u001b) or leave them out.');
+      }
+    }
+
+    const key = args.path ? await resolveCodifyFile(args.path) : args.document_id!;
+    const seen = this.lastSeen.get(key);
+    if (seen === undefined) throw new Error('Read it with read_document first, then pass edits to its text.');
+    return { ...args, config: applyEdits(seen, args.edits!), edits: undefined };
+  }
+
   private async fetchDocument(id: string | undefined) {
     requireLogin();
     if (!isUuid(id)) throw new Error('Pass the document_id from list_documents (a uuid), or the path of a codify file.');
@@ -286,6 +305,30 @@ export class DocumentTools {
     if (seen === undefined) throw new Error('Read it with read_document first, then pass the whole edited config.');
     if (seen !== current) throw new Error('It was changed since you read it. Read it again with read_document and redo your edit on the new text.');
   }
+}
+
+/** Applies the edits in order. Each `find` must appear exactly once in the text it is applied to. */
+export function applyEdits(text: string, edits: Array<{ find: string; replace: string }>): string {
+  let result = text;
+  for (const [index, { find, replace }] of edits.entries()) {
+    const label = `Edit ${index + 1}`;
+    if (typeof find !== 'string' || typeof replace !== 'string' || !find) {
+      throw new Error(`${label}: pass a non-empty "find" and a "replace" (empty to delete).`);
+    }
+
+    const first = result.indexOf(find);
+    if (first === -1) {
+      throw new Error(`${label}: "find" isn't in the text you read. Copy it exactly, whitespace and comments included (after the edits before it).`);
+    }
+
+    if (result.includes(find, first + 1)) {
+      throw new Error(`${label}: "find" appears more than once. Add surrounding lines so it matches only one place.`);
+    }
+
+    result = result.slice(0, first) + replace + result.slice(first + find.length);
+  }
+
+  return result;
 }
 
 function requireLogin(): void {
