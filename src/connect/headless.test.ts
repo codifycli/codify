@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 
-import { exitWithParent, headlessSecret, listenHeadless, writeEvent } from './headless.js';
+import { exitWithParent, headlessSecret, isCloudMachine, listenHeadless, writeEvent } from './headless.js';
 
 describe('codify connect --headless', () => {
   it('reads the secret from the environment and refuses short ones', () => {
@@ -41,5 +41,18 @@ describe('codify connect --headless', () => {
     expect(exit).toHaveBeenCalled();
     stop();
     vi.useRealTimers();
+  });
+
+  it('keeps running when detached, even if stdin ends', () => {
+    const exit = vi.fn();
+    const stop = exitWithParent({ detached: true, port: 0 }, exit);
+    process.stdin.emit('end');
+    expect(exit).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('knows a cloud test machine from its environment', () => {
+    expect(isCloudMachine({ CODIFY_CLOUD_MACHINE: '1' })).toBe(true);
+    expect(isCloudMachine({})).toBe(false);
   });
 });

@@ -9,6 +9,11 @@ export interface HeadlessOptions {
   port: number;
   /** Exit when this process exits (the desktop app). Not set inside WSL, where the parent isn't visible. */
   parentPid?: number;
+  /**
+   * Keep running when stdin closes and without a parent: the server is the machine's own service (a cloud test
+   * machine runs it under its service manager, whose stdin is closed).
+   */
+  detached?: boolean;
 }
 
 /** Where the secret comes from in headless mode: never the command line, which other users can read. */
@@ -47,7 +52,11 @@ export async function listenHeadless(server: Server, port: number): Promise<numb
  * Exits when the program that started the server goes away: its process ends (`parentPid`) or it closes our stdin
  * (works inside WSL too, where the Windows parent isn't visible).
  */
-export function exitWithParent({ parentPid }: HeadlessOptions, exit: () => void = () => process.exit(0)): () => void {
+export function exitWithParent({ detached, parentPid }: HeadlessOptions, exit: () => void = () => process.exit(0)): () => void {
+  if (detached) {
+    return () => {};
+  }
+
   const timer = parentPid ? setInterval(() => {
     try {
       process.kill(parentPid, 0);
@@ -66,6 +75,14 @@ export function exitWithParent({ parentPid }: HeadlessOptions, exit: () => void 
     process.stdin.off('end', onEnd);
     process.stdin.pause();
   };
+}
+
+/** Set on cloud test machines (the dashboard's "Test in the cloud"), so the dashboard hides what only makes sense on
+ * the user's own computer. */
+export const CLOUD_MACHINE_ENV = 'CODIFY_CLOUD_MACHINE';
+
+export function isCloudMachine(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env[CLOUD_MACHINE_ENV] === '1';
 }
 
 export const DEFAULT_PORT = config.connectServerPort;

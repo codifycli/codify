@@ -34,6 +34,7 @@ const HelpOrganization = {
     'logout',
     'edit',
     'connect',
+    'cloud ssh',
   ],
   [HelpSection.GENERAL]: [
     'settings',

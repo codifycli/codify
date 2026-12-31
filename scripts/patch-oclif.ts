@@ -77,7 +77,11 @@ const PATCH = `  # CODIFY_PATCH_START — do not remove this marker
   fi
   if [ "\\$_first_arg" = "--version" ] || [ "\\$_first_arg" = "-v" ] || [ "\\$_first_arg" = "version" ]; then
     _version_file="\\$DIR/../dist/static/version.txt"
-    if [ -f "\\$_version_file" ]; then cat "\\$_version_file"; exit 0; fi
+    if [ -f "\\$_version_file" ]; then
+      _os=\\$(uname -s | tr '[:upper:]' '[:lower:]'); _arch=\\$(uname -m)
+      case "\\$_arch" in x86_64|amd64) _arch=x64 ;; aarch64|arm64) _arch=arm64 ;; esac
+      sed "s/@PLATFORM@/\\$_os-\\$_arch/" "\\$_version_file"; exit 0
+    fi
   fi
   _cmd="\\$_first_arg"
   if [ "\\$_cmd" = "apply" ] || [ "\\$_cmd" = "destroy" ] || [ "\\$_cmd" = "plan" ] || [ "\\$_cmd" = "login" ] || [ "\\$_cmd" = "logout" ] || [ "\\$_cmd" = "import" ] || [ "\\$_cmd" = "refresh" ] || [ "\\$_cmd" = "init" ] || [ "\\$_cmd" = "validate" ] || [ "\\$_cmd" = "test" ] || [ "\\$_cmd" = "edit" ] || [ "\\$_cmd" = "connect" ]; then
