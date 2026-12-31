@@ -66,6 +66,10 @@ export class PlanOrchestrator {
 
     await createStartupShellScriptsIfNotExists();
 
+    // Ex: a macOS app in a setup tested on Linux: left out with a warning, the rest is planned. Before the required
+    // resources are added and values are asked, so nothing is added or asked for it
+    const unsupportedWarnings = await project.removeUnsupportedResources(resourceDefinitions);
+
     // Ex: homebrew for resources installed with brew, xcode-tools for resources that need git or a compiler on macOS.
     // Added first so they are prompted for and validated like the resources of the config.
     project.addRequiredResources(resourceDefinitions);
@@ -94,6 +98,7 @@ export class PlanOrchestrator {
       ...PlanOrchestrator.renamedParameterWarnings(project),
       ...templateMergeWarnings.map((w) => PlanOrchestrator.formatMergeWarning(w)),
       ...virtualWarnings,
+      ...unsupportedWarnings,
     ];
     plan.notices = planNotices;
     PlanOrchestrator.markSensitiveVariables(plan, project);

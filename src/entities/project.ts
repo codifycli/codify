@@ -51,6 +51,8 @@ export interface VirtualResolution {
   satisfied: Array<{ item: string; by: string }>;
 }
 
+const OS_NAMES: Partial<Record<string, string>> = {[OS.Darwin]: 'macOS', [OS.Linux]: 'Linux', [OS.Windows]: 'Windows'};
+
 export class Project {
   projectConfig: ProjectConfig | null;
   resourceConfigs: ResourceConfig[];
@@ -479,8 +481,44 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
   }
 
   async validateOsAndDistro(resourceDefinitions: ResourceDefinitionMap) {
+    const {os: osInvalid, distro: distroInvalid} = await this.unsupportedResources(resourceDefinitions);
+    if (osInvalid.length > 0) {
+      throw new OperatingSystemNotSupportedError(osInvalid, this.sourceMaps);
+    }
+
+    if (distroInvalid.length > 0) {
+      throw new LinuxDistroNotSupportedError(distroInvalid, this.sourceMaps);
+    }
+  }
+
+  /**
+   * Leaves out the resources whose type doesn't run on this OS or Linux distribution (a setup made on a Mac, tested on
+   * Linux), so the rest is still planned. Returns a warning for each. Resources named on the command line
+   * (`codify install X`) are kept: validation then says that X doesn't run here.
+   */
+  async removeUnsupportedResources(resourceDefinitions: ResourceDefinitionMap): Promise<string[]> {
+    const {os: osInvalid, distro: distroInvalid} = await this.unsupportedResources(resourceDefinitions);
+    const skipped = [...osInvalid, ...distroInvalid].filter((c) => !c.namedOnCommandLine);
+    if (skipped.length === 0) {
+      return [];
+    }
+
+    const before = new Set(this.resourceConfigs.map((r) => r.id));
+    const removed = new Set(skipped);
+    this.resourceConfigs = this.resourceConfigs.filter((r) => !removed.has(r));
+    this.pruneDependsOnForRemovedResources(before);
+
+    const where = (c: ResourceConfig) => {
+      const target = c.target ? targetNodeOs(c.target) : os.type() as OS;
+      return distroInvalid.includes(c) ? 'this Linux distribution' : OS_NAMES[target] ?? target;
+    };
+
+    return skipped.map((c) => `${c.id} was skipped: ${c.type} doesn't run on ${where(c)}.`);
+  }
+
+  private async unsupportedResources(resourceDefinitions: ResourceDefinitionMap): Promise<{os: ResourceConfig[]; distro: ResourceConfig[]}> {
     // Resources with a target (Windows hosts) are checked against the OS of their target: a WSL resource runs on Linux
-    const invalidConfigs = this.resourceConfigs.filter((c) => {
+    const osInvalid = this.resourceConfigs.filter((c) => {
       const operatingSystems = resourceDefinitions.get(c.type)?.operatingSystems;
       if (!operatingSystems) {
         return false;
@@ -489,32 +527,23 @@ ${JSON.stringify(projectConfigs, null, 2)}`);
       return !operatingSystems.includes(c.target ? targetNodeOs(c.target) : os.type() as OS);
     });
 
-    if (invalidConfigs.length > 0) {
-      throw new OperatingSystemNotSupportedError(invalidConfigs, this.sourceMaps);
-    }
-
     if (Host.isWindows()) {
-      const distroInvalidConfigs = await this.unsupportedInTargetDistro(resourceDefinitions);
-      if (distroInvalidConfigs.length > 0) {
-        throw new LinuxDistroNotSupportedError(distroInvalidConfigs, this.sourceMaps);
-      }
-
-      return;
+      const distro = (await this.unsupportedInTargetDistro(resourceDefinitions)).filter((c) => !osInvalid.includes(c));
+      return {os: osInvalid, distro};
     }
 
     if (os.type() === OS.Linux) {
       // A distribution Codify can't read isn't checked: the plan finds what doesn't work
       const currentDistro = await OsUtils.getOsRelease();
-      const distroInvalidConfigs = this.resourceConfigs.filter((c) => {
+      const distro = this.resourceConfigs.filter((c) => {
         const distros = resourceDefinitions.get(c.type)?.linuxDistros;
         // Families (debian-based, rpm-based, arch-based) and ID_LIKE included
-        return !OsUtils.supportsDistro(distros, currentDistro);
+        return !osInvalid.includes(c) && !OsUtils.supportsDistro(distros, currentDistro);
       });
-
-      if (distroInvalidConfigs.length > 0) {
-        throw new LinuxDistroNotSupportedError(distroInvalidConfigs, this.sourceMaps);
-      }
+      return {os: osInvalid, distro};
     }
+
+    return {os: osInvalid, distro: []};
   }
 
   removeResourcesUsingOsFilter() {
