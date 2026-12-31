@@ -99,6 +99,27 @@ describe('document tools', () => {
     expect(asked[0].preview!.lines.filter((l) => l.kind !== 'context').map((l) => l.text.trim())).toEqual(['{ "type": "nvm" }', '{ "type": "fnm" }']);
   });
 
+  it('applies find/replace edits to the text it read', async () => {
+    await expect(tools.save({ document_id: ID, edits: [{ find: 'nvm', replace: 'fnm' }] })).rejects.toThrow('Read it with read_document first');
+
+    await tools.read({ document_id: ID });
+    await expect(tools.save({ document_id: ID, edits: [{ find: 'pyenv', replace: 'fnm' }] })).rejects.toThrow('isn\'t in the text you read');
+    await expect(tools.save({ document_id: ID, edits: [{ find: '"', replace: '\'' }] })).rejects.toThrow('more than once');
+    await expect(tools.save({ document_id: ID, edits: [{ find: 'nvm', replace: 'fnm' }], config: TEXT })).rejects.toThrow('not both');
+
+    expect(await tools.save({ document_id: ID, edits: [{ find: 'nvm', replace: 'fnm' }, { find: '  // my tools\n', replace: '' }] }))
+      .toMatchObject({ status: 'updated' });
+    expect(api.updateDocument).toHaveBeenCalledWith(ID, { name: undefined, text: '[\n  { "type": "fnm" }\n]\n' });
+  });
+
+  it('applies edits to a codify file it read', async () => {
+    const file = path.join(dir, 'codify.jsonc');
+    await fs.writeFile(file, TEXT);
+    await tools.read({ path: file });
+    expect(await tools.save({ path: file, edits: [{ find: 'nvm', replace: 'fnm' }] })).toMatchObject({ status: 'updated' });
+    expect(await fs.readFile(file, 'utf8')).toBe(TEXT.replace('nvm', 'fnm'));
+  });
+
   it('does not overwrite an edit made before or during the question', async () => {
     await tools.read({ document_id: ID });
     state.document.text = '[{ "type": "pyenv" }]';
