@@ -24,7 +24,8 @@ function isSet(name: string): boolean {
  * Registry templates applied in this run, and the apply results sent back to the registry. The counts power the
  * Marketplace ranking, the "applies succeed" rate and "Verified apply" on reviews.
  *
- * Only the template, its version and the result are sent (with the user's login when logged in, so they can review
+ * Sent to the Codify API (POST /v1/registry/templates/:id/events), which records them in the registry. Only the
+ * template, its version and the result are sent (with the user's login when logged in, so they can review
  * the template). Nothing about the machine or the config. Turned off with DO_NOT_TRACK=1 or
  * CODIFY_DISABLE_TEMPLATE_STATS=1 or the Template stats setting. Dashboard documents used as templates are never reported.
  */
@@ -66,16 +67,14 @@ export class TemplateUsage {
 
     try {
       await Promise.all(templates.map(async (t) => {
-        const response = await this.fetchImpl(`${config.supabaseUrl}/rest/v1/rpc/record_template_event`, {
+        const response = await this.fetchImpl(`${config.apiUrl}/v1/registry/templates/${encodeURIComponent(t.id)}/events`, {
           body: JSON.stringify({
-            p_kind: kind,
-            p_surface: 'cli',
-            p_template_id: t.id,
-            p_version_id: t.versionId ?? null,
+            kind,
+            surface: 'cli',
+            versionId: t.versionId ?? null,
           }),
           headers: {
-            apikey: config.supabasePublishableKey,
-            authorization: `Bearer ${token ?? config.supabasePublishableKey}`,
+            ...(token && { authorization: `Bearer ${token}` }),
             'content-type': 'application/json',
           },
           method: 'POST',
