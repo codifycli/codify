@@ -186,7 +186,8 @@ The desktop app runs the connect server instead of keeping its own copy: `codify
 no takeover of a port in use (`src/connect/headless.ts`). Once listening it prints `{"event":"ready","port":...}` on its
 own line on stdout (`--port 0` picks a free port), or `{"event":"error","message":...}` and exits 1. Other stdout lines
 can come before it, so read lines until one parses with an `event`. It exits when the parent process exits or closes
-its stdin (inside WSL, where the Windows parent isn't visible). The routes are the same as `codify connect`, so every
+its stdin (inside WSL, where the Windows parent isn't visible). `--detached` keeps it running without a parent, for a service manager
+(cloud test machines, which also set `CODIFY_CLOUD_MACHINE=1` so `GET /capabilities` reports `cloud: true`). The routes are the same as `codify connect`, so every
 connection change lands in the desktop app with the CLI.
 
 ## Runs shown by the dashboard (`src/run/`)

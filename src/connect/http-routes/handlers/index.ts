@@ -1,6 +1,7 @@
 import { Router } from '../../http-app.js';
 
 import { VERSION } from '../../../config.js';
+import { isCloudMachine } from '../../headless.js';
 import { NATIVE_RUNS } from '../../run-server.js';
 import { SocketServer } from '../../socket-server.js';
 
@@ -47,6 +48,10 @@ export function machineOs(): 'linux' | 'macOS' | 'windows' {
   return process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'windows' : 'linux';
 }
 
-router.get('/capabilities', (_req, res) => res.status(200).json({ version: VERSION, ...CAPABILITIES, os: machineOs() }));
+router.get('/capabilities', (_req, res) => res.status(200).json({
+  version: VERSION, ...CAPABILITIES, os: machineOs(),
+  // A cloud test machine: the dashboard leaves out what runs on the user's own computer (the local test VM)
+  ...(isCloudMachine() ? { cloud: true } : {}),
+}));
 
 export default router;

@@ -66,7 +66,8 @@ const helpOutput = execSync(`${devCli} --help`, {
 }).toString();
 const versionOutput = execSync(`${devCli} --version`, { shell }).toString().trim();
 await fs.writeFile('./.build/dist/static/help.txt', helpOutput, 'utf8');
-await fs.writeFile('./.build/dist/static/version.txt', versionOutput + '\n', 'utf8');
+// The platform part (darwin-arm64) is the build machine's: the launcher fills in its own (scripts/patch-oclif.ts)
+await fs.writeFile('./.build/dist/static/version.txt', versionOutput.replace(/ \S+-\S+ node-/, ' @PLATFORM@ node-') + '\n', 'utf8');
 
 const commandFiles = await fs.readdir('./src/commands');
 const commands = commandFiles

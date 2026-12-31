@@ -22,6 +22,12 @@ For more information, visit: https://codifycli.com/docs/commands/connect`;
       hidden: true,
       min: 0,
     }),
+    detached: Flags.boolean({
+      description: 'With --headless, keep running when stdin closes, for a service manager (cloud test machines).',
+      dependsOn: ['headless'],
+      exclusive: ['parent-pid'],
+      hidden: true,
+    }),
     'parent-pid': Flags.integer({
       description: 'With --headless, exit when this process exits. Closing stdin also stops the server.',
       dependsOn: ['headless'],
@@ -38,7 +44,7 @@ For more information, visit: https://codifycli.com/docs/commands/connect`;
     const rootCommand = this.config.options.root;
 
     const headless = flags.headless
-      ? { port: flags.port ?? DEFAULT_PORT, parentPid: flags['parent-pid'] }
+      ? { detached: flags.detached, port: flags.port ?? DEFAULT_PORT, parentPid: flags['parent-pid'] }
       : undefined;
 
     await ConnectOrchestrator.run(rootCommand, this.reporter, true, undefined, headless);
